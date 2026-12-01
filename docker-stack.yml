@@ -11,7 +11,9 @@ services:
     # RAM plus working memory for the pipelines running (-jobs).
     command: ["-addr", ":8080", "-cache-mb", "2048", "-jobs", "2"]
     # No published ports: nginx reaches the server by service name on port
-    # 8080, over an overlay network both are attached to.
+    # 8080, over the swarm-proxy network.
+    networks:
+      - swarm-proxy
     deploy:
       mode: replicated
       # Keep this at 1: jobs and the cache live in the memory of one process,
@@ -27,3 +29,8 @@ services:
         failure_action: rollback
       rollback_config:
         order: start-first
+
+networks:
+  # Created outside this stack; the nginx proxy is attached to it too.
+  swarm-proxy:
+    external: true
