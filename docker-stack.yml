@@ -1,12 +1,12 @@
 # Docker Swarm stack for Portainer (Stacks → Add stack, on a Swarm environment).
 #
 # The app is one image: the Go server with the built frontend embedded, so the
-# stack has a single service. The image is built and pushed by
-# .github/workflows/deploy.yml as ghcr.io/<owner>/<repo>:latest.
+# stack has a single service. The image is built and pushed by the manually
+# started workflow .github/workflows/registry.yml.
 
 services:
   planet:
-    image: ghcr.io/isensehostility/planetapp:latest
+    image: registry.jarno.cc/planetapp:latest
     # -cache-mb is the in-memory cache budget; the container needs that much
     # RAM plus working memory for the pipelines running (-jobs).
     command: ["-addr", ":8080", "-cache-mb", "2048", "-jobs", "2"]
