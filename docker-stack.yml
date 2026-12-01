@@ -10,11 +10,8 @@ services:
     # -cache-mb is the in-memory cache budget; the container needs that much
     # RAM plus working memory for the pipelines running (-jobs).
     command: ["-addr", ":8080", "-cache-mb", "2048", "-jobs", "2"]
-    ports:
-      - target: 8080
-        published: 8080
-        protocol: tcp
-        mode: ingress
+    # No published ports: nginx reaches the server by service name on port
+    # 8080, over an overlay network both are attached to.
     deploy:
       mode: replicated
       # Keep this at 1: jobs and the cache live in the memory of one process,
