@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { decimalsFor, splitUnit } from './controls';
+import { formatPosition, formatWhole } from './probe';
+import { GROUPS, summarize } from './stages';
+import { tickStep } from './timeline';
+
+describe('setting labels', () => {
+  it('moves a bracketed unit out of the label', () => {
+    expect(splitUnit('Min plate speed (cm/yr)')).toEqual({ label: 'Min plate speed', unit: 'cm/yr' });
+    expect(splitUnit('Axial tilt (°)')).toEqual({ label: 'Axial tilt', unit: '°' });
+    expect(splitUnit('Land %')).toEqual({ label: 'Land', unit: '%' });
+  });
+
+  it('leaves labels without a unit alone', () => {
+    expect(splitUnit('Rift wiggle')).toEqual({ label: 'Rift wiggle', unit: '' });
+    expect(splitUnit('Continental crust % lock')).toEqual({ label: 'Continental crust % lock', unit: '' });
+  });
+
+  it('shows as many decimals as the step has', () => {
+    expect(decimalsFor(1)).toBe(0);
+    expect(decimalsFor(0.5)).toBe(1);
+    expect(decimalsFor(0.05)).toBe(2);
+  });
+});
+
+describe('readout formatting', () => {
+  it('names the hemisphere instead of signing the angle', () => {
+    const rad = Math.PI / 180;
+    expect(formatPosition(18.2 * rad, 41.6 * rad)).toBe('41.6° N · 18.2° E');
+    expect(formatPosition(-74.25 * rad, -3 * rad)).toBe('3.0° S · 74.3° W');
+  });
+
+  it('groups thousands and uses a real minus sign', () => {
+    expect(formatWhole(1840.4)).toBe('1,840');
+    expect(formatWhole(-12.6)).toBe('−13');
+  });
+});
+
+describe('timeline ticks', () => {
+  it('picks a round step near a quarter of the span', () => {
+    expect(tickStep(200)).toBe(50);
+    expect(tickStep(24)).toBe(5);
+    expect(tickStep(1000)).toBe(250);
+    expect(tickStep(0)).toBe(1);
+  });
+});
+
+describe('stage summaries', () => {
+  const params = { landPct: 29, cratonCount: 4, continentalPlates: 6, oceanicPlates: 6, speedMin: 2, speedMax: 8, driftSteps: 100, myrPerStep: 2 };
+
+  it('sums a stage up from its settings', () => {
+    expect(summarize('supercontinent', params, false)).toBe('29% land · 4 cratons');
+    expect(summarize('plates', params, false)).toBe('6 + 6 plates · 2–8 cm/yr');
+    expect(summarize('drift', params, false)).toBe('100 steps · 200 Myr');
+    expect(summarize('biomes', params, true)).toBe('Your rules table');
+    expect(summarize('habitability', { ...params, coastBonus: 0.25, hazardPenalty: 0.3 }, false)).toBe('Coast +25% · plate hazard −30%');
+    expect(summarize('countries', { ...params, countryCount: 40, wilderness: 0.1 }, false)).toBe('40 countries · wilderness below 0.10');
+  });
+
+  it('has a line for every stage', () => {
+    for (const group of GROUPS) expect(summarize(group.id, params, false)).not.toBe('');
+  });
+});

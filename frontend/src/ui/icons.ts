@@ -1,0 +1,29 @@
+// Inline icons, drawn on a 24-unit grid with a 2-unit stroke. Markup marks a
+// spot with data-icon="name"; fillIcons() drops the drawing in. The drawings
+// are constants in this file, never text from the server or the user.
+
+const stroke = (body: string) =>
+  `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const solid = (body: string) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">${body}</svg>`;
+const pip = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="0.6" fill="currentColor"/>`;
+
+export const ICONS: Record<string, string> = {
+  planet: stroke('<circle cx="12" cy="12" r="9"/><path d="M3.6 9.5c3.2 1.6 6 1.2 8.400 -0.200s5.300 -1.800 8.400 -0.300"/><path d="M3.600 14.800c3.200 -1.500 6 -1.200 8.400 0.200s5.300 1.700 8.400 0.200"/>'),
+  dice: stroke(`<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/>${pip(8.5, 8.5)}${pip(15.5, 8.5)}${pip(8.5, 15.5)}${pip(15.5, 15.5)}`),
+  link: stroke('<path d="M10 13.5a4.5 4.5 0 0 0 6.400 0l3 -3a4.500 4.500 0 0 0 -6.400 -6.400l-1.200 1.200"/><path d="M14 10.500a4.500 4.500 0 0 0 -6.400 0l-3 3a4.500 4.500 0 0 0 6.400 6.400l1.200 -1.200"/>'),
+  upload: stroke('<path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.500 4.500"/><path d="M4.500 15v3.500a1.500 1.500 0 0 0 1.500 1.500h12a1.500 1.500 0 0 0 1.500 -1.500V15"/>'),
+  download: stroke('<path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.500 -4.500"/><path d="M4.500 15v3.500a1.500 1.500 0 0 0 1.500 1.500h12a1.500 1.500 0 0 0 1.500 -1.500V15"/>'),
+  chevron: stroke('<path d="M6.5 9.5L12 15l5.500 -5.500"/>'),
+  play: solid('<path d="M8 5.2v13.600a0.800 0.800 0 0 0 1.200 0.700l11 -6.800a0.800 0.800 0 0 0 0 -1.400l-11 -6.800a0.800 0.800 0 0 0 -1.200 0.700z"/>'),
+  pause: solid('<rect x="6" y="5" width="4.2" height="14" rx="1"/><rect x="13.8" y="5" width="4.2" height="14" rx="1"/>'),
+  plus: stroke('<path d="M12 5.5v13M5.500 12h13"/>'),
+  minus: stroke('<path d="M5.5 12h13"/>'),
+  recentre: stroke('<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.500v4M2.500 12h4M17.500 12h4"/>'),
+  check: stroke('<path d="M5.5 12.5l4.200 4.200l8.800 -9.200"/>'),
+};
+
+export function fillIcons(root: ParentNode = document): void {
+  for (const slot of root.querySelectorAll<HTMLElement>('[data-icon]')) {
+    slot.innerHTML = ICONS[slot.dataset.icon ?? ''] ?? '';
+  }
+}

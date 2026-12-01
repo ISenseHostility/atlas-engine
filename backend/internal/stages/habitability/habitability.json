@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "comment": "The curves behind the habitability score, and what each biome is worth as a place to grow food. The weights, bonuses and distances are stage settings in the app, not in this file. Each of the four factors scores 0 to 1; a curve is a list of [input, score] points, joined by straight lines and held flat beyond both ends. Temperatures are half-year means in °C (so the cold season is the colder half of the year), rain is mm per year, slope is m per km between ~30 km cells, elevation is m above sea level, discharge is m³/s and its curves are read on a logarithmic axis. Temperature = mean × coldSeason × warmSeason. Water = the better of rain and the nearest river or lake. Terrain = slope × elevation. Food = the biome's value plus a floodplain bonus (scaled by floodplain.slope × floodplain.discharge) and a volcanic-soil bonus. Ocean and lake cells never get a score, nor do the biomes listed under food.noData. Biomes are matched by name; names not listed get food.default.",
+  "temperature": {
+    "mean": [[-5, 0], [10, 1], [24, 1], [32, 0]],
+    "coldSeason": [[-40, 0], [-15, 1]],
+    "warmSeason": [[35, 1], [45, 0]]
+  },
+  "water": {
+    "rain": [[150, 0], [600, 1], [2000, 1], [4000, 0.6]],
+    "riverDischarge": [[30, 0], [300, 0.4], [3000, 0.8], [30000, 1]]
+  },
+  "terrain": {
+    "slope": [[3, 1], [25, 0]],
+    "elevation": [[1500, 1], [4500, 0]]
+  },
+  "food": {
+    "biomes": {
+      "Temperate forest": 1.0,
+      "Temperate grassland": 1.0,
+      "Mediterranean shrubland": 0.9,
+      "Savanna": 0.8,
+      "Temperate rainforest": 0.8,
+      "Tropical seasonal forest": 0.75,
+      "Steppe": 0.6,
+      "Wetland": 0.6,
+      "Tropical rainforest": 0.5,
+      "Boreal forest": 0.35,
+      "Tundra": 0.15,
+      "Alpine": 0.1,
+      "Hot desert": 0.1,
+      "Cold desert": 0.1
+    },
+    "default": 0.4,
+    "noData": ["Ice sheet"],
+    "floodplain": {"slope": [[1, 1], [4, 0]], "discharge": [[300, 0], [3000, 1]]}
+  }
+}

@@ -1,0 +1,9 @@
+.git
+.idea
+.superpowers
+.playwright-mcp
+**/node_modules
+frontend/dist
+backend/internal/web/dist
+backend/out
+*.planet

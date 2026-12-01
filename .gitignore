@@ -1,0 +1,12 @@
+# build output
+backend/internal/web/dist/
+backend/out/
+frontend/node_modules/
+frontend/dist/
+*.exe
+*.planet
+# tooling
+.superpowers/
+.playwright-mcp/
+.claude/compact-notes/
+.claude/last-test-*

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Planet generator</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231c4f8a'/%3E%3Cpath d='M9 9c4-3 9-2 10 2s-3 5-2 9-6 5-9 1-3-9 1-12z' fill='%235f9a4c'/%3E%3C/svg%3E">
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="brand">
+          <span class="brand-mark" data-icon="planet"></span>
+          <h1>Planet generator</h1>
+        </div>
+        <label class="seed">
+          <span>Seed</span>
+          <input id="seed" type="text" spellcheck="false" autocomplete="off" autocapitalize="off">
+        </label>
+        <button id="random-seed" class="btn icon" type="button" aria-label="Pick a random seed" title="Pick a random seed" data-icon="dice"></button>
+        <button id="copy-link" class="btn icon" type="button" aria-label="Copy a link to this planet" title="Copy a link to this planet" data-icon="link"></button>
+        <p id="pill" class="pill" data-state="idle"><i></i><span id="pill-text"></span></p>
+        <div class="topbar-actions">
+          <button id="open" class="btn" type="button"><span data-icon="upload"></span>Open…</button>
+          <div class="menu-wrap">
+            <button id="save" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="save-menu">
+              <span data-icon="download"></span>Save<span data-icon="chevron"></span>
+            </button>
+            <div id="save-menu" class="menu" role="menu" hidden>
+              <button type="button" role="menuitem" data-save="full"><b>World</b><small>.planet, about 6 MB. Opens exactly as it is now.</small></button>
+              <button type="button" role="menuitem" data-save="full-frames"><b>World with drift frames</b><small>.planet, larger. Keeps the timeline too.</small></button>
+              <button type="button" role="menuitem" data-save="recipe"><b>Recipe</b><small>.planet.json, about 1 KB. Seed and settings only.</small></button>
+            </div>
+          </div>
+          <button id="cancel" class="btn" type="button" disabled>Cancel</button>
+          <button id="generate" class="btn primary" type="button"><span data-icon="play"></span>Generate<small id="generate-count"></small></button>
+        </div>
+        <div id="progress" hidden><span></span></div>
+      </header>
+
+      <nav id="pipeline" aria-label="Pipeline"></nav>
+
+      <main id="stage">
+        <canvas id="view" aria-label="The generated planet"></canvas>
+        <div id="stage-top">
+          <div id="toolbar" role="toolbar" aria-label="View"></div>
+          <section id="probe" aria-label="Under the cursor" hidden></section>
+        </div>
+        <div id="dock">
+          <div class="dock-row">
+            <section id="legend" aria-label="Map key" hidden></section>
+            <p id="status" role="status" aria-live="polite"></p>
+            <div id="zoom" role="group" aria-label="Zoom">
+              <button id="zoom-in" class="btn icon" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
+              <button id="zoom-out" class="btn icon" type="button" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
+              <button id="zoom-reset" class="btn icon" type="button" aria-label="Show the whole planet" title="Show the whole planet" data-icon="recentre"></button>
+            </div>
+          </div>
+          <footer id="timeline" aria-label="Drift timeline"></footer>
+        </div>
+      </main>
+
+      <aside id="settings" aria-label="Settings"></aside>
+    </div>
+    <input id="file" type="file" accept=".planet,.json,application/zip,application/json" hidden>
+    <input id="biome-file" type="file" accept=".json,application/json" hidden>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

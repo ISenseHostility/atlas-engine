@@ -1,0 +1,14 @@
+{
+  "biomes": "cbe9c16f6cd1c6bff74b2eacb10e5c62c65a13986189a1cccee0e0b3921ba1ac",
+  "climate": "2c6f5a6416c1bbde197bebfb95a64a4bec137cd63dc5497bef5d5fbc9d601019",
+  "climate1": "a40a7f524221f19b8f815d6f4633b579a18bebe4c97445efc0ef302d4f29d22e",
+  "countries": "5b8f8bb9c21ffef7199c5990ca2f2d23c62ef5bdee199a14ce00059c9eecb77f",
+  "drift": "ef414d66d9cbbff6e52340e61fd460e9f3ade58044b6f9cb2fa906e9aba6fddd",
+  "erosion": "6cf06c84960e67b0ceca24a340dfd60bf8ef2566bcd26ede44255ef4cace11ed",
+  "habitability": "9f0f4b148927487fbe7e14494820c7ab4f6ed2a0ca1090efb1ceeb4f1d93ae15",
+  "hydrology": "0dcfadeebf0d2a74d8f659e621f6919291c03413fe2342ed1765ab1841a7f227",
+  "plates": "c6877fc0848ff1c14447fc7957adb9ad6050b3f624a8e31ea351e16015e4d83e",
+  "sealevel": "b5606c341d5823c2a419fbc2c278adc9a45a2cf52c2f9cba74862f861fbb3869",
+  "supercontinent": "a138978f41d20151eb245ba3ce7c60809a662bf3cb6f6218fabc527595d816b5",
+  "surface": "75101041bc0644f982eb0555889dee69ee63045f79fb656a7267cb3575afd57a"
+}

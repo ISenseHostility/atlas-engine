@@ -1,0 +1,146 @@
+// Package surface is stage 4: upsample the tectonic terrain to the surface
+// grid and add detail noise.
+package surface
+
+import (
+	"context"
+	"math"
+	"math/rand/v2"
+
+	"planet/internal/geo"
+	"planet/internal/grid"
+	"planet/internal/noise"
+	"planet/internal/par"
+	"planet/internal/pipeline"
+	"planet/internal/rng"
+	"planet/internal/world"
+)
+
+type Stage struct{}
+
+func (Stage) Name() string   { return "surface" }
+func (Stage) Version() int   { return 2 }
+func (Stage) Deps() []string { return []string{"drift"} }
+func (Stage) ParamKeys() []string {
+	return []string{"surfaceLevel", "detailAmplitude", "detailOctaves", "coastDetail"}
+}
+
+const (
+	// Coastline detail at full strength, in tectonic cell spacings.
+	softenRadius = 0.45 // radius the tectonic terrain is averaged over
+	warpReach    = 1.4  // warp amplitude of the coarsest octave (typical shift is about a third of it)
+	warpFeature  = 3.0  // size of the coarsest warp feature
+	warpGain     = 0.6  // each finer octave moves the terrain this much less
+)
+
+func smoothstep(a, b, x float64) float64 {
+	t := (x - a) / (b - a)
+	if t <= 0 {
+		return 0
+	}
+	if t >= 1 {
+		return 1
+	}
+	return t * t * (3 - 2*t)
+}
+
+// softOffsets is a ring of six tangent directions used to average the
+// tectonic terrain around a point.
+var softOffsets = func() (o [6][2]float64) {
+	for k := range o {
+		a := float64(k) * math.Pi / 3
+		o[k] = [2]float64{math.Cos(a), math.Sin(a)}
+	}
+	return o
+}()
+
+func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,
+	progress func(float64, string)) (pipeline.Output, error) {
+	dr := in.Get("drift").(*world.Drift)
+	gt := grid.Get(dr.Level)
+	level := max(p.SurfaceLevel, dr.Level)
+	gs := grid.Get(level)
+	seed := p.MasterSeed()
+	warp := noise.New(rng.Derive(seed, "surface/warp"))
+	detail := noise.New(rng.Derive(seed, "surface/detail"))
+	ridge := noise.New(rng.Derive(seed, "surface/ridge"))
+	amp := p.DetailAmplitude
+
+	// Coastline detail. The tectonic terrain is one value per ~110 km cell,
+	// and a continent's edge is a cliff between two cells, so left alone the
+	// shoreline is a staircase along cell edges. Two things break that up:
+	// averaging the terrain over a small ring rounds the staircase off, and a
+	// fractal warp (each octave half the size of the last, down to the
+	// surface grid's own resolution) bends what is left into bays and capes.
+	coast := math.Max(0, math.Min(1, p.CoastDetail))
+	soften := coast * softenRadius * gt.Spacing
+	var coastWarp []noise.Noise
+	if coast > 0 {
+		octaves := 1 + int(math.Floor(math.Log2(warpFeature*gt.Spacing/(1.5*gs.Spacing))))
+		for o := 0; o < max(1, min(8, octaves)); o++ {
+			coastWarp = append(coastWarp, noise.New(rng.Derive(seed, "surface/coast")+int64(o)*7919))
+		}
+	}
+
+	// Volcanic islands are a single tectonic cell: a cone too narrow for the
+	// surface grid to catch once the terrain is warped. Around such a cell
+	// the summit height holds out to ~40 % of the way to its neighbours, so
+	// an island keeps a body the surface grid can resolve.
+	volcanic := make([]bool, gt.N)
+	for c := range volcanic {
+		volcanic[c] = dr.Crust[c] == world.Oceanic &&
+			(dr.Orogeny[c] == world.OroIslandArc || dr.Orogeny[c] == world.OroHotspot)
+	}
+	sample := func(q geo.Vec3) float64 {
+		t, w := gt.Locate(q)
+		v := gt.Tris[t]
+		e := float64(dr.Elevation[v[0]])*w[0] + float64(dr.Elevation[v[1]])*w[1] + float64(dr.Elevation[v[2]])*w[2]
+		for k := 0; k < 3; k++ {
+			if top := float64(dr.Elevation[v[k]]); volcanic[v[k]] && top > e {
+				e += (top - e) * smoothstep(0.25, 0.6, w[k])
+			}
+		}
+		return e
+	}
+
+	out := &world.Surface{Level: level, Elevation: make([]float32, gs.N)}
+	par.For(gs.N, func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			pos := gs.Pos[i]
+			// A broad domain warp hides the tectonic triangles.
+			q := pos
+			if amp > 0 {
+				q = warp.Warp(pos, 10, 0.5*gt.Spacing*math.Min(1, amp))
+			}
+			freq := 1 / (warpFeature * gt.Spacing)
+			reach := coast * warpReach * gt.Spacing
+			for _, n := range coastWarp {
+				q = n.Warp(q, freq, reach)
+				freq *= 2
+				reach *= warpGain
+			}
+			e := sample(q)
+			if soften > 0 {
+				ex, ey := geo.East(q), geo.North(q)
+				ring := 0.0
+				for _, o := range softOffsets {
+					ring += sample(q.Add(ex.Scale(o[0] * soften)).Add(ey.Scale(o[1] * soften)).Norm())
+				}
+				// Rounding only ever fills in: a lone peak (a volcanic
+				// island is one tectonic cell wide) keeps its height.
+				e = math.Max(e, 0.25*e+0.125*ring)
+			}
+			h := e
+			if amp > 0 {
+				n := detail.FBM(pos, 5, p.DetailOctaves, 2, 0.5)
+				h += amp * n * (200 + 500*smoothstep(100, 2500, e))
+				if m := smoothstep(600, 3500, e); m > 0 {
+					h += amp * 900 * m * (ridge.Ridged(pos, 16, 5, 2, 0.5) - 0.45)
+				}
+			}
+			out.Elevation[i] = float32(h)
+		}
+	})
+	progress(1, "done")
+	return out, ctx.Err()
+}

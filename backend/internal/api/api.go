@@ -1,0 +1,569 @@
+// Package api is the HTTP and WebSocket surface. It is stateless apart from
+// the cache: every URL that returns data is addressed by a stage key, so
+// responses can be cached forever.
+package api
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"math"
+	"net/http"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"golang.org/x/sync/singleflight"
+
+	"planet/internal/grid"
+	"planet/internal/pipeline"
+	"planet/internal/planetfile"
+	"planet/internal/render"
+	"planet/internal/stages"
+	"planet/internal/stages/biomes"
+	"planet/internal/stages/climate"
+	"planet/internal/stages/habitability"
+	"planet/internal/world"
+)
+
+const immutable = "public, max-age=31536000, immutable"
+
+// layerSizes are the texture widths a client may ask for. Each distinct size
+// costs a pixel-lookup table, so the set is fixed.
+var layerSizes = map[int]bool{256: true, 512: true, 1024: true, 2048: true, 4096: true, 8192: true}
+
+type Server struct {
+	runner *pipeline.Runner
+	static fs.FS
+	log    *log.Logger
+	render singleflight.Group
+
+	importing chan struct{}
+
+	// MaxUpload caps the size of an imported file in bytes.
+	MaxUpload int64
+	// OriginPatterns lists extra origins allowed to open the WebSocket
+	// (same-origin is always allowed).
+	OriginPatterns []string
+}
+
+// New builds the server. static may be nil (API only).
+func New(runner *pipeline.Runner, static fs.FS, logger *log.Logger) *Server {
+	if logger == nil {
+		logger = log.New(io.Discard, "", 0)
+	}
+	return &Server{runner: runner, static: static, log: logger, MaxUpload: 100 << 20, importing: make(chan struct{}, 1)}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /api/schema", s.schema)
+	mux.HandleFunc("GET /api/biomes/default", s.biomeTable)
+	mux.HandleFunc("GET /api/habitability/default", s.habitabilityConfig)
+	mux.HandleFunc("POST /api/plan", s.plan)
+	mux.HandleFunc("POST /api/jobs", s.startJob)
+	mux.HandleFunc("GET /api/jobs/{id}/events", s.events)
+	mux.HandleFunc("DELETE /api/jobs/{id}", s.cancelJob)
+	mux.HandleFunc("GET /api/stages/{key}/manifest", s.manifest)
+	mux.HandleFunc("GET /api/stages/{key}/layers/{layer}", s.layer)
+	mux.HandleFunc("GET /api/stages/{key}/frames/{n}", s.frame)
+	mux.HandleFunc("GET /api/stages/{key}/rivers", s.rivers)
+	mux.HandleFunc("GET /api/export", s.export)
+	mux.HandleFunc("POST /api/import", s.importFile)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "no such endpoint") })
+	if s.static != nil {
+		mux.Handle("/", http.FileServerFS(s.static))
+	}
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("write json: %v", err)
+	}
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// readParams decodes a recipe from a request body over the defaults, clamps
+// it, and checks a custom biome table up front.
+func readParams(w http.ResponseWriter, r *http.Request) (pipeline.Params, string, bool) {
+	body := struct {
+		pipeline.Params
+		Through string `json:"through"`
+	}{Params: pipeline.Defaults()}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "the request body is not valid JSON: "+err.Error())
+		return pipeline.Params{}, "", false
+	}
+	p := pipeline.Normalize(body.Params)
+	if len(p.BiomeTable) > 0 {
+		if _, err := biomes.ParseTable(p.BiomeTable); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return pipeline.Params{}, "", false
+		}
+	}
+	return p, body.Through, true
+}
+
+func (s *Server) schema(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{
+		"params":   pipeline.Schema(),
+		"defaults": pipeline.Defaults(),
+		"stages":   s.runner.Pipeline().Order(),
+		"final":    stages.Final,
+		"engine":   planetfile.EngineVersion,
+		"arch":     runtime.GOARCH,
+	})
+}
+
+func (s *Server) biomeTable(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(biomes.DefaultTable())
+}
+
+func (s *Server) habitabilityConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(habitability.DefaultConfig())
+}
+
+func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
+	p, _, ok := readParams(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, s.runner.Plan(p))
+}
+
+func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
+	p, through, ok := readParams(w, r)
+	if !ok {
+		return
+	}
+	if through == "" {
+		through = stages.Final
+	}
+	job, err := s.runner.Start(p, through)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"jobId": job.ID, "keys": job.Keys, "params": p, "through": through})
+}
+
+func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
+	if !s.runner.Cancel(r.PathValue("id")) {
+		writeErr(w, http.StatusNotFound, "no such job")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// events streams a job's progress: everything so far, then live.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	job, ok := s.runner.Job(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no such job")
+		return
+	}
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.OriginPatterns})
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	ctx := c.CloseRead(r.Context())
+	history, ch, cancel := job.Subscribe()
+	defer cancel()
+	send := func(e pipeline.Event) bool {
+		data, _ := json.Marshal(e)
+		wctx, done := context.WithTimeout(ctx, 20*time.Second)
+		defer done()
+		return c.Write(wctx, websocket.MessageText, data) == nil
+	}
+	for _, e := range history {
+		if !send(e) {
+			return
+		}
+	}
+	for {
+		select {
+		case e, open := <-ch:
+			if !open {
+				c.Close(websocket.StatusNormalClosure, "job ended")
+				return
+			}
+			if !send(e) {
+				return
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (s *Server) entry(w http.ResponseWriter, r *http.Request) (*pipeline.Entry, bool) {
+	e, ok := s.runner.Cache().Get(r.PathValue("key"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "this stage is not in the cache; generate it first")
+	}
+	return e, ok
+}
+
+func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
+	e, ok := s.entry(w, r)
+	if !ok {
+		return
+	}
+	m := map[string]any{"stage": e.Stage, "key": e.Key, "layers": render.Layers(e.Out),
+		"normalExaggeration": render.NormalExaggeration}
+	frames := func(level int, fr []*world.Frame) map[string]any {
+		myr, sea := make([]float64, len(fr)), make([]float32, len(fr))
+		for i, f := range fr {
+			myr[i], sea[i] = f.Myr, f.SeaLevel
+		}
+		return map[string]any{"count": len(fr), "width": render.FrameWidth, "myr": myr, "seaLevel": sea,
+			"layers": []string{"elevation", "plate", "crust"}}
+	}
+	switch o := e.Out.(type) {
+	case *world.Supercontinent:
+		m["level"], m["stats"] = o.Level, map[string]any{"continentalPct": 100 * o.Fraction}
+	case *world.Plates:
+		m["level"], m["plates"] = o.Level, o.Table
+	case *world.Drift:
+		m["level"], m["plates"], m["stats"], m["seaLevel"] = o.Level, o.Table, o.Stats, o.SeaLevel
+		m["frames"] = frames(o.Level, o.Frames)
+	case *world.Surface:
+		m["level"] = o.Level
+	case *world.SeaLevel:
+		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
+	case *world.Climate:
+		m["level"], m["stats"] = o.Level, o.Stats
+	case *world.Erosion:
+		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
+	case *world.Hydrology:
+		m["level"], m["stats"] = o.Level, o.Stats
+	case *world.Biomes:
+		share := map[string]float64{}
+		for _, b := range o.Table {
+			if o.Share[b.ID] > 0 {
+				share[b.Name] = math.Round(o.Share[b.ID]*10000) / 100
+			}
+		}
+		m["level"], m["biomes"], m["stats"] = o.Level, o.Table, map[string]any{"sharePct": share}
+	case *world.Habitability:
+		m["level"], m["stats"] = o.Level, o.Stats
+	case *world.Countries:
+		m["level"], m["countries"], m["stats"] = o.Level, o.Table, o.Stats
+		m["cities"] = o.Cities
+	}
+	w.Header().Set("Cache-Control", immutable)
+	writeJSON(w, m)
+}
+
+func writePNG(w http.ResponseWriter, png []byte) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", immutable)
+	w.Header().Set("Content-Length", strconv.Itoa(len(png)))
+	w.Write(png)
+}
+
+func (s *Server) layer(w http.ResponseWriter, r *http.Request) {
+	e, ok := s.entry(w, r)
+	if !ok {
+		return
+	}
+	layer := r.PathValue("layer")
+	known := false
+	for _, l := range render.Layers(e.Out) {
+		known = known || l.Name == layer
+	}
+	if !known {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("stage %s has no layer %q", e.Stage, layer))
+		return
+	}
+	size := 2048
+	if q := r.URL.Query().Get("size"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || !layerSizes[n] {
+			writeErr(w, http.StatusBadRequest, "size must be 256, 512, 1024, 2048, 4096 or 8192")
+			return
+		}
+		size = n
+	}
+	name := fmt.Sprintf("%s@%d", layer, size)
+	if png, ok := s.runner.Cache().Layer(e.Key, name); ok {
+		writePNG(w, png)
+		return
+	}
+	v, err, _ := s.render.Do(e.Key+"/"+name, func() (any, error) {
+		png, err := render.Render(e.Out, layer, size)
+		if err == nil {
+			s.runner.Cache().PutLayer(e.Key, name, png)
+		}
+		return png, err
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writePNG(w, v.([]byte))
+}
+
+func levelOf(cells int) int {
+	for l := 0; l <= grid.MaxLevel; l++ {
+		if grid.CellCount(l) == cells {
+			return l
+		}
+	}
+	return -1
+}
+
+// frame serves one drift snapshot. While the drift is still running the
+// frames come from the runner's live store; afterwards from the cache.
+func (s *Server) frame(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 0 {
+		writeErr(w, http.StatusBadRequest, "frame index must be a non-negative integer")
+		return
+	}
+	layer := r.URL.Query().Get("layer")
+	if layer == "" {
+		layer = "elevation"
+	}
+	var fr *world.Frame
+	cached := false
+	if e, ok := s.runner.Cache().Get(key); ok {
+		if d, ok := e.Out.(*world.Drift); ok && n < len(d.Frames) {
+			fr, cached = d.Frames[n], true
+		}
+	} else if f, ok := s.runner.LiveFrame(key, n); ok {
+		fr, _ = f.(*world.Frame)
+	}
+	if fr == nil {
+		writeErr(w, http.StatusNotFound, "no such frame")
+		return
+	}
+	name := fmt.Sprintf("frame/%d/%s", n, layer)
+	if cached {
+		if png, ok := s.runner.Cache().Layer(key, name); ok {
+			writePNG(w, png)
+			return
+		}
+	}
+	png, err := render.RenderFrame(fr, levelOf(len(fr.Elevation)), layer, render.FrameWidth)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if cached {
+		s.runner.Cache().PutLayer(key, name, png)
+	}
+	writePNG(w, png)
+}
+
+func (s *Server) rivers(w http.ResponseWriter, r *http.Request) {
+	e, ok := s.entry(w, r)
+	if !ok {
+		return
+	}
+	h, ok := e.Out.(*world.Hydrology)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "rivers come from the hydrology stage")
+		return
+	}
+	rivers := h.Rivers
+	if rivers == nil {
+		rivers = []world.River{}
+	}
+	w.Header().Set("Cache-Control", immutable)
+	writeJSON(w, map[string]any{"rivers": rivers})
+}
+
+var unsafeName = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+func fileStem(seed string) string {
+	stem := strings.Trim(unsafeName.ReplaceAllString(seed, "-"), "-")
+	if stem == "" {
+		stem = "world"
+	}
+	if len(stem) > 40 {
+		stem = stem[:40]
+	}
+	return stem
+}
+
+// export downloads the world a stage key belongs to: the full .planet save
+// or the JSON recipe.
+func (s *Server) export(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	e, ok := s.runner.Cache().Get(q.Get("key"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "this world is not in the cache any more; generate it again, then export")
+		return
+	}
+	p := e.Params
+	stem := fileStem(p.Seed)
+	// A file never carries an import id: opening it again gives it a new one.
+	plain := p
+	plain.ImportID = ""
+	if q.Get("kind") == "recipe" {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+stem+`.planet.json"`)
+		w.Write(planetfile.WriteRecipe(plain))
+		return
+	}
+	keys := s.runner.Pipeline().Keys(p)
+	get := func(stage string) pipeline.Output {
+		if e, ok := s.runner.Cache().Get(keys[stage]); ok {
+			return e.Out
+		}
+		return nil
+	}
+	// Stages are evicted one by one, so part of this world may be gone
+	// from the cache. Compute brings back whatever is missing.
+	need := func(stage string) pipeline.Output {
+		out, err := s.runner.Compute(r.Context(), p, stage)
+		if err != nil {
+			return nil
+		}
+		return out
+	}
+	drift, _ := need("drift").(*world.Drift)
+	surface, _ := need("surface").(*world.Surface)
+	erosion, _ := need("erosion").(*world.Erosion)
+	if drift == nil || surface == nil || erosion == nil {
+		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
+		return
+	}
+	wd := &planetfile.World{Params: plain, Drift: drift, Surface: surface, Eroded: erosion.Elevation, SeaLevel: erosion.SeaLevel}
+	var biome, lake []uint8
+	var table []world.BiomeDef
+	if b, ok := get("biomes").(*world.Biomes); ok {
+		biome, table = b.Biome, b.Table
+	}
+	if h, ok := get("hydrology").(*world.Hydrology); ok {
+		lake = h.Lake
+	}
+	wd.Preview = render.Preview(512, erosion.Level, erosion.Elevation, erosion.SeaLevel, biome, table, lake)
+	var buf bytes.Buffer
+	if err := planetfile.Write(&buf, wd, s.runner.Pipeline().Keys(plain), q.Get("frames") == "1"); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+stem+`.planet"`)
+	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+	w.Write(buf.Bytes())
+}
+
+// importFile accepts a .planet save or a .planet.json recipe. A full save
+// puts the stored drift, surface and erosion outputs straight into the cache
+// under keys recomputed from the stored params; the cheap stages then rerun.
+func (s *Server) importFile(w http.ResponseWriter, r *http.Request) {
+	// An import holds the whole file and its arrays in memory, so only one
+	// runs at a time; the rest wait their turn.
+	select {
+	case s.importing <- struct{}{}:
+		defer func() { <-s.importing }()
+	case <-r.Context().Done():
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, s.MaxUpload)
+	tooBig := func(err error) bool {
+		var mbe *http.MaxBytesError
+		return errors.As(err, &mbe)
+	}
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		if tooBig(err) {
+			writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("uploads are limited to %d MB", s.MaxUpload>>20))
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "expected a multipart upload with a `file` field")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		if tooBig(err) {
+			writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("uploads are limited to %d MB", s.MaxUpload>>20))
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "could not read the upload")
+		return
+	}
+
+	if !bytes.HasPrefix(data, []byte("PK")) {
+		p, warn, err := planetfile.ReadRecipe(data)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p = pipeline.Normalize(p)
+		writeJSON(w, map[string]any{"kind": "recipe", "params": p, "plan": s.runner.Plan(p), "warning": warn})
+		return
+	}
+
+	wd, man, err := planetfile.Read(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p := wd.Params
+	if len(p.BiomeTable) > 0 {
+		if _, err := biomes.ParseTable(p.BiomeTable); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if p.TectonicLevel != man.TectonicLevel || max(p.SurfaceLevel, p.TectonicLevel) != man.SurfaceLevel {
+		writeErr(w, http.StatusBadRequest, "the file's params do not match its grid levels")
+		return
+	}
+	// Keys come from the stored params plus a hash of the upload, never
+	// from the file's own claims: imported terrain is only ever served to
+	// someone who holds this exact file, not to everyone using its recipe.
+	sum := sha256.Sum256(data)
+	p.ImportID = hex.EncodeToString(sum[:16])
+	keys := s.runner.Pipeline().Keys(p)
+	cache := s.runner.Cache()
+	g := grid.Get(man.SurfaceLevel)
+	er := &world.Erosion{Level: man.SurfaceLevel, Elevation: wd.Eroded, SeaLevel: wd.SeaLevel, Ocean: make([]uint8, g.N)}
+	land := 0.0
+	for i, e := range wd.Eroded {
+		if e < wd.SeaLevel {
+			er.Ocean[i] = 1
+		} else {
+			land += float64(g.Area[i])
+		}
+	}
+	er.LandFrac = land / (4 * math.Pi)
+	er.Basis = climate.BuildBasis(man.SurfaceLevel, er.Ocean)
+	cache.Put(keys["drift"], "drift", p, wd.Drift)
+	cache.Put(keys["surface"], "surface", p, wd.Surface)
+	cache.Put(keys["erosion"], "erosion", p, er)
+	s.log.Printf("imported %q: drift, surface and erosion restored", p.Seed)
+
+	warn := ""
+	if man.Engine != planetfile.EngineVersion || man.Arch != runtime.GOARCH {
+		warn = fmt.Sprintf("This file was made by engine %s on %s. The stored terrain is exact; climate, rivers and biomes are recomputed and may differ slightly.", man.Engine, man.Arch)
+	}
+	writeJSON(w, map[string]any{"kind": "full", "params": p, "plan": s.runner.Plan(p), "warning": warn})
+}

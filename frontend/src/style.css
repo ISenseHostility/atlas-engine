@@ -1,0 +1,1247 @@
+/* A night-side control room: near-black navy, one amber signal colour. */
+:root {
+  --bg: #090e15; /* behind the planet; BACKGROUND in shading.ts is the same value */
+  --panel: #0b111a;
+  --raised: #111926;
+  --raised-hi: #1a2434;
+  --on: #263348;
+  --rule: #18212f;
+  --rule-hi: #263143;
+  --ink: #e9eef5;
+  --ink-soft: #95a2b4;
+  --ink-faint: #66738a;
+  --amber: #f3a73b;
+  --amber-ink: #1c1304;
+  --green: #5fd3a2;
+  --rust: #f07c68;
+  --track: #cdd4de;
+  --glass: rgb(11 17 26 / 0.9);
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--bg);
+  scrollbar-color: var(--rule-hi) transparent;
+  scrollbar-width: thin;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+[data-icon],
+.select-chevron {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* ---- frame ---------------------------------------------------------------- */
+
+#app {
+  display: grid;
+  height: 100dvh;
+  grid-template:
+    'top top top' 56px
+    'pipeline stage settings' minmax(0, 1fr)
+    / 240px minmax(0, 1fr) 312px;
+}
+
+/* ---- buttons and inputs ----------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 7px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--raised-hi);
+}
+
+.btn:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+.btn.icon {
+  width: 32px;
+  padding: 0;
+}
+
+.btn.primary {
+  padding: 0 14px;
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+  font-weight: 650;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: #f7b655;
+}
+
+.btn.primary:disabled {
+  background: color-mix(in srgb, var(--amber) 35%, var(--raised));
+  border-color: transparent;
+  color: color-mix(in srgb, var(--amber-ink) 70%, var(--amber));
+}
+
+.btn.primary small {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.btn.primary small:empty {
+  display: none;
+}
+
+.select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.select select {
+  appearance: none;
+  width: 100%;
+  height: 32px;
+  padding: 0 30px 0 10px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 7px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.select select:hover {
+  background: var(--raised-hi);
+}
+
+.select-chevron {
+  position: absolute;
+  right: 8px;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.select-chevron svg {
+  width: 14px;
+  height: 14px;
+}
+
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 7px;
+}
+
+.seg button {
+  height: 26px;
+  padding: 0 9px;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.seg button:hover {
+  color: var(--ink);
+}
+
+.seg button[aria-checked='true'],
+.seg button[aria-pressed='true'] {
+  background: var(--on);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+input[type='range'] {
+  --p: 0;
+  --thumb: 16px;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: var(--thumb);
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* The amber part ends under the middle of the thumb, wherever the thumb is. */
+input[type='range']::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--amber) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--p)),
+    var(--track) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--p))
+  );
+}
+
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((3px - var(--thumb)) / 2);
+  background: #2a3547;
+  border: 2px solid #dfe5ee;
+  border-radius: 50%;
+}
+
+input[type='range']::-moz-range-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--track);
+}
+
+input[type='range']::-moz-range-progress {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: #2a3547;
+  border: 2px solid #dfe5ee;
+  border-radius: 50%;
+}
+
+/* Stage states: a colour and a word, never colour alone. */
+.chip {
+  flex: none;
+  padding: 2px 7px;
+  background: var(--raised-hi);
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.chip[data-status='ready'] {
+  background: color-mix(in srgb, var(--green) 15%, transparent);
+  color: var(--green);
+}
+
+.chip[data-status='changed'],
+.chip[data-status='running'] {
+  background: color-mix(in srgb, var(--amber) 17%, transparent);
+  color: var(--amber);
+}
+
+.chip[data-status='failed'] {
+  background: color-mix(in srgb, var(--rust) 17%, transparent);
+  color: var(--rust);
+}
+
+/* ---- top bar ---------------------------------------------------------------- */
+
+#topbar {
+  grid-area: top;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: 8px;
+}
+
+.brand-mark {
+  color: var(--amber);
+}
+
+.brand-mark svg {
+  width: 19px;
+  height: 19px;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.seed {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink-soft);
+}
+
+.seed input {
+  width: 176px;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 7px;
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 26px;
+  margin: 0 0 0 4px;
+  padding: 0 12px;
+  background: color-mix(in srgb, var(--amber) 13%, transparent);
+  border-radius: 13px;
+  font-size: 12.5px;
+  color: #f2cb8f;
+}
+
+.pill:has(span:empty) {
+  display: none;
+}
+
+.pill i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--amber);
+  border-radius: 50%;
+}
+
+.pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pill[data-state='ready'] {
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  color: #a9e6cb;
+}
+
+.pill[data-state='ready'] i {
+  background: var(--green);
+}
+
+.pill[data-state='error'] {
+  background: color-mix(in srgb, var(--rust) 14%, transparent);
+  color: #f6b3a7;
+}
+
+.pill[data-state='error'] i {
+  background: var(--rust);
+}
+
+.pill[data-state='running'] i {
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.menu-wrap {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  z-index: 20;
+  width: 290px;
+  padding: 5px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 9px;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.5);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--raised-hi);
+}
+
+.menu b {
+  display: block;
+  font-weight: 600;
+}
+
+.menu small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+#progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+}
+
+#progress span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--amber);
+  transition: width 0.2s linear;
+}
+
+/* ---- pipeline ----------------------------------------------------------------- */
+
+#pipeline {
+  grid-area: pipeline;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 18px 8px 12px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--rule);
+}
+
+.pipeline-head {
+  padding: 0 8px;
+}
+
+.pipeline-head p {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+}
+
+.stages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stages li {
+  position: relative;
+}
+
+/* The thread from each step to the next; the numbered discs sit on top of it. */
+.stages li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 20.5px;
+  width: 1px;
+  height: calc(100% + 2px);
+  background: var(--rule-hi);
+}
+
+.stage-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 8px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.stage-row:hover {
+  background: var(--raised);
+}
+
+.stage-row[aria-current] {
+  background: var(--raised-hi);
+  border-color: var(--rule-hi);
+}
+
+.dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: var(--panel);
+  border: 1.5px solid #3a475c;
+  border-radius: 50%;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ink-soft);
+}
+
+.dot svg {
+  width: 13px;
+  height: 13px;
+}
+
+.stage-row[data-status='ready'] .dot {
+  background: #12302b;
+  border-color: transparent;
+  color: var(--green);
+}
+
+.stage-row[data-status='changed'] .dot {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+
+.stage-row[data-status='running'] .dot {
+  border-color: var(--amber);
+  color: var(--amber);
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+.stage-row[data-status='failed'] .dot {
+  border-color: var(--rust);
+  color: var(--rust);
+}
+
+.stage-text b {
+  display: block;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.stage-text small {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pipeline-note {
+  margin: auto 0 0;
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+/* ---- the planet and what floats over it ------------------------------------------- */
+
+#stage {
+  grid-area: stage;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+#view {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+#view:active {
+  cursor: grabbing;
+}
+
+/* The layers over the canvas let the pointer through wherever they are empty. */
+#stage-top,
+#dock {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+#stage-top {
+  top: 12px;
+  align-items: center;
+}
+
+#dock {
+  bottom: 12px;
+}
+
+#toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 11px;
+  pointer-events: auto;
+}
+
+.toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 4px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+#toolbar .select select {
+  font-size: 12.5px;
+}
+
+/* Wide enough for most layer names; the open list shows the long ones in full. */
+.toolbar-field .select {
+  width: 128px;
+}
+
+.toolbar-field select {
+  text-overflow: ellipsis;
+}
+
+#probe {
+  align-self: flex-end;
+  width: 214px;
+  padding: 11px 13px;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 10px;
+}
+
+.probe-where {
+  margin: 5px 0 9px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+#probe dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+#probe dt {
+  color: var(--ink-soft);
+}
+
+#probe dd {
+  margin: 0;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dock-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+#legend {
+  min-width: 194px;
+  max-width: 250px;
+  max-height: 34vh;
+  padding: 10px 13px;
+  overflow-y: auto;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 10px;
+  font-size: 12.5px;
+  pointer-events: auto;
+}
+
+#legend p {
+  margin: 0 0 8px;
+  font-weight: 650;
+}
+
+#legend .ramp {
+  height: 6px;
+  border-radius: 3px;
+}
+
+#legend .ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+#legend ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+/* Entries that outline their areas on the planet while pointed at. */
+#legend li[data-id] {
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: default;
+}
+
+#legend li[data-id]:hover {
+  background: var(--on);
+}
+
+#legend li i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+
+#legend li em {
+  margin-left: auto;
+  padding-left: 10px;
+  font-style: normal;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+#status {
+  max-width: 54ch;
+  margin: 0 auto;
+  padding: 8px 13px;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  text-align: center;
+  pointer-events: auto;
+}
+
+#status:empty {
+  display: none;
+}
+
+#status[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--rust) 55%, transparent);
+  color: #f6b3a7;
+}
+
+#zoom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: auto;
+  pointer-events: auto;
+}
+
+#zoom .btn {
+  background: var(--glass);
+}
+
+#zoom .btn:hover {
+  background: var(--raised-hi);
+}
+
+#timeline {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 11px;
+  pointer-events: auto;
+}
+
+#timeline .play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--amber);
+  border: 0;
+  border-radius: 50%;
+  color: var(--amber-ink);
+}
+
+#timeline .play:hover {
+  background: #f7b655;
+}
+
+#timeline .play svg {
+  width: 15px;
+  height: 15px;
+}
+
+.track {
+  flex: 1;
+  min-width: 0;
+}
+
+.track-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.track-head output {
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Labels line up with the thumb's travel, which stops half a thumb short of each end. */
+.ticks {
+  position: relative;
+  height: 16px;
+  margin: 4px 8px 0;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.ticks span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.ticks .start {
+  margin-left: -8px;
+  transform: none;
+}
+
+.ticks .end {
+  margin-left: 8px;
+  transform: translateX(-100%);
+}
+
+.speed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+}
+
+.speed .select select {
+  height: 30px;
+}
+
+/* ---- settings ------------------------------------------------------------------ */
+
+#settings {
+  grid-area: settings;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-left: 1px solid var(--rule);
+}
+
+.tabs {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tabs button {
+  margin-bottom: -1px;
+  padding: 0 10px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.tabs button:hover {
+  color: var(--ink);
+}
+
+.tabs button[aria-selected='true'] {
+  border-bottom-color: var(--amber);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 18px 26px;
+  overflow-y: auto;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 0 8px;
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.about {
+  max-width: 36ch;
+  margin: 0;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 21px;
+  margin-top: 22px;
+}
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+  font-weight: 600;
+}
+
+.field-value {
+  color: var(--amber);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The value doubles as a box to type an exact number into. */
+.num {
+  min-width: 2ch;
+  padding: 0 1px;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  font-weight: inherit;
+  font-variant-numeric: inherit;
+  text-align: right;
+}
+
+.num:hover {
+  background: var(--raised-hi);
+}
+
+.unit {
+  margin-left: 3px;
+}
+
+.unit.tight {
+  margin-left: 0;
+}
+
+.field .select {
+  display: flex;
+}
+
+.hint {
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-faint);
+}
+
+.advanced {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.advanced summary {
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.advanced summary:hover {
+  color: var(--ink);
+}
+
+.advanced .fields {
+  margin-top: 18px;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.actions .about {
+  margin-bottom: 6px;
+}
+
+.settings-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.settings-foot p {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+/* ---- narrower windows ------------------------------------------------------------ */
+
+@media (max-width: 1180px) {
+  #app {
+    grid-template-columns: 240px minmax(0, 1fr) 288px;
+  }
+
+  .seed input {
+    width: 132px;
+  }
+
+  .brand h1 {
+    display: none;
+  }
+}
+
+/* Small screens: the planet first, then the stages, then their settings, on one scrolling page. */
+@media (max-width: 960px) {
+  html {
+    height: auto;
+    overflow: auto;
+  }
+
+  body {
+    height: auto;
+    overflow: visible;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+
+  #topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .topbar-actions {
+    margin-left: 0;
+    padding-left: 0;
+    flex-wrap: wrap;
+  }
+
+  #stage {
+    order: 1;
+    height: 68dvh;
+    min-height: 380px;
+  }
+
+  #pipeline {
+    order: 2;
+    overflow: visible;
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  #settings {
+    order: 3;
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .settings-body {
+    overflow: visible;
+  }
+
+  #legend {
+    display: none;
+  }
+
+  .speed > span:first-child,
+  .ticks {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #progress span {
+    transition: none;
+  }
+
+  .pill[data-state='running'] i,
+  .stage-row[data-status='running'] .dot {
+    animation: none;
+  }
+}
+
+/* Names of countries, capitals and cities, laid over the planet. */
+.map-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.map-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  line-height: 1.25;
+  color: #fff8e8;
+  /* A dark halo keeps the text readable on any layer. */
+  text-shadow:
+    0 0 3px #05080d,
+    0 0 3px #05080d,
+    0 1px 2px #05080d;
+  will-change: transform;
+}
+
+.map-label[hidden] {
+  display: none;
+}
+
+.map-label[data-kind='country'] {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.map-label[data-kind='capital'] {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.map-label[data-kind='city'] {
+  font-size: 11px;
+  font-weight: 500;
+}

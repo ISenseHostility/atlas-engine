@@ -1,0 +1,132 @@
+// Command planetgen runs the pipeline headless and writes coloured PNGs of
+// every layer. It is the quickest way to eyeball a stage without the browser.
+//
+//	go run ./cmd/planetgen -seed terra -through biomes -out out
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"planet/internal/pipeline"
+	"planet/internal/render"
+	"planet/internal/stages"
+	"planet/internal/world"
+)
+
+func main() {
+	seed := flag.String("seed", "terra", "seed text")
+	through := flag.String("through", stages.Final, "last stage to run")
+	out := flag.String("out", "out", "output directory")
+	size := flag.Int("size", 1024, "image width in pixels")
+	tect := flag.Int("tect", 0, "tectonic grid level (default from params)")
+	surf := flag.Int("surf", 0, "surface grid level (default from params)")
+	only := flag.String("layers", "", "comma-separated layer names (default: all)")
+	paramsJSON := flag.String("params", "", "JSON object of param overrides")
+	flag.Parse()
+
+	p := pipeline.Defaults()
+	if *paramsJSON != "" {
+		if err := json.Unmarshal([]byte(*paramsJSON), &p); err != nil {
+			log.Fatalf("bad -params: %v", err)
+		}
+	}
+	p.Seed = *seed
+	if *tect > 0 {
+		p.TectonicLevel = *tect
+	}
+	if *surf > 0 {
+		p.SurfaceLevel = *surf
+	}
+	if p.SurfaceLevel < p.TectonicLevel {
+		p.SurfaceLevel = p.TectonicLevel
+	}
+
+	pipe := stages.New()
+	runner := pipeline.NewRunner(pipe, pipeline.NewCache(8<<30), 1, log.New(os.Stderr, "", log.Ltime))
+	t0 := time.Now()
+	if _, err := runner.Compute(context.Background(), p, *through); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("pipeline through %s: %s", *through, time.Since(t0).Round(time.Millisecond))
+
+	if err := os.MkdirAll(*out, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	want := map[string]bool{}
+	for _, l := range strings.Split(*only, ",") {
+		if l != "" {
+			want[l] = true
+		}
+	}
+	keys := pipe.Keys(p)
+	sea := float32(0)
+	for _, name := range pipe.Order() {
+		e, ok := runner.Cache().Get(keys[name])
+		if !ok {
+			continue
+		}
+		switch o := e.Out.(type) {
+		case *world.Drift:
+			sea = o.SeaLevel
+			fmt.Printf("drift: %+v\n", o.Stats)
+		case *world.SeaLevel:
+			sea = o.SeaLevel
+			fmt.Printf("sealevel: %.1f m, land %.2f%%\n", o.SeaLevel, 100*o.LandFrac)
+		case *world.Erosion:
+			sea = o.SeaLevel
+			fmt.Printf("erosion: sea level %.1f m, land %.2f%%\n", o.SeaLevel, 100*o.LandFrac)
+		case *world.Climate:
+			fmt.Printf("%s: %+v\n", name, o.Stats)
+		case *world.Hydrology:
+			fmt.Printf("hydrology: %+v\n", o.Stats)
+		case *world.Biomes:
+			for _, b := range o.Table {
+				if b.ID < len(o.Share) && o.Share[b.ID] > 0 {
+					fmt.Printf("  %-26s %5.1f%%\n", b.Name, 100*o.Share[b.ID])
+				}
+			}
+		case *world.Habitability:
+			fmt.Printf("habitability: %+v\n", o.Stats)
+		case *world.Countries:
+			fmt.Printf("countries: %+v\n", o.Stats)
+		}
+		for _, l := range render.Layers(e.Out) {
+			if len(want) > 0 && !want[l.Name] {
+				continue
+			}
+			png, err := render.DebugPNG(e.Out, l.Name, *size, sea)
+			if err != nil {
+				log.Fatal(err)
+			}
+			path := filepath.Join(*out, name+"_"+l.Name+".png")
+			if err := os.WriteFile(path, png, 0o644); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
+	// A combined picture: biome colours over shaded relief, with lakes.
+	if er, ok := runner.Cache().Get(keys["erosion"]); ok {
+		e := er.Out.(*world.Erosion)
+		var biome, lake []uint8
+		var table []world.BiomeDef
+		if b, ok := runner.Cache().Get(keys["biomes"]); ok {
+			biome, table = b.Out.(*world.Biomes).Biome, b.Out.(*world.Biomes).Table
+		}
+		if h, ok := runner.Cache().Get(keys["hydrology"]); ok {
+			lake = h.Out.(*world.Hydrology).Lake
+		}
+		png := render.Preview(*size, e.Level, e.Elevation, e.SeaLevel, biome, table, lake)
+		if err := os.WriteFile(filepath.Join(*out, "preview.png"), png, 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
+	fmt.Println("wrote", *out)
+}

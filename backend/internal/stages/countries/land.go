@@ -1,0 +1,94 @@
+// Package countries is stage 12: a plausible political map of the finished
+// world. Capitals go to the best habitable land, every country grows outward
+// from its capital at once, and borders settle where two meet. Growing costs
+// more over mountains, poor land, big rivers and water, so that is where the
+// borders end up. The stage uses no randomness: the map follows from the
+// world alone.
+package countries
+
+import (
+	"math"
+
+	"planet/internal/geo"
+	"planet/internal/grid"
+	"planet/internal/pipeline"
+)
+
+// land is everything the stage reads, one entry per surface cell.
+type land struct {
+	g         *grid.Grid
+	height    []float32 // m above sea level; 0 on water
+	water     []bool    // ocean or lake
+	scored    []bool    // has a habitability score
+	score     []float32 // 0…1; 0 where not scored
+	receiver  []int32   // downstream cell, -1 for none
+	discharge []float32 // m³/s
+
+	// Set by findBasins; nil until then, and stepCost then ignores divides.
+	basin    []int32   // the cell this cell's water ends up in
+	basinBig []float32 // how much its river basin counts, 0…1
+}
+
+// A basin starts to count at basinSmall km² and counts in full at
+// 10^basinDecades times that.
+const (
+	basinSmall   = 20000.0
+	basinDecades = 1.5
+)
+
+// findBasins labels every land cell with the cell its water ends up in (a
+// sea cell, or the bottom of a closed basin) and sizes up each basin.
+func (l *land) findBasins() {
+	g := l.g
+	l.basin = make([]int32, g.N)
+	for i := range l.basin {
+		l.basin[i] = -1
+	}
+	var path []int32
+	for start := 0; start < g.N; start++ {
+		path = path[:0]
+		i := int32(start)
+		// The length guard only matters if the receivers ever held a loop.
+		for l.basin[i] < 0 && l.receiver[i] >= 0 && len(path) <= g.N {
+			path = append(path, i)
+			i = l.receiver[i]
+		}
+		root := l.basin[i]
+		if root < 0 {
+			root = i
+			l.basin[i] = i
+		}
+		for _, c := range path {
+			l.basin[c] = root
+		}
+	}
+	area := make([]float64, g.N)
+	for i := 0; i < g.N; i++ {
+		if !l.water[i] {
+			area[l.basin[i]] += float64(g.Area[i]) * geo.EarthRadiusKm * geo.EarthRadiusKm
+		}
+	}
+	l.basinBig = make([]float32, g.N)
+	for i := 0; i < g.N; i++ {
+		if a := area[l.basin[i]]; a > basinSmall {
+			l.basinBig[i] = float32(math.Min(1, math.Log10(a/basinSmall)/basinDecades))
+		}
+	}
+}
+
+type settings struct {
+	count, cities                      int
+	cityPullKm                         float64
+	spread, wilderness                 float64
+	mountain, river, wasteland         float64
+	riverTravel, heartland, seaReachKm float64
+}
+
+func settingsFrom(p pipeline.Params) settings {
+	return settings{
+		count: p.CountryCount, cities: p.CityCount, cityPullKm: p.CityPull,
+		spread: p.CapitalSpread, wilderness: p.Wilderness,
+		mountain: p.MountainBarrier, river: p.RiverBarrier, wasteland: p.WastelandBarrier,
+		riverTravel: p.RiverTravel, heartland: p.HeartlandAdvantage, seaReachKm: p.SeaReach,
+	}
+}

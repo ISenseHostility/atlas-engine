@@ -1,0 +1,119 @@
+import type { ParamValues } from '../state';
+
+/**
+ * What a pipeline stage is doing right now. "changed" means its own settings
+ * differ from the world on screen; "torun" means something above it changed.
+ */
+export type Status = 'ready' | 'changed' | 'torun' | 'running' | 'failed';
+
+export const STATUS_TEXT: Record<Status, string> = {
+  ready: 'Cached',
+  changed: 'Changed',
+  torun: 'To run',
+  running: 'Running',
+  failed: 'Failed',
+};
+
+export interface ViewState {
+  view: 'globe' | 'map';
+  projection: 'equirect' | 'mollweide' | 'robinson';
+  layer: string;
+  season: 'annual' | 'A' | 'B';
+  exaggeration: number;
+  hillshade: number;
+  sunlight: number;
+  graticule: boolean;
+  rivers: boolean;
+  /** Draw country borders and capitals on top of the layer. */
+  borders: boolean;
+  /** Draw moving air on top of the layer. */
+  flow: boolean;
+  /** Draw the ocean currents on top of the layer. */
+  currents: boolean;
+  flowStyle: 'particles' | 'arrows';
+  textureSize: number;
+}
+
+/** value → label, in menu order. */
+export const LAYERS: [string, string][] = [
+  ['terrain', 'Terrain'],
+  ['biomes', 'Biomes'],
+  ['habitability', 'Habitability'],
+  ['limit', 'Limiting factor'],
+  ['countries', 'Countries'],
+  ['temperature', 'Temperature'],
+  ['precipitation', 'Precipitation'],
+  ['wind', 'Wind'],
+  ['currents', 'Ocean currents'],
+  ['plate', 'Plates'],
+  ['crust', 'Crust type'],
+  ['boundary', 'Plate boundaries'],
+  ['orogeny', 'Mountain building'],
+  ['age', 'Ocean floor age'],
+];
+
+export interface Group {
+  id: string;
+  title: string;
+  /** Server stages this step covers; its status is the worst of theirs. */
+  stages: string[];
+  about: string;
+}
+
+/** The steps a person sees. Some cover two server stages. */
+export const GROUPS: Group[] = [
+  { id: 'supercontinent', title: 'Supercontinent', stages: ['supercontinent'], about: 'Lays one great landmass of old continental cores on an ocean world.' },
+  { id: 'plates', title: 'Plates', stages: ['plates'], about: 'Splits the supercontinent along rifts and sets how each plate moves.' },
+  { id: 'drift', title: 'Drift', stages: ['drift'], about: 'Moves the plates through time, raising mountains where they meet and opening oceans where they part.' },
+  { id: 'surface', title: 'Surface and sea level', stages: ['surface', 'sealevel'], about: 'Adds fine terrain detail, then floods the world until the chosen share of land is left.' },
+  { id: 'climate', title: 'Climate', stages: ['climate1', 'climate'], about: 'Works out temperature, winds, currents and rainfall for each season.' },
+  { id: 'erosion', title: 'Erosion', stages: ['erosion'], about: 'Lets rain and rivers wear the mountains down and carve valleys.' },
+  { id: 'hydrology', title: 'Rivers and lakes', stages: ['hydrology'], about: 'Traces where the water runs and where it pools.' },
+  { id: 'biomes', title: 'Biomes', stages: ['biomes'], about: 'Sorts every place into a biome from its temperature and rainfall, using a rules table.' },
+  {
+    id: 'habitability',
+    title: 'Habitability',
+    stages: ['habitability'],
+    about: 'Scores how well people could settle and feed themselves on each piece of land, from its climate, water, terrain and biome.',
+  },
+  {
+    id: 'countries',
+    title: 'Countries',
+    stages: ['countries'],
+    about: 'Divides the land into countries: each grows from the best land around its capital until it meets a neighbour, a mountain range, a great river or the sea.',
+  },
+];
+
+export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => g.stages.includes(stage));
+
+const n = (v: string | number | undefined, digits = 0): string => (typeof v === 'number' ? v.toFixed(digits) : '–');
+/** Like n(), without a trailing ".0". */
+const trim = (v: string | number | undefined, digits: number): string => n(v, digits).replace(/\.0+$/, '');
+
+/** One line under a step's name: its most telling settings. */
+export function summarize(id: string, p: ParamValues, customBiomes: boolean): string {
+  switch (id) {
+    case 'supercontinent':
+      return `${trim(p.landPct, 1)}% land · ${n(p.cratonCount)} cratons`;
+    case 'plates':
+      return `${n(p.continentalPlates)} + ${n(p.oceanicPlates)} plates · ${trim(p.speedMin, 1)}–${trim(p.speedMax, 1)} cm/yr`;
+    case 'drift':
+      return `${n(p.driftSteps)} steps · ${trim(Number(p.driftSteps) * Number(p.myrPerStep), 1)} Myr`;
+    case 'surface':
+      return `Level ${n(p.surfaceLevel)} · sea level for ${trim(p.landPct, 1)}% land`;
+    case 'climate':
+      return `${trim(p.axialTilt, 1)}° tilt · star ${n(p.starStrength, 2)}×`;
+    case 'erosion':
+      return `${n(p.erosionIterations)} passes · talus ${trim(p.talusAngle, 1)}°`;
+    case 'hydrology':
+      return `Rivers from ${n(p.riverThreshold)} m³/s`;
+    case 'biomes':
+      return customBiomes ? 'Your rules table' : 'Built-in rules table';
+    case 'habitability':
+      return `Coast +${n(Number(p.coastBonus) * 100)}% · plate hazard −${n(Number(p.hazardPenalty) * 100)}%`;
+    case 'countries':
+      return `${n(p.countryCount)} countries · wilderness below ${n(p.wilderness, 2)}`;
+    default:
+      return '';
+  }
+}
