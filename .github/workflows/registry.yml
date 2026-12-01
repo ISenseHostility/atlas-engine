@@ -3,7 +3,8 @@ name: build and push to registry.jarno.cc
 # Run by hand from the Actions tab. It always builds the latest commit on
 # main, whichever branch the run is started from.
 #
-# Needs two repository secrets: REGISTRY_USERNAME and REGISTRY_PASSWORD.
+# Needs three repository secrets: REGISTRY_USERNAME, REGISTRY_PASSWORD and
+# PORTAINER_WEBHOOK_URL (the webhook of the service in Portainer).
 on:
   workflow_dispatch:
 
@@ -40,3 +41,13 @@ jobs:
             ${{ env.IMAGE }}:sha-${{ steps.commit.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Portainer pulls the new image and restarts the service.
+      - name: Tell Portainer to redeploy
+        env:
+          PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
+        run: |
+          if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
+            echo "::error::The PORTAINER_WEBHOOK_URL secret is not set."
+            exit 1
+          fi
+          curl --fail --silent --show-error -X POST "$PORTAINER_WEBHOOK_URL"
