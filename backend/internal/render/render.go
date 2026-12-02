@@ -30,6 +30,7 @@ const (
 	PrecipMax        = 8000.0
 	WindScale        = 20.0 // m/s that maps to ±1
 	AgeMax           = 200.0
+	IceMax           = 4000.0
 	DischargeLogMax  = 6.0 // log10(1 + m³/s)
 )
 
@@ -140,6 +141,7 @@ func sources(out pipeline.Output) []source {
 			vector("windA", o.Level, o.WindA, WindScale, "m/s"),
 			vector("windB", o.Level, o.WindB, WindScale, "m/s"),
 			vector("current", o.Level, o.Current, 1, ""),
+			scalar("ice", o.Level, o.Ice, 0, IceMax, "m"),
 		}
 	case *world.Hydrology:
 		q := scalar("discharge", o.Level, o.Discharge, 0, DischargeLogMax, "m³/s")

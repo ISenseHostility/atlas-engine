@@ -132,6 +132,45 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 
 Layer responses are addressed by stage key and served `immutable`.
 
+## Climate
+
+Temperature comes from a seasonal energy balance, solved per cell for the
+whole year: sunlight absorbed, heat radiated to space, heat spread by the
+air, and heat carried along the wind. Land has little heat capacity and the
+sea a lot, so continents swing between summer and winter while oceans lag;
+snow and sea ice reflect sunlight and so keep themselves cold. Star strength
+and axial tilt feed in as sunlight, nothing else: 1 % of star strength is
+worth about 1.2 °C, and below about 0.9 the planet freezes over.
+
+Winds follow a pressure field: belts that move with the sun, plus the lows
+that hot land draws in summer and the highs that cold land builds in winter.
+The wind drives the ocean gyres. Currents carry warm water poleward along
+western ocean edges and cold water equatorward along eastern ones, and where
+the wind pushes surface water away from a coast or the equator, cold water
+wells up. Rain is humidity carried on that wind and rained out under rising
+air, along the mid-latitude storm tracks and up mountainsides; sinking air
+and cold coastal water keep it dry.
+
+Land whose warm half-year stays cold enough keeps its snow and grows an ice
+sheet (the wetter the place, the warmer that may be). The **ice** layer of
+the climate stage holds its thickness in metres; the ice stands high, which
+cools its own surface.
+
+The stage still stores two half-years, not twelve months.
+
+## Erosion
+
+Rivers cut by stream power, faster through soft rock than hard. Rock comes
+from the tectonic history: old continental cores are hard, mountain belts a
+little less so, younger platforms soft, and noise breaks each into patches.
+What rivers cut travels downstream. Small streams drop it at once, big rivers
+carry it far, and about a third of what reaches the coast builds a delta
+just under the surface (the rest is lost to deep water). Where the land was
+under ice in the last cold spell (summers 6 °C colder than now), glaciers
+scour the main valleys and may cut them up to 500 m below sea level, which
+leaves fjords and lake basins. Sea level is fitted again afterwards, so land %
+stays exact: fjords flood and the shallowest deltas become land.
+
 ## Tuning biomes
 
 Biomes come from a JSON rule table: rules run top to bottom and the first
@@ -263,5 +302,7 @@ computed terrain and is unaffected, and a recipe import warns.
 ## Not built yet
 
 From the plan's "extras" milestone: rifts that open mid-simulation and a
-12-month climate. Sediment deposition (deltas, alluvial plains) is also still
-open, as the plan notes.
+12-month climate (the energy balance works per month, but only the two
+half-year means are stored). Ice sheets do not lower the sea, since land % is
+a setting, and the map has no layer for ice thickness yet, though the API
+serves it.

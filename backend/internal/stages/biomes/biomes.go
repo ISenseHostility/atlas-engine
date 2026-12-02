@@ -54,7 +54,7 @@ func SetDefaultTable(raw []byte) error {
 
 // Variables a rule may test, in the order they are evaluated per cell.
 var variables = []string{"ocean", "lake", "depth", "elevation", "tWarm", "tCold", "tMean",
-	"pAnnual", "pWarm", "pCold", "pDry", "pDryFrac", "pWarmColdRatio", "aridity", "slope", "discharge", "wet"}
+	"pAnnual", "pWarm", "pCold", "pDry", "pDryFrac", "pWarmColdRatio", "aridity", "slope", "discharge", "wet", "ice"}
 
 type condition struct {
 	Var   string  `json:"var"`
@@ -139,7 +139,7 @@ func (c *condition) holds(v float64) bool {
 	}
 }
 
-func (t *Table) classify(vars *[17]float64) uint8 {
+func (t *Table) classify(vars *[18]float64) uint8 {
 	for r := range t.Biomes {
 		b := &t.Biomes[r]
 		ok := true
@@ -172,7 +172,7 @@ func (t *Table) Defs() []world.BiomeDef {
 type Stage struct{}
 
 func (Stage) Name() string        { return "biomes" }
-func (Stage) Version() int        { return 1 }
+func (Stage) Version() int        { return 2 }
 func (Stage) Deps() []string      { return []string{"erosion", "climate", "hydrology"} }
 func (Stage) ParamKeys() []string { return []string{"biomeTable"} }
 
@@ -204,7 +204,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 
 	out := &world.Biomes{Level: er.Level, Biome: make([]uint8, g.N), Table: table.Defs(), Share: make([]float64, 256)}
 	par.For(g.N, func(lo, hi int) {
-		var v [17]float64
+		var v [18]float64
 		for i := lo; i < hi; i++ {
 			ta, tb := float64(cl.TempA[i]), float64(cl.TempB[i])
 			pa, pb := float64(cl.PrecipA[i]), float64(cl.PrecipB[i])
@@ -241,9 +241,13 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			if pAnn > hydro.PET(tMean) {
 				wet = 1
 			}
-			v = [17]float64{float64(er.Ocean[i]), float64(hy.Lake[i]), math.Max(0, -e), math.Max(0, e),
+			ice := 0.0
+			if len(cl.Ice) == g.N {
+				ice = float64(cl.Ice[i])
+			}
+			v = [18]float64{float64(er.Ocean[i]), float64(hy.Lake[i]), math.Max(0, -e), math.Max(0, e),
 				tWarm, tCold, tMean, pAnn, pWarm, pCold, math.Min(pa, pb), dryFrac, ratio, aridity,
-				g.Gradient(er.Elevation, i).Len() / metresPerKm, float64(hy.Discharge[i]), wet}
+				g.Gradient(er.Elevation, i).Len() / metresPerKm, float64(hy.Discharge[i]), wet, ice}
 			out.Biome[i] = table.classify(&v)
 		}
 	})

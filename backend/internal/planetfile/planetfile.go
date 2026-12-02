@@ -22,7 +22,7 @@ import (
 
 const (
 	FormatVersion = 1
-	EngineVersion = "1.0.0"
+	EngineVersion = "1.1.0"
 
 	// MaxDecompressed caps the total bytes a file may inflate to (zip-bomb guard).
 	// The largest legitimate file (tectonic level 7, 500 drift frames,
