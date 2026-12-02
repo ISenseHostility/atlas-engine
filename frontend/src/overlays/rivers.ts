@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
-import type { CityRow, CountryRow, PlateRow, River } from '../api/client';
+import type { CityRow, CountryRow, PlateRow, River, Road } from '../api/client';
 import { capitalRing } from '../countries';
 import type { Projector } from './projector';
 
@@ -51,6 +51,37 @@ export class RiverOverlay {
     for (const [order, positions] of byOrder) {
       if (positions.length) this.group.add(fatLines(positions, '#2c6fb5', 0.7 + 0.75 * order, proj, resolution));
     }
+  }
+
+  clear(): void {
+    clear(this.group);
+  }
+
+  setResolution(resolution: THREE.Vector2): void {
+    for (const child of this.group.children) ((child as LineSegments2).material as LineMaterial).resolution.copy(resolution);
+  }
+}
+
+/** Roads between towns: a dark casing under a pale line, so they read on any layer. */
+export class RoadOverlay {
+  readonly group = new THREE.Group();
+
+  build(roads: Road[], proj: Projector, resolution: THREE.Vector2): void {
+    clear(this.group);
+    const positions: number[] = [];
+    const tmp = [0, 0, 0, 0, 0, 0];
+    for (const road of roads) {
+      for (let i = 1; i < road.points.length; i++) {
+        const p = road.points[i - 1];
+        const q = road.points[i];
+        if (proj.jump(p[0] * RAD, q[0] * RAD)) continue; // split at the map's edge
+        proj.place(p[0] * RAD, p[1] * RAD, 0.0045, tmp, 0);
+        proj.place(q[0] * RAD, q[1] * RAD, 0.0045, tmp, 3);
+        positions.push(...tmp);
+      }
+    }
+    if (!positions.length) return;
+    this.group.add(fatLines(positions, '#24180f', 2.8, proj, resolution), fatLines(positions, '#ecc98e', 1.2, proj, resolution));
   }
 
   clear(): void {

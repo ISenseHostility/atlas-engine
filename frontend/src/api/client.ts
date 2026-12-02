@@ -77,6 +77,33 @@ export interface CountryRow {
   habitability: number;
   /** Colour index; land neighbours never share one. */
   color: number;
+  /** People in the country, and in its capital. */
+  population: number;
+  capitalPopulation: number;
+  /** The id of the culture whose language the country speaks, 0 for none. */
+  culture: number;
+}
+
+/** A people with a language of its own; several countries may share one. */
+export interface CultureRow {
+  id: number;
+  name: string;
+  areaKm2: number;
+  speakers: number;
+}
+
+export type SightKind = 'peak' | 'volcano' | 'trench' | 'waterfall' | 'canyon' | 'strait' | 'pass' | 'delta' | 'lake';
+
+/** A notable natural place, pinned on the map. */
+export interface SightRow {
+  kind: SightKind;
+  name: string;
+  lon: number;
+  lat: number;
+  /** One line: its figure and what makes it notable. */
+  note: string;
+  /** The greatest of its kind: shown from far out. */
+  major: boolean;
 }
 
 /** A settlement other than a capital. */
@@ -86,6 +113,33 @@ export interface CityRow {
   lat: number;
   /** The id of the country it lies in, 0 for none. */
   country: number;
+  /** People in the city itself. */
+  population: number;
+}
+
+export type PlaceKind = 'ocean' | 'sea' | 'lake' | 'river' | 'range' | 'desert' | 'island' | 'continent';
+
+/** A named piece of geography. */
+export interface FeatureRow {
+  kind: PlaceKind;
+  name: string;
+  lon: number;
+  lat: number;
+  /** Area in km², or for a river its length in km. */
+  size: number;
+}
+
+/** One Köppen climate class. */
+export interface KoppenClass {
+  id: number;
+  code: string;
+  name: string;
+  color: string;
+}
+
+/** One stretch of road: lon°, lat° per vertex. */
+export interface Road {
+  points: [number, number][];
 }
 
 export interface Manifest {
@@ -101,6 +155,10 @@ export interface Manifest {
   biomes?: BiomeDef[];
   countries?: CountryRow[];
   cities?: CityRow[];
+  features?: FeatureRow[];
+  cultures?: CultureRow[];
+  sights?: SightRow[];
+  koppen?: KoppenClass[];
 }
 
 export interface JobEvent {
@@ -156,6 +214,9 @@ export const api = {
   cancel: (jobId: string) => fetch(`/api/jobs/${jobId}`, { method: 'DELETE' }),
   manifest: (key: string) => fetch(`/api/stages/${key}/manifest`).then((r) => unwrap<Manifest>(r)),
   rivers: (key: string) => fetch(`/api/stages/${key}/rivers`).then((r) => unwrap<{ rivers: River[] }>(r)),
+  roads: (key: string) => fetch(`/api/stages/${key}/roads`).then((r) => unwrap<{ roads: Road[] }>(r)),
+  heightmapURL: (key: string, size: number) => `/api/export/heightmap?key=${key}&size=${size}`,
+  vectorURL: (key: string, format: 'svg' | 'geojson') => `/api/export/vector?key=${key}&format=${format}`,
   layerURL: (key: string, layer: string, size: number) => `/api/stages/${key}/layers/${layer}?size=${size}`,
   frameURL: (key: string, n: number, layer: string) => `/api/stages/${key}/frames/${n}?layer=${layer}`,
   exportURL: (key: string, kind: 'full' | 'recipe', frames: boolean) =>

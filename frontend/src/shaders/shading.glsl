@@ -11,11 +11,12 @@ uniform sampler2D uMask;    // 0 land, 1 ocean, 2 lake
 uniform sampler2D uPalette; // 256×1: colour per category id; alpha 0 = draw as open water
 uniform sampler2D uBorder;  // the country layer: 0 water, 255 unclaimed land, else a country id
 
-uniform int uMode;          // 0 terrain, 1 biome, 2 temperature, 3 precipitation, 4 category, 5 flow, 6 sequential, 7 habitability
+uniform int uMode;          // 0 terrain, 1 biome, 2 temperature, 3 precipitation, 4 category, 5 flow, 6 sequential, 7 habitability, 8 population, 9 ice
 uniform float uHasNormal;
 uniform float uHasMask;
+uniform float uLandOnly;    // mode 1: 1 = the layer has ids over the sea too, which are not drawn
 uniform float uSeaLevel;
-uniform vec2 uRange;        // value range for mode 6
+uniform vec2 uRange;        // value range for modes 6, 8 and 9
 uniform float uDataScale;   // half-year → year for precipitation
 uniform float uShade;       // hillshade strength
 uniform float uElevTexel;   // 1 / elevation texture width
@@ -75,6 +76,12 @@ vec3 sequentialColor(float t) {
 vec3 habitabilityColor(float t) {
   return ramp5(t, vec3(0.11, 0.09, 0.08), vec3(0.29, 0.17, 0.09), vec3(0.55, 0.31, 0.11),
                vec3(0.84, 0.54, 0.17), vec3(1.00, 0.84, 0.48));
+}
+
+// Dark to pale gold, 0 to 1: empty land sinks toward the background, crowded land glows.
+vec3 populationColor(float t) {
+  return ramp5(t, vec3(0.10, 0.09, 0.16), vec3(0.30, 0.13, 0.38), vec3(0.62, 0.20, 0.42),
+               vec3(0.92, 0.47, 0.27), vec3(1.00, 0.90, 0.60));
 }
 
 vec3 flowColor(float speed) {
@@ -207,7 +214,7 @@ vec4 shade(vec2 ll, vec3 dir) {
   if (uMode == 1) {
     float id = categoryAt(uCat, uv);
     vec4 p = texture2D(uPalette, vec2((id + 0.5) / 256.0, 0.5));
-    color = p.a < 0.5 ? seaColor(max(-h, 0.0)) : p.rgb;
+    color = (p.a < 0.5 || (uLandOnly > 0.5 && water)) ? seaColor(max(-h, 0.0)) : p.rgb;
     if (lake) color = vec3(0.27, 0.54, 0.79);
   } else if (uMode == 2) {
     color = temperatureColor(texture2D(uData, uv).r);
@@ -242,6 +249,25 @@ vec4 shade(vec2 ll, vec3 dir) {
       color = habitabilityColor(texture2D(uData, uv).r);
     }
     relief = 0.5;
+  } else if (uMode == 8) {
+    // People per km² on a log scale that tops out at uRange.y. Water is the
+    // same neutral grey as on the habitability layer.
+    if (water || lake) {
+      color = mix(vec3(0.25, 0.27, 0.30), vec3(0.17, 0.18, 0.21), smoothstep(0.0, 4000.0, -h));
+    } else {
+      float people = max(texture2D(uData, uv).r, 0.0);
+      color = populationColor(log(1.0 + people) / log(1.0 + max(uRange.y, 1e-3)));
+    }
+    relief = 0.5;
+  } else if (uMode == 9) {
+    // Ice sheets over muted terrain: pale blue where thin, white at uRange.y metres.
+    float ice = texture2D(uData, uv).r;
+    float gray = dot(terrain, vec3(0.299, 0.587, 0.114));
+    color = mix(terrain, vec3(gray), 0.6) * 0.72;
+    if (ice > 1.0 && !water) {
+      color = mix(vec3(0.58, 0.78, 0.93), vec3(1.0), clamp(ice / uRange.y, 0.0, 1.0));
+    }
+    relief = 0.7;
   }
 
   // Cartographic hillshade: light from the local north-west, so relief

@@ -147,6 +147,7 @@ func DebugPNG(out pipeline.Output, layer string, width int, sea float32) ([]byte
 	h := width / 2
 	lk := g.PixelLookup(width, h)
 	img := image.NewNRGBA(image.Rect(0, 0, width, h))
+	u8 := src.ids()
 	par.Do(h, func(y int) {
 		for x := 0; x < width; x++ {
 			px := y*width + x
@@ -178,7 +179,7 @@ func DebugPNG(out pipeline.Output, layer string, width int, sea float32) ([]byte
 				if src.u16 != nil {
 					id = int(src.u16[c])
 				} else {
-					id = int(src.u8[c])
+					id = int(u8[c])
 				}
 				if id == 0 {
 					put(img, px, rgb{0.1, 0.1, 0.12})

@@ -2,14 +2,27 @@ import '@fontsource-variable/inter/wght.css';
 import './style.css';
 
 import * as THREE from 'three';
-import { api, type JobEvent, type Manifest, type Params, type Plan, type River, type Schema } from './api/client';
+import { api, type JobEvent, type Manifest, type Params, type Plan, type River, type Road, type Schema } from './api/client';
+import { capturePicture } from './capture';
 import { Globe } from './globe/globe';
 import { Map2D } from './map2d/map2d';
 import { FlowOverlay } from './overlays/flow';
 import { globeProjector, mapProjector, type Projector } from './overlays/projector';
-import { bordersVisible, countriesLegend, countryColor, countryReadout, mapLabels, placeNear, type MapLabel } from './countries';
+import {
+  bordersVisible,
+  countriesLegend,
+  countryColor,
+  countryReadout,
+  cultureColor,
+  formatPeople,
+  mapLabels,
+  placeNear,
+  sightNear,
+  toHex,
+  type MapLabel,
+} from './countries';
 import { LabelOverlay } from './overlays/labels';
-import { CapitalOverlay, PlateOverlay, RiverOverlay } from './overlays/rivers';
+import { CapitalOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overlays/rivers';
 import { createUniforms, hexToRGB, Mode, paletteTexture, plateColor } from './shading';
 import { decodeHash, encodeHash, type ParamValues } from './state';
 import { sampleCategory, sampleScalar, TextureStore, type Layer } from './textures';
@@ -21,6 +34,7 @@ import { Settings } from './ui/settings';
 import { GROUPS, groupOf, summarize, type Group, type Status, type ViewState } from './ui/stages';
 import { Timeline } from './ui/timeline';
 import { Toolbar } from './ui/toolbar';
+import { landShares } from './zones';
 
 const STAGE_TEXT: Record<string, string> = {
   supercontinent: 'Shaping the supercontinent',
@@ -136,6 +150,9 @@ async function boot(): Promise<void> {
     graticule: false,
     rivers: true,
     borders: false,
+    roads: false,
+    names: true,
+    sights: true,
     // Off until picked: choosing the Wind or Ocean currents layer switches its streaks on.
     flow: false,
     currents: false,
@@ -148,6 +165,7 @@ async function boot(): Promise<void> {
   let job: { id: string; stop: () => void; started: number } | null = null;
   let frameIndex: number | null = null;
   let rivers: { key: string; data: River[] } | null = null;
+  let roads: { key: string; data: Road[] } | null = null;
   // The settings of the world on screen. A stage whose own settings differ is "changed".
   type Recipe = { params: ParamValues; biomeTable: string | null };
   let baseline: Recipe | null = null;
@@ -180,13 +198,14 @@ async function boot(): Promise<void> {
   const riverOverlay = new RiverOverlay();
   const plateOverlay = new PlateOverlay();
   const capitalOverlay = new CapitalOverlay();
+  const roadOverlay = new RoadOverlay();
   // Names sit in their own layer between the picture and the controls.
   const labelRoot = document.createElement('div');
   labelRoot.className = 'map-labels';
   canvas.after(labelRoot);
   const labelOverlay = new LabelOverlay(labelRoot);
   const NO_LABELS: MapLabel[] = [];
-  let named: { key: string; labels: MapLabel[] } | null = null;
+  let named: { key: string; political: boolean; places: boolean; sights: boolean; labels: MapLabel[] } | null = null;
   const windOverlay = new FlowOverlay('#f6f1e3');
   const currentOverlay = new FlowOverlay('#7fe0f5');
   const resolution = new THREE.Vector2(1, 1);
@@ -203,7 +222,7 @@ async function boot(): Promise<void> {
 
   function rebuildOverlays(): void {
     const parent = view.view === 'globe' ? globe.overlays : map.overlays;
-    parent.add(riverOverlay.group, plateOverlay.group, capitalOverlay.group, windOverlay.group, currentOverlay.group);
+    parent.add(riverOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, windOverlay.group, currentOverlay.group);
     const proj = projector();
     const final = frameIndex === null;
 
@@ -216,14 +235,28 @@ async function boot(): Promise<void> {
     if (plates && final && (view.layer === 'plate' || view.layer === 'boundary')) plateOverlay.build(plates, proj, resolution);
     else plateOverlay.clear();
     const political = world.manifests.get('countries');
-    if (political?.countries && final && shown.borders) {
-      const cities = political.cities ?? [];
-      capitalOverlay.build(political.countries, cities, proj, resolution);
-      // The same list for the same world, so the names are only rebuilt when the world changes.
-      if (named?.key !== political.key) named = { key: political.key, labels: mapLabels(political.countries, cities) };
+    const finished = final && shown.source === 'erosion';
+    if (view.roads && finished && roads && roads.key === world.keys.countries) roadOverlay.build(roads.data, proj, resolution);
+    else roadOverlay.clear();
+    // Countries and towns are named with their borders; the geography by its own switch.
+    const withBorders = !!political?.countries && final && shown.borders;
+    const withPlaces = !!political?.features && finished && view.names;
+    const withSights = !!political?.sights && finished && view.sights;
+    if (withBorders) capitalOverlay.build(political!.countries!, political!.cities ?? [], proj, resolution);
+    else capitalOverlay.clear();
+    if (political && (withBorders || withPlaces || withSights)) {
+      // The same list for the same world and switches, so the names are only rebuilt when one of those changes.
+      if (named?.key !== political.key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights) {
+        const labels = mapLabels(
+          withBorders ? political.countries! : [],
+          withBorders ? (political.cities ?? []) : [],
+          withPlaces ? political.features! : [],
+          withSights ? political.sights! : [],
+        );
+        named = { key: political.key, political: withBorders, places: withPlaces, sights: withSights, labels };
+      }
       labelOverlay.set(named.labels);
     } else {
-      capitalOverlay.clear();
       labelOverlay.set(NO_LABELS);
     }
 
@@ -270,6 +303,7 @@ async function boot(): Promise<void> {
     riverOverlay.setResolution(resolution);
     plateOverlay.setResolution(resolution);
     capitalOverlay.setResolution(resolution);
+    roadOverlay.setResolution(resolution);
   }
   new ResizeObserver(resize).observe(canvas.parentElement!);
   resize();
@@ -282,13 +316,33 @@ async function boot(): Promise<void> {
     rain: Layer | null;
     rainScale: number;
     biome: Layer | null;
+    zone: Layer | null;
+    ice: Layer | null;
+    people: Layer | null;
+    culture: Layer | null;
     score: Layer | null;
     limit: Layer | null;
     country: Layer | null;
     plate: Layer | null;
     plateStage: string;
+    climateStage: string;
   };
-  let probeData: ProbeData = { temp: null, rain: null, rainScale: 1, biome: null, score: null, limit: null, country: null, plate: null, plateStage: '' };
+  let probeData: ProbeData = {
+    temp: null,
+    rain: null,
+    rainScale: 1,
+    biome: null,
+    zone: null,
+    ice: null,
+    people: null,
+    culture: null,
+    score: null,
+    limit: null,
+    country: null,
+    plate: null,
+    plateStage: '',
+    climateStage: '',
+  };
   let pointer: { x: number; y: number } | null = null;
 
   function readProbe(): void {
@@ -310,6 +364,15 @@ async function boot(): Promise<void> {
       const biome = world.manifests.get('biomes')?.biomes?.find((b) => b.id === id);
       if (biome) rows.push(['Biome', biome.name]);
     }
+    if (probeData.zone && height >= 0) {
+      const id = sampleCategory(probeData.zone, lon, lat);
+      const zone = world.manifests.get(probeData.climateStage)?.koppen?.find((k) => k.id === id);
+      if (zone) rows.push(['Climate', `${zone.code} · ${zone.name}`]);
+    }
+    if (probeData.ice && height >= 0) {
+      const ice = sampleScalar(probeData.ice, lon, lat);
+      if (ice > 1) rows.push(['Ice', `${formatWhole(ice)} m thick`]);
+    }
     if (probeData.score && probeData.limit && height >= 0) {
       const id = sampleCategory(probeData.limit, lon, lat);
       const factor = LIMITS.find((l) => l.id === id);
@@ -326,6 +389,19 @@ async function boot(): Promise<void> {
       if (text) rows.push(['Country', text]);
       const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.countries ?? [], political?.cities ?? []);
       if (place) rows.push(['City', place]);
+    }
+    if (probeData.culture && height >= 0) {
+      const id = sampleCategory(probeData.culture, lon, lat);
+      const culture = world.manifests.get('countries')?.cultures?.find((c) => c.id === id);
+      rows.push(['Culture', culture ? `${culture.name} · ${formatPeople(culture.speakers)} speakers` : 'none']);
+    }
+    if (view.sights && frameIndex === null) {
+      const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
+      if (sight) rows.push(['Sight', sight]);
+    }
+    if (probeData.people && height >= 0) {
+      const density = Math.max(0, sampleScalar(probeData.people, lon, lat));
+      rows.push(['People', `${density >= 10 ? formatWhole(density) : density.toFixed(density >= 1 ? 1 : 2)} per km²`]);
     }
     if (probeData.plate) {
       const id = sampleCategory(probeData.plate, lon, lat);
@@ -353,7 +429,7 @@ async function boot(): Promise<void> {
     queueProbe();
   });
 
-  renderer.setAnimationLoop(() => {
+  function renderFrame(): void {
     windOverlay.update();
     currentOverlay.update();
     if (view.view === 'globe') globe.render(renderer);
@@ -361,7 +437,8 @@ async function boot(): Promise<void> {
     // After the render, so the names follow the camera as it stands in this frame.
     if (view.view === 'globe') labelOverlay.update((lon, lat) => globe.screen(lon, lat, lift(lon, lat) + 0.012), globe.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight);
     else labelOverlay.update((lon, lat) => map.screen(lon, lat), map.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight);
-  });
+  }
+  renderer.setAnimationLoop(renderFrame);
 
   // ---- choosing what to draw -----------------------------------------------
   const manifest = (stage: string) => world.manifests.get(stage);
@@ -429,8 +506,10 @@ async function boot(): Promise<void> {
     let currentURL: string | null = null;
     let palette: Map<number, RGBA> | null = null;
     let missing = '';
+    let landOnly = false;
     const frameOnly = 'Drift frames only show terrain, plates and crust type. Move the timeline to “Finished world” to see this layer.';
-    let drawLegend = () => legend.hide();
+    // Called once the textures are in: some legends count what the layer holds.
+    let drawLegend: (cat: Layer | null, elevation: Layer, sea: number) => void = () => legend.hide();
 
     switch (view.layer) {
       case 'terrain':
@@ -492,8 +571,78 @@ async function boot(): Promise<void> {
         catURL = layerURL('countries', 'country');
         // Water and unclaimed land stay out of the palette, so they draw as muted terrain.
         palette = new Map(countries.countries.map((c) => [c.id, [...countryColor(c.color), 255] as RGBA]));
-        const stats = (countries.stats ?? {}) as { countries?: number; claimedPct?: number };
+        const stats = (countries.stats ?? {}) as Parameters<typeof countriesLegend>[0];
         drawLegend = () => legend.summary('Countries', countriesLegend(stats));
+        break;
+      }
+      case 'culture': {
+        const cultures = manifest('countries')?.cultures;
+        if (!cultures?.length || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Cultures appear once generation has finished.';
+          break;
+        }
+        mode = Mode.category;
+        catURL = layerURL('countries', 'culture');
+        // Water and land no people lives on stay out of the palette, so they draw as muted terrain.
+        palette = new Map(cultures.map((c) => [c.id, [...cultureColor(c.id), 255] as RGBA]));
+        const all = cultures.reduce((sum, c) => sum + c.speakers, 0) || 1;
+        drawLegend = () =>
+          legend.swatches(
+            'Cultures and their languages · share of the people',
+            cultures.map((c) => ({ id: c.id, name: c.name, color: toHex(cultureColor(c.id)), note: `${((100 * c.speakers) / all).toFixed(1)}%` })),
+          );
+        break;
+      }
+      case 'population': {
+        const countries = manifest('countries');
+        if (!countries?.layers.some((l) => l.name === 'population') || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Population appears once generation has finished.';
+          break;
+        }
+        mode = Mode.population;
+        dataURL = layerURL('countries', 'population');
+        dataInfo = { min: 0, max: 4, log: true };
+        const stats = (countries.stats ?? {}) as { population?: number; peakDensity?: number };
+        const peak = Math.max(stats.peakDensity ?? 0, 1);
+        uniforms.uRange.value.set(0, peak);
+        // The scale is logarithmic: its middle is the square root of its top.
+        const middle = Math.sqrt(1 + peak) - 1;
+        const perKm2 = (v: number) => (v >= 10 ? formatWhole(v) : v.toFixed(1));
+        drawLegend = () =>
+          legend.ramp(`People per km² · ${formatPeople(stats.population ?? 0)} in all`, ['#1a1729', '#4d2161', '#9e336b', '#eb7845', '#ffe699'], ['0', perKm2(middle), perKm2(peak)]);
+        break;
+      }
+      case 'koppen': {
+        const zones = climate ? manifest(climate)?.koppen : undefined;
+        if (!zones || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Climate zones appear once generation reaches the climate stage.';
+          break;
+        }
+        mode = Mode.biome;
+        landOnly = true;
+        catURL = layerURL(climate, 'koppen');
+        palette = new Map(zones.map((z) => [z.id, opaque(z.color)]));
+        drawLegend = (cat, elevation, sea) => {
+          // Only the zones that cover at least half a percent of this world's land, with their share.
+          const share = cat ? landShares(cat, elevation, sea) : new Map<number, number>();
+          legend.swatches(
+            'Climate zones (Köppen)',
+            zones.filter((z) => (share.get(z.id) ?? 0) >= 0.5).map((z) => ({ id: z.id, name: `${z.code} · ${z.name}`, color: z.color, note: `${share.get(z.id)!.toFixed(1)}%` })),
+          );
+        };
+        break;
+      }
+      case 'ice': {
+        if (!climate || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Ice sheets appear once generation reaches the climate stage.';
+          break;
+        }
+        mode = Mode.ice;
+        dataURL = layerURL(climate, 'ice');
+        dataInfo = { min: 0, max: 4000, log: false };
+        uniforms.uRange.value.set(0, 3000);
+        const icePct = (manifest(climate)?.stats as { icePct?: number } | undefined)?.icePct ?? 0;
+        drawLegend = () => legend.ramp(`Ice sheets · ${icePct.toFixed(1)}% of the land`, ['#94c7ed', '#ffffff'], ['thin', '1.5 km', '3 km thick']);
         break;
       }
       case 'temperature':
@@ -605,6 +754,7 @@ async function boot(): Promise<void> {
         uniforms.uPalette.value = paletteTexture(palette);
       }
       uniforms.uMode.value = mode;
+      uniforms.uLandOnly.value = landOnly ? 1 : 0;
       if (border) uniforms.uBorder.value = border.texture;
       uniforms.uBorders.value = border ? 1 : 0;
       Object.assign(shown, { elevation, sea, wind, current, source, borders: border !== null });
@@ -612,16 +762,32 @@ async function boot(): Promise<void> {
         legend.hide();
         if (!job) setStatus((notice = missing));
       } else {
-        drawLegend();
+        drawLegend(cat, elevation, sea);
         if (notice && statusEl.textContent === notice) setStatus('');
         notice = '';
       }
       rebuildOverlays();
 
       // What the readout under the pointer can report here. These load on their own, after the picture.
-      const next: ProbeData = { temp: null, rain: null, rainScale: season === 'annual' ? 1 : 2, biome: null, score: null, limit: null, country: null, plate: null, plateStage: tectonic };
+      const next: ProbeData = {
+        temp: null,
+        rain: null,
+        rainScale: season === 'annual' ? 1 : 2,
+        biome: null,
+        zone: null,
+        ice: null,
+        people: null,
+        culture: null,
+        score: null,
+        limit: null,
+        country: null,
+        plate: null,
+        plateStage: tectonic,
+        climateStage: climate,
+      };
       probeData = next;
-      const want = (slot: 'temp' | 'rain' | 'biome' | 'score' | 'limit' | 'country' | 'plate', stage: string, layer: string, info: { min: number; max: number }) => {
+      type Slot = 'temp' | 'rain' | 'biome' | 'zone' | 'ice' | 'people' | 'culture' | 'score' | 'limit' | 'country' | 'plate';
+      const want = (slot: Slot, stage: string, layer: string, info: { min: number; max: number; log?: boolean }) => {
         store.load(api.layerURL(world.keys[stage], layer, PROBE_SIZE), info).then(
           (loadedLayer) => {
             next[slot] = loadedLayer;
@@ -634,6 +800,9 @@ async function boot(): Promise<void> {
         if (climate) {
           want('temp', climate, `temperature${season === 'annual' ? 'Mean' : season}`, { min: -80, max: 80 });
           want('rain', climate, `precipitation${season === 'annual' ? 'Annual' : season}`, { min: 0, max: 8000 });
+          // These two only matter on their own layers; the others are read out everywhere.
+          if (view.layer === 'koppen' && manifest(climate)?.koppen) want('zone', climate, 'koppen', { min: 0, max: 255 });
+          if (view.layer === 'ice') want('ice', climate, 'ice', { min: 0, max: 4000 });
         }
         if (manifest('biomes')?.biomes) want('biome', 'biomes', 'biome', { min: 0, max: 255 });
         if (manifest('habitability')) {
@@ -641,6 +810,10 @@ async function boot(): Promise<void> {
           want('limit', 'habitability', 'limit', { min: 0, max: 255 });
         }
         if (manifest('countries')?.countries) want('country', 'countries', 'country', { min: 0, max: 255 });
+        if (view.layer === 'culture' && manifest('countries')?.cultures?.length) want('culture', 'countries', 'culture', { min: 0, max: 255 });
+        if (view.layer === 'population' && manifest('countries')?.layers.some((l) => l.name === 'population')) {
+          want('people', 'countries', 'population', { min: 0, max: 4, log: true });
+        }
         if (tectonic) want('plate', tectonic, 'plate', { min: 0, max: 255 });
       }
       queueProbe();
@@ -669,6 +842,10 @@ async function boot(): Promise<void> {
     if (stage === 'hydrology') {
       const data = await api.rivers(key);
       if (world.keys.hydrology === key) rivers = { key, data: data.rivers };
+    }
+    if (stage === 'countries') {
+      const data = await api.roads(key);
+      if (world.keys.countries === key) roads = { key, data: data.roads };
     }
     queueDisplay();
   }
@@ -885,6 +1062,28 @@ async function boot(): Promise<void> {
     a.remove();
   }
 
+  /** Saves what the planet view shows right now, names included, at twice the size it has on screen. */
+  async function savePicture(): Promise<void> {
+    if (!shown.elevation) {
+      setStatus('There is nothing to take a picture of yet. Press Generate first.');
+      return;
+    }
+    const ratio = renderer.getPixelRatio();
+    try {
+      renderer.setPixelRatio(Math.max(2, ratio));
+      renderFrame();
+      const shot = capturePicture(canvas, labelOverlay.shown());
+      renderer.setPixelRatio(ratio);
+      const url = URL.createObjectURL(await shot);
+      const stem = String(params.seed).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'world';
+      download(url, `${stem}-${view.layer}.png`);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      renderer.setPixelRatio(ratio);
+      setStatus(`Could not save the picture: ${(err as Error).message}`, 'error');
+    }
+  }
+
   const randomSeed = () => {
     const a = ['ve', 'ka', 'lo', 'mi', 'ra', 'tha', 'no', 'el', 'sy', 'ur', 'da', 'qu', 'is', 'ae', 'bren', 'cor', 'fa', 'hal'];
     const b = ['ria', 'ldor', 'nth', 'mere', 'ssa', 'von', 'tir', 'lune', 'ros', 'wyn', 'dar', 'phe', 'gar', 'lis'];
@@ -1015,13 +1214,30 @@ async function boot(): Promise<void> {
   for (const item of saveItems) {
     item.addEventListener('click', () => {
       showSaveMenu(false);
-      const kind = item.dataset.save === 'recipe' ? 'recipe' : 'full';
+      const what = item.dataset.save ?? '';
       const stage = [...schema.stages].reverse().find((s) => manifest(s));
+      if (what === 'picture') {
+        void savePicture();
+        return;
+      }
+      if (what === 'heightmap' || what === 'svg' || what === 'geojson') {
+        // These need the finished terrain; the map also the countries on it.
+        if (!stage || !manifest('erosion') || (what !== 'heightmap' && !manifest('countries'))) {
+          setStatus('There is no finished world to export yet. Press Generate first.');
+          return;
+        }
+        const key = world.keys[stage];
+        const size = Math.max(4096, view.textureSize);
+        download(what === 'heightmap' ? api.heightmapURL(key, size) : api.vectorURL(key, what));
+        setStatus(what === 'heightmap' ? `Rendering the heightmap, ${size} × ${size / 2}…` : 'Drawing the map…', 'info', 6);
+        return;
+      }
+      const kind = what === 'recipe' ? 'recipe' : 'full';
       if (!stage || (kind === 'full' && !manifest('erosion'))) {
         setStatus('There is no finished world to save yet. Press Generate first.');
         return;
       }
-      download(api.exportURL(world.keys[stage], kind, item.dataset.save === 'full-frames'));
+      download(api.exportURL(world.keys[stage], kind, what === 'full-frames'));
     });
   }
   saveMenu.addEventListener('keydown', (e) => {

@@ -26,6 +26,12 @@ export interface ViewState {
   rivers: boolean;
   /** Draw country borders and capitals on top of the layer. */
   borders: boolean;
+  /** Draw the roads between towns on top of the layer. */
+  roads: boolean;
+  /** Write the names of seas, ranges, rivers and other geography on the planet. */
+  names: boolean;
+  /** Pin the notable natural places: summits, volcanoes, trenches, falls and the like. */
+  sights: boolean;
   /** Draw moving air on top of the layer. */
   flow: boolean;
   /** Draw the ocean currents on top of the layer. */
@@ -41,8 +47,12 @@ export const LAYERS: [string, string][] = [
   ['habitability', 'Habitability'],
   ['limit', 'Limiting factor'],
   ['countries', 'Countries'],
+  ['culture', 'Cultures'],
+  ['population', 'Population'],
   ['temperature', 'Temperature'],
   ['precipitation', 'Precipitation'],
+  ['koppen', 'Climate zones'],
+  ['ice', 'Ice sheets'],
   ['wind', 'Wind'],
   ['currents', 'Ocean currents'],
   ['plate', 'Plates'],
@@ -80,7 +90,8 @@ export const GROUPS: Group[] = [
     id: 'countries',
     title: 'Countries',
     stages: ['countries'],
-    about: 'Divides the land into countries: each grows from the best land around its capital until it meets a neighbour, a mountain range, a great river or the sea.',
+    about:
+      'Divides the land into countries: each grows from the best land around its capital until it meets a neighbour, a mountain range, a great river or the sea. Peoples with their own languages spread first, and a country keeps to its own. Then the stage counts the people, lays roads between the towns, names the seas, ranges and rivers, and pins the sights.',
   },
 ];
 
@@ -112,7 +123,7 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
     case 'habitability':
       return `Coast +${n(Number(p.coastBonus) * 100)}% · plate hazard −${n(Number(p.hazardPenalty) * 100)}%`;
     case 'countries':
-      return `${n(p.countryCount)} countries · wilderness below ${n(p.wilderness, 2)}`;
+      return `${n(p.countryCount)} countries · ${n(p.worldPopulation)} million people`;
     default:
       return '';
   }

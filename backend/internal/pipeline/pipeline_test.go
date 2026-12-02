@@ -284,7 +284,8 @@ func TestJobAnnouncesEveryCachedStage(t *testing.T) {
 func TestCountrySettings(t *testing.T) {
 	d := Defaults()
 	if d.CountryCount != 40 || d.CapitalSpread != 0.6 || d.Wilderness != 0.10 || d.MountainBarrier != 1 ||
-		d.RiverBarrier != 1 || d.SeaReach != 300 || d.WastelandBarrier != 1 || d.RiverTravel != 0.5 || d.HeartlandAdvantage != 0.5 || d.CityCount != 150 || d.CityPull != 150 {
+		d.RiverBarrier != 1 || d.SeaReach != 300 || d.WastelandBarrier != 1 || d.RiverTravel != 0.5 || d.HeartlandAdvantage != 0.5 || d.CityCount != 150 || d.CityPull != 150 ||
+		d.WorldPopulation != 500 || d.RoadDensity != 0.5 {
 		t.Fatalf("country defaults: %+v", d)
 	}
 	d.CountryCount, d.SeaReach, d.Wilderness = 999, -5, 2
@@ -303,7 +304,7 @@ func TestCountrySettings(t *testing.T) {
 			advanced[s.Key] = true
 		}
 	}
-	if count != 11 || len(advanced) != 3 || !advanced["wastelandBarrier"] || !advanced["riverTravel"] || !advanced["heartlandAdvantage"] {
-		t.Fatalf("want 11 country settings with 3 advanced, got %d with %v", count, advanced)
+	if count != 16 || len(advanced) != 3 || !advanced["wastelandBarrier"] || !advanced["riverTravel"] || !advanced["heartlandAdvantage"] {
+		t.Fatalf("want 16 country settings with 3 advanced, got %d with %v", count, advanced)
 	}
 }
