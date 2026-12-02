@@ -220,7 +220,7 @@ func (g *Grid) Locate(p geo.Vec3) (int32, [3]float64) {
 	best, bestMin := 0, math.Inf(-1)
 	for f, t := range g.hier[0] {
 		a, b, c := pos[t[0]], pos[t[1]], pos[t[2]]
-		m := math.Min(p.Dot(a.Cross(b)), math.Min(p.Dot(b.Cross(c)), p.Dot(c.Cross(a))))
+		m := min(p.Dot(a.Cross(b)), min(p.Dot(b.Cross(c)), p.Dot(c.Cross(a))))
 		if m > bestMin {
 			best, bestMin = f, m
 		}

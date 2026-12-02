@@ -3,7 +3,9 @@
 //
 // Rivers cut by stream power, faster through soft rock than hard. What they
 // cut travels downstream: small streams drop their load quickly, big rivers
-// carry it far, and whatever reaches the coast builds a delta. Where the land
+// carry it far, and whatever reaches the coast builds a delta. The crust
+// floats back up where a region loses rock, so the valleys deepen while the
+// range between them stays high. Where the land
 // was under ice in the last cold spell, glaciers scour the main valleys and
 // cut them below sea level, which leaves fjords and lake basins behind.
 package erosion
@@ -27,7 +29,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "erosion" }
-func (Stage) Version() int   { return 2 }
+func (Stage) Version() int   { return 3 }
 func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
 	return []string{"erosionIterations", "erodibility", "erosionM", "talusAngle"}
@@ -112,9 +114,12 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	talus := math.Tan(p.TalusAngle * math.Pi / 180)
 	area := make([]float64, n)
 	delta := make([]float64, n)
-	cut := make([]float64, n)  // m each cell lost to its river or glacier this iteration
-	load := make([]float64, n) // sediment arriving from upstream, m × cell area
-	room := make([]float64, n) // highest a cell can be filled without damming what drains into it
+	cut := make([]float64, n)   // m each cell lost to its river or glacier this iteration
+	load := make([]float64, n)  // sediment arriving from upstream, m × cell area
+	room := make([]float64, n)  // highest a cell can be filled without damming what drains into it
+	was := make([]float64, n)   // the surface as the iteration found it
+	lenKm := make([]float64, n) // distance to the receiver
+	flooder := hydro.NewFlooder(g, ocean)
 	floor := make([]float64, n)
 	for i := range floor {
 		floor[i] = sea - glacial[i]*fjordDepth
@@ -132,7 +137,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	settleAt := func(c int32, vol float64) {
 		for hop := 0; hop < deltaReach && vol > 0; hop++ {
 			a := float64(g.Area[c])
-			if d := math.Min(top(c)-h[c], vol/a); d > 0 {
+			if d := min(top(c)-h[c], vol/a); d > 0 {
 				h[c] += d
 				vol -= d * a
 			}
@@ -153,9 +158,17 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		copy(was, h)
 		// 1–3. Remove pits, find receivers, order cells from outlets upstream.
-		fl := hydro.PriorityFlood(g, h, ocean, floodEps)
+		fl := flooder.Flood(h, floodEps)
 		rec := hydro.Receivers(g, fl, ocean)
+		par.For(n, func(lo, hi int) {
+			for i := lo; i < hi; i++ {
+				if r := rec[i]; r >= 0 {
+					lenKm[i] = geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
+				}
+			}
+		})
 		// 4. Drainage: runoff accumulated downstream.
 		copy(area, weight)
 		for k := len(fl.Order) - 1; k >= 0; k-- {
@@ -183,7 +196,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 				continue
 			}
 			drain := area[i] / refArea
-			lenKm := geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
+			lenKm := lenKm[i]
 			f := baseK * p.Erodibility * rock[i] * math.Pow(drain, p.ErosionM) * math.Sqrt(refArea) / lenKm
 			low := sea // the lowest this cell may be cut
 			if gl > 0 {
@@ -195,7 +208,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			if ocean[r] != 0 {
 				hr = low // base level
 			}
-			hr = math.Max(hr+minGrade*lenKm, low)
+			hr = max(hr+minGrade*lenKm, low)
 			if h[i] <= hr {
 				continue
 			}
@@ -214,11 +227,11 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			a := float64(g.Area[i])
 			arriving := load[i]
 			if arriving > 0 && glacial[i] < 0.5 { // ice carries its load to the margin
-				want := settle * arriving * r2 / math.Max(area[i], 1e-9)
+				want := settle * arriving * r2 / max(area[i], 1e-9)
 				if d := fl.Filled[i] - h[i]; d > pitDepth {
 					want = d // a lake keeps everything
 				}
-				if d := math.Min(math.Min(want, arriving/a), room[i]-h[i]); d > 0 {
+				if d := min(min(want, arriving/a), room[i]-h[i]); d > 0 {
 					h[i] += d
 					arriving -= d * a
 				}
@@ -233,8 +246,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 				continue
 			}
 			load[r] += arriving
-			lenKm := geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
-			room[r] = math.Min(room[r], h[i]-minGrade*lenKm)
+			room[r] = min(room[r], h[i]-minGrade*lenKm[i])
 		}
 		// 7. Thermal erosion: slopes steeper than the talus angle shed material.
 		clear(delta)
@@ -260,14 +272,24 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		}
 		for i := range h {
 			if ocean[i] == 0 {
-				h[i] = math.Max(h[i]+delta[i], floor[i])
+				h[i] = max(h[i]+delta[i], floor[i])
 			}
 		}
+		// 8. The crust floats back up where the region lost rock, and sinks
+		// under what was laid down.
+		up := rebound(g, was, h)
+		par.For(n, func(lo, hi int) {
+			for i := lo; i < hi; i++ {
+				if ocean[i] == 0 {
+					h[i] = max(h[i]+float64(up[i]), floor[i])
+				}
+			}
+		})
 		progress(float64(it+1)/float64(p.ErosionIterations+1), fmt.Sprintf("iteration %d/%d", it+1, p.ErosionIterations))
 	}
 
 	// Fill the shallow pits that are left; deeper ones stay to become lakes.
-	fl := hydro.PriorityFlood(g, h, ocean, floodEps)
+	fl := flooder.Flood(h, floodEps)
 	out := &world.Erosion{Level: sf.Level, Elevation: make([]float32, n)}
 	for i := range h {
 		if ocean[i] == 0 {
@@ -277,7 +299,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		}
 		out.Elevation[i] = float32(h[i])
 	}
-	// 8. Re-fit sea level so land % stays exact. Fjords cut below the sea
+	// 9. Re-fit sea level so land % stays exact. Fjords cut below the sea
 	// flood here, and a delta that reached the surface becomes land.
 	out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandPct)
 	out.Basis = climate.BuildBasis(sf.Level, out.Ocean)

@@ -26,7 +26,7 @@ type operator struct {
 	r     []float64 // friction per cell
 	a     []float64 // per ring entry: coefficient of (ψ_j - ψ_i)
 	diag  []float64
-	ocean []int32
+	ocean []int32 // the cells to solve, in sweep order
 }
 
 func newOperator(g *grid.Grid, label []int16) *operator {
@@ -107,11 +107,19 @@ func newOperator(g *grid.Grid, label []int16) *operator {
 			op.ocean = append(op.ocean, int32(i))
 		}
 	}
+	// The sweeps run from east to west. That is the way the β term carries
+	// a change across an ocean, so one sweep takes it the whole way where a
+	// sweep in any other order would move it a cell or two.
+	lon := make([]float64, g.N)
+	for i, p := range g.Pos {
+		lon[i], _ = geo.LonLat(p)
+	}
+	sort.SliceStable(op.ocean, func(a, b int) bool { return lon[op.ocean[a]] > lon[op.ocean[b]] })
 	return op
 }
 
 // solve finds ψ with Σ a_ij (ψ_j - ψ_i) = rhs_i on ocean cells and
-// ψ = bc(landmass) on land, by SOR with alternating sweep direction.
+// ψ = bc(landmass) on land, by SOR.
 func (op *operator) solve(rhs []float64, bc func(l int16) float64) []float64 {
 	g := op.g
 	psi := make([]float64, g.N)
@@ -120,15 +128,12 @@ func (op *operator) solve(rhs []float64, bc func(l int16) float64) []float64 {
 			psi[i] = bc(l)
 		}
 	}
-	const omega, maxIter, tol = 1.5, 4000, 2e-5
-	n := len(op.ocean)
+	// The β term makes the operator lopsided, and heavy over-relaxation
+	// then slows the sweeps down instead of speeding them up.
+	const omega, maxIter, tol = 1.2, 4000, 2e-5
 	for it := 0; it < maxIter; it++ {
 		maxDelta, maxAbs := 0.0, 0.0
-		for q := 0; q < n; q++ {
-			i := op.ocean[q]
-			if it&1 == 1 {
-				i = op.ocean[n-1-q]
-			}
+		for _, i := range op.ocean {
 			if op.diag[i] == 0 {
 				continue
 			}

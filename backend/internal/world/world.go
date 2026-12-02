@@ -186,16 +186,20 @@ type SeaLevel struct {
 }
 
 type Climate struct {
-	Level   int
-	TempA   []float32 // °C, season A (northern summer)
-	TempB   []float32
-	PrecipA []float32 // mm per half-year
-	PrecipB []float32
-	WindA   [2][]float32 // east, north, m/s
-	WindB   [2][]float32
-	Current [2][]float32 // east, north, relative (0…1)
-	Ice     []float32    // m of ice sheet; 0 where there is none
-	Stats   ClimateStats
+	Level int
+	TempA []float32 // °C, mean of the half-year that is warm in the north
+	TempB []float32 // °C, mean of the other half-year
+	// Mean of the warmest and of the coldest month, °C. A half-year mean hides
+	// about a third of the swing between them.
+	TempWarm []float32
+	TempCold []float32
+	PrecipA  []float32 // mm per half-year
+	PrecipB  []float32
+	WindA    [2][]float32 // east, north, m/s
+	WindB    [2][]float32
+	Current  [2][]float32 // east, north, relative (0…1)
+	Ice      []float32    // m of ice sheet; 0 where there is none
+	Stats    ClimateStats
 }
 
 type ClimateStats struct {
@@ -352,7 +356,7 @@ func (o *Surface) SizeBytes() int64 { return int64(len(o.Elevation)) * 4 }
 func (o *SeaLevel) SizeBytes() int64 {
 	return int64(len(o.Ocean)) + o.Basis.SizeBytes()
 }
-func (o *Climate) SizeBytes() int64 { return int64(len(o.TempA)) * 44 }
+func (o *Climate) SizeBytes() int64 { return int64(len(o.TempA)) * 52 }
 func (o *Erosion) SizeBytes() int64 {
 	return int64(len(o.Elevation))*5 + o.Basis.SizeBytes()
 }
@@ -414,7 +418,7 @@ func (o *SeaLevel) HashTo(w io.Writer) {
 }
 
 func (o *Climate) HashTo(w io.Writer) {
-	for _, f := range [][]float32{o.TempA, o.TempB, o.PrecipA, o.PrecipB,
+	for _, f := range [][]float32{o.TempA, o.TempB, o.TempWarm, o.TempCold, o.PrecipA, o.PrecipB,
 		o.WindA[0], o.WindA[1], o.WindB[0], o.WindB[1], o.Current[0], o.Current[1], o.Ice} {
 		w.Write(F32Bytes(f))
 	}

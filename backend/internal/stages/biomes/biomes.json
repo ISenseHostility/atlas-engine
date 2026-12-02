@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "comment": "Rules run top to bottom; the first match wins. Every condition in `when` must hold. Temperatures are half-year means, so thresholds sit a few degrees below their monthly Köppen counterparts. Variables: ocean, lake (0/1), depth (m below sea level), elevation (m above sea level), tWarm, tCold, tMean (°C; sea-surface temperature over water), pAnnual, pWarm, pCold, pDry (mm), pDryFrac (driest half-year ÷ annual), pWarmColdRatio, aridity (P ÷ Köppen dryness threshold), slope (m/km), discharge (m³/s), wet (1 when P exceeds potential evapotranspiration), ice (m of ice-sheet thickness; 0 where there is none).",
+  "comment": "Rules run top to bottom; the first match wins. Every condition in `when` must hold. tWarm and tCold are the warmest and the coldest month, so Köppen's monthly thresholds (18 °C for the tropics) apply as they are; tSummer and tWinter are the means of the warm and the cold half-year. Trees give out where the growing season averages about 6 °C, and a warm half-year under 12 °C has fewer than four months above 10 °C, which is where Köppen draws the subarctic. Variables: ocean, lake (0/1), depth (m below sea level), elevation (m above sea level), tWarm, tCold, tSummer, tWinter, tMean (°C; sea-surface temperature over water), pAnnual, pWarm, pCold, pDry (mm), pDryFrac (driest half-year ÷ annual), pWarmColdRatio, aridity (P ÷ Köppen dryness threshold), slope (m/km), discharge (m³/s), wet (1 when P exceeds potential evapotranspiration), ice (m of ice-sheet thickness; 0 where there is none).",
   "biomes": [
     {"id": 19, "name": "Lake", "color": "#4a8fc7", "when": [{"var": "lake", "op": "==", "value": 1}]},
-    {"id": 3, "name": "Perennial sea ice", "color": "#f2f7fa", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "tWarm", "op": "<", "value": -1.8}]},
-    {"id": 2, "name": "Seasonal sea ice", "color": "#c5dbe8", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "tCold", "op": "<", "value": -1.8}]},
+    {"id": 3, "name": "Perennial sea ice", "color": "#f2f7fa", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "tSummer", "op": "<", "value": -1.8}]},
+    {"id": 2, "name": "Seasonal sea ice", "color": "#c5dbe8", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "tWinter", "op": "<", "value": -1.8}]},
     {"id": 1, "name": "Continental shelf", "color": "#4d92c9", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "depth", "op": "<", "value": 200}]},
     {"id": 0, "name": "Ocean", "color": "#1c4f8a", "when": [{"var": "ocean", "op": "==", "value": 1}]},
     {"id": 4, "name": "Ice sheet", "color": "#ffffff", "when": [{"var": "ice", "op": ">", "value": 0}]},
-    {"id": 6, "name": "Alpine", "color": "#a9a59c", "when": [{"var": "tWarm", "op": "<", "value": 6}, {"var": "elevation", "op": ">", "value": 2000}]},
-    {"id": 5, "name": "Tundra", "color": "#b4bd9a", "when": [{"var": "tWarm", "op": "<", "value": 6}]},
+    {"id": 6, "name": "Alpine", "color": "#a9a59c", "when": [{"var": "tSummer", "op": "<", "value": 6}, {"var": "elevation", "op": ">", "value": 2000}]},
+    {"id": 5, "name": "Tundra", "color": "#b4bd9a", "when": [{"var": "tSummer", "op": "<", "value": 6}]},
     {"id": 7, "name": "Hot desert", "color": "#e3c888", "when": [{"var": "aridity", "op": "<", "value": 0.5}, {"var": "tMean", "op": ">=", "value": 18}]},
     {"id": 8, "name": "Cold desert", "color": "#c9b79a", "when": [{"var": "aridity", "op": "<", "value": 0.5}]},
     {"id": 9, "name": "Steppe", "color": "#c8c476", "when": [{"var": "aridity", "op": "<", "value": 1}]},
@@ -17,10 +17,10 @@
     {"id": 11, "name": "Tropical rainforest", "color": "#1f6b33", "when": [{"var": "tCold", "op": ">=", "value": 18}, {"var": "pDryFrac", "op": ">=", "value": 0.25}]},
     {"id": 12, "name": "Tropical seasonal forest", "color": "#4f9440", "when": [{"var": "tCold", "op": ">=", "value": 18}, {"var": "pAnnual", "op": ">=", "value": 1500}]},
     {"id": 13, "name": "Savanna", "color": "#a9b455", "when": [{"var": "tCold", "op": ">=", "value": 18}]},
-    {"id": 14, "name": "Boreal forest", "color": "#44705a", "when": [{"var": "tCold", "op": "<", "value": -1}]},
+    {"id": 14, "name": "Boreal forest", "color": "#44705a", "when": [{"var": "tSummer", "op": "<", "value": 12}]},
     {"id": 15, "name": "Mediterranean shrubland", "color": "#a4a05c", "when": [{"var": "pWarmColdRatio", "op": "<", "value": 0.3333}]},
     {"id": 16, "name": "Temperate rainforest", "color": "#2f7d5c", "when": [{"var": "pAnnual", "op": ">", "value": 1500}, {"var": "tCold", "op": ">", "value": 0}]},
-    {"id": 17, "name": "Temperate forest", "color": "#5f9a4c", "when": [{"var": "pAnnual", "op": ">=", "value": 750}]},
+    {"id": 17, "name": "Temperate forest", "color": "#5f9a4c", "when": [{"var": "aridity", "op": ">=", "value": 1.5}]},
     {"id": 18, "name": "Temperate grassland", "color": "#9db760", "when": []}
   ]
 }

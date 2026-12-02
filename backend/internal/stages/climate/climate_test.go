@@ -333,3 +333,32 @@ func TestAColdStarFreezesThePlanet(t *testing.T) {
 			c.Stats.MeanTemp, c.Stats.IcePct, base.Stats.MeanTemp)
 	}
 }
+
+func TestPolesGetSnowAndMountainsNoDeluge(t *testing.T) {
+	ter, c := run(t)
+	ann := func(i int) float64 { return float64(c.PrecipA[i] + c.PrecipB[i]) }
+	band := func(lo, hi float64) func(float64, float64, int) bool {
+		return func(lon, lat float64, i int) bool { return math.Abs(lat) >= lo && math.Abs(lat) < hi }
+	}
+	// Earth gets roughly 550 mm/yr at 60–70°, 300 at 70–80° and 180 beyond.
+	// The model stays under that, most of all over a frozen polar sea, but
+	// the poles must not be the rainless blank they are without the storms'
+	// poleward drift.
+	sub, high, pole := mean(ann, band(60, 70)), mean(ann, band(70, 80)), mean(ann, band(80, 90))
+	if sub < 270 || high < 55 || pole < 50 {
+		t.Fatalf("high latitudes too dry: %v mm/yr at 60–70°, %v at 70–80°, %v at 80–90°", sub, high, pole)
+	}
+	if pole > sub || pole > 500 {
+		t.Fatalf("the pole gets %v mm/yr, more than a cold desert should (60–70°: %v)", pole, sub)
+	}
+	// The wettest slope: on Earth a region this size seldom tops 5 m a year.
+	wettest := 0.0
+	for i := range c.PrecipA {
+		if ter.Ocean[i] == 0 {
+			wettest = math.Max(wettest, ann(i))
+		}
+	}
+	if wettest > 6000 {
+		t.Fatalf("wettest land cell gets %v mm/yr", wettest)
+	}
+}

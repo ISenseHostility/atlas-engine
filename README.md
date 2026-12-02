@@ -149,14 +149,23 @@ western ocean edges and cold water equatorward along eastern ones, and where
 the wind pushes surface water away from a coast or the equator, cold water
 wells up. Rain is humidity carried on that wind and rained out under rising
 air, along the mid-latitude storm tracks and up mountainsides; sinking air
-and cold coastal water keep it dry.
+and cold coastal water keep it dry. The storms also push air poleward, where
+it is crowded together and snows out, so the poles are dry but not rainless.
+Land hands part of its rain back to the air, as much as the season's warmth
+can evaporate and never more than 60 %, so a downpour or rain on cold ground
+mostly runs off. Moisture and temperature run on a coarser grid than the
+surface; within one of its cells the rain is then moved toward the slopes
+that face the wind and away from those behind them.
 
 Land whose warm half-year stays cold enough keeps its snow and grows an ice
 sheet (the wetter the place, the warmer that may be). The **ice** layer of
 the climate stage holds its thickness in metres; the ice stands high, which
 cools its own surface.
 
-The stage still stores two half-years, not twelve months.
+The stage stores the two half-year means and, for temperature, the warmest
+and the coldest month. The pass that feeds erosion runs one grid level
+coarser than the final one: erosion only needs to know where the rain falls
+and where the ice lay.
 
 ## Erosion
 
@@ -168,8 +177,11 @@ carry it far, and about a third of what reaches the coast builds a delta
 just under the surface (the rest is lost to deep water). Where the land was
 under ice in the last cold spell (summers 6 °C colder than now), glaciers
 scour the main valleys and may cut them up to 500 m below sea level, which
-leaves fjords and lake basins. Sea level is fitted again afterwards, so land %
-stays exact: fjords flood and the shallowest deltas become land.
+leaves fjords and lake basins. The crust floats: where a region loses rock it
+rises again by about four fifths of the loss, spread over a few hundred km,
+so valleys deepen while the range between them stays high. Sea level is
+fitted again afterwards, so land % stays exact: fjords flood and the
+shallowest deltas become land.
 
 ## Tuning biomes
 
@@ -177,6 +189,13 @@ Biomes come from a JSON rule table: rules run top to bottom and the first
 match wins. Download the built-in table from the Biomes stage, edit it, and
 load it back (or start the server with `-biomes file.json`). The table's hash
 is part of the biome stage's cache key, so only that stage reruns.
+
+In a rule, `tWarm` and `tCold` are the warmest and the coldest month, as in
+Köppen's classification, and `tSummer` and `tWinter` the means of the warm
+and the cold half of the year. The built-in table puts the tree line where
+the warm half-year averages 6 °C and ends the boreal forest where it reaches
+12 °C, which is about four months above 10 °C; a place with cold winters and
+a longer summer than that grows temperate forest or grassland.
 
 ## Habitability
 
@@ -303,6 +322,8 @@ computed terrain and is unaffected, and a recipe import warns.
 
 From the plan's "extras" milestone: rifts that open mid-simulation and a
 12-month climate (the energy balance works per month, but only the two
-half-year means are stored). Ice sheets do not lower the sea, since land % is
-a setting, and the map has no layer for ice thickness yet, though the API
-serves it.
+half-year means and the warmest and coldest month are stored). Ice sheets do
+not lower the sea, since land % is a setting, and the map has no layer for
+ice thickness yet, though the API serves it. Ice sheets are placed from the
+climate of bare ground and do not feed back into it: an ice sheet's own
+height and brightness are stood in for by a fixed margin, not computed.
