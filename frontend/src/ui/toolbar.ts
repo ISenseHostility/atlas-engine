@@ -49,6 +49,7 @@ export class Toolbar {
     const borders = bind('borders');
     const roads = bind('roads');
     const names = bind('names');
+    const sights = bind('sights');
     const flow = bind('flow');
     const currents = bind('currents');
     const grid = bind('graticule');
@@ -57,6 +58,7 @@ export class Toolbar {
       toggle('Borders', borders.get, borders.set),
       toggle('Roads', roads.get, roads.set),
       toggle('Names', names.get, names.set),
+      toggle('Sights', sights.get, sights.set),
       toggle('Wind', flow.get, flow.set),
       toggle('Currents', currents.get, currents.set),
       toggle('Grid', grid.get, grid.set),

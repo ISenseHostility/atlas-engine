@@ -317,6 +317,8 @@ type CountryInfo struct {
 	Population   float64 `json:"population"` // people
 	// People living in the capital itself.
 	CapitalPopulation float64 `json:"capitalPopulation"`
+	// The id of the culture whose language the country speaks, 0 for none.
+	Culture int `json:"culture"`
 }
 
 type CountryStats struct {
@@ -329,6 +331,8 @@ type CountryStats struct {
 	PeakDensity float64 `json:"peakDensity"` // people per km² on the best land
 	RoadKm      float64 `json:"roadKm"`
 	Places      int     `json:"places"` // named seas, lakes, rivers, ranges, deserts, islands and continents
+	Cultures    int     `json:"cultures"`
+	Sights      int     `json:"sights"`
 }
 
 // City is a settlement other than a capital.
@@ -366,6 +370,49 @@ type Feature struct {
 	Size float64 `json:"size"`
 }
 
+// Culture ids. Everything between the two is a culture.
+const (
+	CultureWater uint8 = 0   // ocean or lake
+	CultureNone  uint8 = 255 // land no culture lives on
+	MaxCultures        = 30
+)
+
+// CultureInfo is one row of the culture table. A culture is a people with a
+// language of its own; several countries may share one.
+type CultureInfo struct {
+	ID       int     `json:"id"` // 1…K, the value in Countries.Culture
+	Name     string  `json:"name"`
+	Hearth   int32   `json:"-"`   // the surface cell it spread from
+	Lon      float64 `json:"lon"` // the hearth, degrees
+	Lat      float64 `json:"lat"`
+	AreaKm2  float64 `json:"areaKm2"`
+	Speakers float64 `json:"speakers"` // people living on its land
+}
+
+// Kinds of sight.
+const (
+	SightPeak      = "peak"
+	SightVolcano   = "volcano"
+	SightTrench    = "trench"
+	SightWaterfall = "waterfall"
+	SightCanyon    = "canyon"
+	SightStrait    = "strait"
+	SightPass      = "pass"
+	SightDelta     = "delta"
+	SightLake      = "lake"
+)
+
+// Sight is a notable natural place, pinned on the map.
+type Sight struct {
+	Kind  string  `json:"kind"`
+	Name  string  `json:"name"`
+	Cell  int32   `json:"-"`
+	Lon   float64 `json:"lon"` // degrees
+	Lat   float64 `json:"lat"`
+	Note  string  `json:"note"`  // one line: its figure and what makes it notable
+	Major bool    `json:"major"` // the greatest of its kind: shown from far out
+}
+
 // Road is one stretch of the road network: lon°, lat° per vertex.
 type Road struct {
 	Points [][2]float32 `json:"points"`
@@ -380,6 +427,11 @@ type Countries struct {
 	Density  []float32
 	Roads    []Road
 	Features []Feature
+	// Culture is CultureWater, a culture id, or CultureNone; nil when no
+	// cultures were grown.
+	Culture  []uint8
+	Cultures []CultureInfo
+	Sights   []Sight
 	Stats    CountryStats
 }
 
@@ -492,7 +544,8 @@ func (o *Habitability) HashTo(w io.Writer) {
 }
 
 func (o *Countries) SizeBytes() int64 {
-	n := int64(len(o.Country)) + 4*int64(len(o.Density)) + 128*int64(len(o.Table)) + 64*int64(len(o.Cities)) + 96*int64(len(o.Features))
+	n := int64(len(o.Country)) + int64(len(o.Culture)) + 4*int64(len(o.Density)) + 128*int64(len(o.Table)) + 64*int64(len(o.Cities)) +
+		96*int64(len(o.Features)) + 96*int64(len(o.Cultures)) + 160*int64(len(o.Sights))
 	for _, r := range o.Roads {
 		n += int64(len(r.Points))*8 + 24
 	}
@@ -525,6 +578,15 @@ func (o *Countries) HashTo(w io.Writer) {
 	for _, f := range o.Features {
 		binary.Write(w, binary.LittleEndian, f.Cell)
 		io.WriteString(w, f.Kind+"\n"+f.Name+"\n")
+	}
+	w.Write(o.Culture)
+	for _, c := range o.Cultures {
+		binary.Write(w, binary.LittleEndian, c.Hearth)
+		io.WriteString(w, c.Name+"\n")
+	}
+	for _, s := range o.Sights {
+		binary.Write(w, binary.LittleEndian, s.Cell)
+		io.WriteString(w, s.Kind+"\n"+s.Name+"\n"+s.Note+"\n")
 	}
 }
 

@@ -31,8 +31,8 @@ type link struct {
 }
 
 // buildRoads links the capitals and cities by road and returns the network as
-// lines, with its length in km.
-func buildRoads(l *land, s settings, out *world.Countries) ([]world.Road, float64) {
+// lines, the same stretches as paths of cells, and its length in km.
+func buildRoads(l *land, s settings, out *world.Countries) ([]world.Road, [][]int32, float64) {
 	g := l.g
 	var sites []int32
 	for _, c := range out.Table {
@@ -44,7 +44,8 @@ func buildRoads(l *land, s settings, out *world.Countries) ([]world.Road, float6
 	const deg = 180 / math.Pi
 	var roads []world.Road
 	km := 0.0
-	for _, path := range vector.Chain(roadSteps(l, s, sites)) {
+	paths := vector.Chain(roadSteps(l, s, sites))
+	for _, path := range paths {
 		pts := make([]geo.Vec3, len(path))
 		for k, c := range path {
 			pts[k] = g.Pos[c]
@@ -58,7 +59,7 @@ func buildRoads(l *land, s settings, out *world.Countries) ([]world.Road, float6
 		}
 		roads = append(roads, road)
 	}
-	return roads, math.Round(km)
+	return roads, paths, math.Round(km)
 }
 
 // roadSteps works out the road network between the given settlements, as

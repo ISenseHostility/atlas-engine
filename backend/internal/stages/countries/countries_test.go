@@ -504,7 +504,7 @@ func TestWeakNeighbourIsDissolved(t *testing.T) {
 	s := defaults()
 	s.heartland = 1
 	caps := []capital{{strong, 1}, {weak, 0.01}, {other, 1}}
-	out, _ := assemble(l, s, caps, nil, 5000, 5, testRand(1))
+	out, _ := assemble(l, s, caps, nil, nil, 5000, 5, testRand(1))
 	checkIDRules(t, l, out)
 	if len(out.Table) != 2 {
 		t.Fatalf("the squeezed country should be dissolved, leaving 2, got %d", len(out.Table))
@@ -973,25 +973,6 @@ func TestNamesAreWellFormed(t *testing.T) {
 			t.Fatalf("name %q is used twice", name)
 		}
 		seen[name] = true
-	}
-}
-
-func TestNeighbouringCountriesShareALanguage(t *testing.T) {
-	// Two tight clusters of capitals on opposite sides of the planet.
-	var pos []geo.Vec3
-	for _, x := range []float64{1, -1} {
-		for _, d := range [][2]float64{{0, 0}, {0.1, 0}, {0, 0.1}, {-0.1, 0.05}} {
-			pos = append(pos, geo.Vec3{X: x, Y: d[0], Z: d[1]}.Norm())
-		}
-	}
-	fam := families(pos, 2)
-	for i := range pos {
-		if same := fam[i] == fam[0]; same != (i < 4) {
-			t.Fatalf("capital %d is in family %d; the first cluster is family %d", i, fam[i], fam[0])
-		}
-	}
-	if got := families(pos, 1); got[0] != 0 || got[7] != 0 {
-		t.Fatalf("one family holds everyone, got %v", got)
 	}
 }
 

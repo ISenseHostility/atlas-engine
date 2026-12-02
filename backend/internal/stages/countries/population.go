@@ -63,6 +63,18 @@ func populate(l *land, s settings, out *world.Countries) {
 		}
 	}
 	out.Stats.Population = s.people
+	// Who speaks what: the people living on each culture's land.
+	if out.Culture != nil {
+		speakers := make([]float64, len(out.Cultures)+1)
+		for i, c := range out.Culture {
+			if c >= 1 && int(c) <= len(out.Cultures) {
+				speakers[c] += people[i]
+			}
+		}
+		for k := range out.Cultures {
+			out.Cultures[k].Speakers = round3(speakers[k+1])
+		}
+	}
 	out.Stats.PeakDensity = round3(out.Stats.PeakDensity)
 	for k := range out.Table {
 		out.Table[k].Population = round3(country[k+1])

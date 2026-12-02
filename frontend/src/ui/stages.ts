@@ -30,6 +30,8 @@ export interface ViewState {
   roads: boolean;
   /** Write the names of seas, ranges, rivers and other geography on the planet. */
   names: boolean;
+  /** Pin the notable natural places: summits, volcanoes, trenches, falls and the like. */
+  sights: boolean;
   /** Draw moving air on top of the layer. */
   flow: boolean;
   /** Draw the ocean currents on top of the layer. */
@@ -45,6 +47,7 @@ export const LAYERS: [string, string][] = [
   ['habitability', 'Habitability'],
   ['limit', 'Limiting factor'],
   ['countries', 'Countries'],
+  ['culture', 'Cultures'],
   ['population', 'Population'],
   ['temperature', 'Temperature'],
   ['precipitation', 'Precipitation'],
@@ -88,7 +91,7 @@ export const GROUPS: Group[] = [
     title: 'Countries',
     stages: ['countries'],
     about:
-      'Divides the land into countries: each grows from the best land around its capital until it meets a neighbour, a mountain range, a great river or the sea. Then counts the people, lays roads between the towns, and names the seas, ranges and rivers.',
+      'Divides the land into countries: each grows from the best land around its capital until it meets a neighbour, a mountain range, a great river or the sea. Peoples with their own languages spread first, and a country keeps to its own. Then the stage counts the people, lays roads between the towns, names the seas, ranges and rivers, and pins the sights.',
   },
 ];
 

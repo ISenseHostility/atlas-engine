@@ -93,6 +93,9 @@ type Params struct {
 	CityCount          int     `json:"cityCount"`
 	CityPull           float64 `json:"cityPull"`
 	WorldPopulation    float64 `json:"worldPopulation"`
+	CultureCount       int     `json:"cultureCount"`
+	CultureBarrier     float64 `json:"cultureBarrier"`
+	NaturalBorders     float64 `json:"naturalBorders"`
 	RoadDensity        float64 `json:"roadDensity"`
 
 	// ImportID ties a recipe to one uploaded .planet file (a hash of its
@@ -181,6 +184,9 @@ var specs = []ParamSpec{
 	{Key: "seaReach", Label: "Reach across water (km)", Stage: "countries", Kind: "number", Min: 0, Max: 2000, Step: 50, Default: 300.0, Hint: "the widest stretch of sea or lake a country can claim land across"},
 	{Key: "cityCount", Label: "Cities", Stage: "countries", Kind: "int", Min: 0, Max: 1000, Step: 10, Default: 150, Hint: "placed after the capitals, on the best land still free; the map may hold fewer"},
 	{Key: "cityPull", Label: "City pull (km)", Stage: "countries", Kind: "number", Min: 0, Max: 1000, Step: 10, Default: 150.0, Hint: "how much land around a city goes to the country that reaches it first; 0 switches it off"},
+	{Key: "cultureCount", Label: "Cultures", Stage: "countries", Kind: "int", Min: 1, Max: 30, Step: 1, Default: 8, Hint: "peoples with a language of their own; each spreads from its own heartland, and several countries may share one"},
+	{Key: "cultureBarrier", Label: "Culture barrier", Stage: "countries", Kind: "number", Min: 0, Max: 5, Step: 0.1, Default: 1.0, Hint: "how strongly a country keeps to the land of its own culture"},
+	{Key: "naturalBorders", Label: "Natural borders (km)", Stage: "countries", Kind: "number", Min: 0, Max: 500, Step: 10, Default: 120.0, Hint: "how far a border may move to run along a crest, a river or the edge of poor land; 0 leaves it where the countries met"},
 	{Key: "worldPopulation", Label: "World population (millions)", Stage: "countries", Kind: "number", Min: 1, Max: 20000, Step: 1, Default: 500.0, Hint: "shared out over the land by its habitability; Earth held about 500 million in 1500"},
 	{Key: "roadDensity", Label: "Road network", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "0 draws no roads; low values keep only the trunk roads, 1 links every pair of neighbouring towns"},
 	{Key: "wastelandBarrier", Label: "Poor land barrier", Stage: "countries", Kind: "number", Min: 0, Max: 5, Step: 0.1, Default: 1.0, Advanced: true, Hint: "how strongly land with a low habitability score stops a country growing"},

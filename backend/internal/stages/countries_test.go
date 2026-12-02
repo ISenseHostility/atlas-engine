@@ -99,6 +99,38 @@ func checkCountries(t *testing.T, out map[string]pipeline.Output) *world.Countri
 		}
 		names[f.Name] = true
 	}
+	// Cultures: water has none, every country speaks the culture of its capital.
+	if len(co.Culture) != g.N || co.Stats.Cultures != len(co.Cultures) {
+		t.Fatalf("%d culture cells, %d cultures, stats %d", len(co.Culture), len(co.Cultures), co.Stats.Cultures)
+	}
+	for i, c := range co.Culture {
+		water := er.Ocean[i] != 0 || hy.Lake[i] != 0
+		if water != (c == world.CultureWater) || (!water && c != world.CultureNone && int(c) > len(co.Cultures)) {
+			t.Fatalf("cell %d: water = %v but culture %d of %d", i, water, c, len(co.Cultures))
+		}
+	}
+	for _, c := range co.Cultures {
+		if c.Name == "" || names[c.Name] {
+			t.Fatalf("culture %+v (name taken: %v)", c, names[c.Name])
+		}
+		names[c.Name] = true
+	}
+	for _, c := range co.Table {
+		if c.Culture != int(co.Culture[c.Capital]) {
+			t.Fatalf("country %s speaks culture %d; its capital stands in %d", c.Name, c.Culture, co.Culture[c.Capital])
+		}
+	}
+	// Sights: named, noted, and on the right ground.
+	for _, s := range co.Sights {
+		sea := er.Ocean[s.Cell] != 0
+		wet := s.Kind == world.SightTrench || s.Kind == world.SightStrait
+		if s.Name == "" || s.Note == "" || sea != wet {
+			t.Fatalf("sight %+v (at sea: %v)", s, sea)
+		}
+	}
+	if co.Stats.Sights != len(co.Sights) {
+		t.Fatalf("stats count %d sights, the list has %d", co.Stats.Sights, len(co.Sights))
+	}
 	if co.Stats.Places != len(co.Features) {
 		t.Fatalf("stats count %d places, the list has %d", co.Stats.Places, len(co.Features))
 	}
@@ -142,6 +174,16 @@ func TestCountriesFollowTheWorld(t *testing.T) {
 		if kinds[kind] == 0 {
 			t.Fatalf("a default world should have a named %s: %v", kind, kinds)
 		}
+	}
+	if len(co.Cultures) < 2 || len(co.Cultures) > p.CultureCount {
+		t.Fatalf("a default world should hold 2 to %d cultures, got %d", p.CultureCount, len(co.Cultures))
+	}
+	pinned := map[string]int{}
+	for _, s := range co.Sights {
+		pinned[s.Kind]++
+	}
+	if pinned[world.SightPeak] == 0 || pinned[world.SightDelta] == 0 {
+		t.Fatalf("a default world should have its highest peak and a river mouth pinned: %v", pinned)
 	}
 	hb := out["habitability"].(*world.Habitability)
 	// Ice has no score and stays unclaimed, but for the odd speck of a few
@@ -200,8 +242,8 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 			}
 		}
 	}
-	if settings != 13 {
-		t.Fatalf("want 13 country settings, got %d", settings)
+	if settings != 16 {
+		t.Fatalf("want 16 country settings, got %d", settings)
 	}
 }
 

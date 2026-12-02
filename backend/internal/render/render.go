@@ -182,6 +182,10 @@ func sources(out pipeline.Output) []source {
 			people.info.Log = true
 			s = append(s, people)
 		}
+		// Id 0 is water and 255 land without a culture; everything between is a culture.
+		if len(o.Culture) == len(o.Country) {
+			s = append(s, category("culture", o.Level, o.Culture))
+		}
 		return s
 	}
 	return nil

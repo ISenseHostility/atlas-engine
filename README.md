@@ -1,8 +1,8 @@
 # Planet Map Generator
 
 Grows a planet from a seed. A supercontinent rifts apart under real plate
-advection; climate, erosion, rivers, biomes, a habitability score and a map of countries follow, with people, roads
-and names for the seas, ranges and rivers. A Go server does all the
+advection; climate, erosion, rivers, biomes, a habitability score and a map of countries follow, with cultures and their languages, people, roads,
+names for the seas, ranges and rivers, and pins on the world's natural sights. A Go server does all the
 computation. The web frontend only renders textures, on a 3D globe and a 2D map.
 
 - No accounts, no database. The server keeps an in-memory cache only.
@@ -54,7 +54,7 @@ from there down — tilt the axis and the drift is left alone. The top bar says
 how many stages the next run covers.
 
 The strip over the planet switches between globe and flat map, picks the layer
-and season, and toggles rivers, country borders, roads, place names, wind streaks, ocean current streaks and grid lines. Move
+and season, and toggles rivers, country borders, roads, place names, sights, wind streaks, ocean current streaks and grid lines. Move
 the pointer over the planet to read the height, temperature, rain, biome,
 habitability, country and plate there. The **Display** tab holds relief, shading, the map projection
 (equirectangular, Mollweide, Robinson) and texture size. The timeline at the
@@ -112,7 +112,7 @@ frontend/src/
 | 9 | hydrology | river threshold, lake evaporation |
 | 10 | biomes | the biome table |
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
-| 12 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, world population, road network |
+| 12 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network |
 
 A stage's cache key is `SHA-256(name, version, its own params, upstream keys)`.
 The server log shows `RUN` or `HIT` per stage for every job.
@@ -129,7 +129,7 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | POST | `/api/jobs` | start a run (`through` defaults to `countries`) |
 | WS | `/api/jobs/{id}/events` | started, progress, frame, done, error, cancelled, finished |
 | DELETE | `/api/jobs/{id}` | cancel |
-| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, plate table, country table, place names, Köppen classes, stats |
+| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, plate table, country and culture tables, place names, sights, Köppen classes, stats |
 | GET | `/api/stages/{key}/layers/{layer}?size=2048` | PNG texture; size is 256, 512, 1024, 2048, 4096 or 8192 |
 | GET | `/api/stages/{key}/frames/{n}?layer=elevation` | drift frame PNG |
 | GET | `/api/stages/{key}/rivers` | river polylines |
@@ -267,6 +267,15 @@ with no history behind it. The map itself follows from the world alone; the
 seed chooses the names. The same seed and settings always give the same map
 and the same names.
 
+**Cultures** come first. A culture is a people with a language of its own.
+*Cultures* sets how many there are; each starts from a heartland, picked like
+a capital on the best land and spread evenly, and all spread at once until
+they meet. The going is harder over mountains, poor land and water, so that
+is where peoples part. A people crosses up to 800 km of sea, further than a
+state can hold. Land nobody can live on, such as an ice sheet, has no
+culture. The **Cultures** layer shows them, with each one's share of the
+world's people; several countries usually share one.
+
 **Capitals** go to the best habitable land, one at a time. Each pick is the
 place with the best score that is not yet crowded by an earlier capital.
 *Capital spread* sets how far that crowding reaches: 0 puts capitals on the
@@ -287,11 +296,25 @@ city brings the next one no closer. Growing costs more over some ground, which i
 | Land with a low habitability score | Poor land barrier (Advanced) |
 | Stepping into a big river from the side | River barrier |
 | Sea and lakes, up to a longest single crossing | Reach across water |
+| Land of another culture than the country's own | Culture barrier |
 
 Moving up or down a river is cheaper than open ground (*Travel along rivers*),
 so a country that starts on a river holds both banks, while one that arrives
 from outside stops at it. A capital with rich land around it gets a head start
-(*Heartland advantage*) and grows a larger country.
+(*Heartland advantage*) and also spreads faster, up to nearly twice the plain
+pace, while one on meagre land spreads at down to half of it. So a few
+countries come out large and many small, rather than all alike.
+
+**Natural borders.** Where two countries met is only roughly where a border
+belongs. The land within *Natural borders* km of each border is therefore
+handed out again: it is flooded from both countries at once, the easiest
+ground first, so the two meet on the hardest line between them. That line is
+the crest of a range, a great river, the divide between two river basins, the
+edge of barren land or the edge of a culture, weighed by the same barrier
+settings as above. On open ground with no such line the strip is shared by
+distance, which irons the small kinks out of the border. Capitals never
+change hands, and coasts and the edge of the wilderness do not move. At 0 the
+borders stay where the countries met.
 
 **Wilderness.** Land scoring under *Wilderness below* belongs to no one, though
 a country may reach across it. Ice sheets have no score and stay empty unless
@@ -302,10 +325,11 @@ for capitals, and a country squeezed to almost nothing by a strong neighbour
 is dissolved. An island beyond every country's reach across water stays
 unclaimed unless a capital was placed on it.
 
-**Names** come from made-up languages. A world has a handful of them, about
-the square root of the number of countries, each with its own small set of
-sounds and endings. Neighbouring countries share a language, and a country's
-capital and cities are named in it. No name is used twice.
+**Names** come from made-up languages, one per culture, each with its own
+small set of sounds and endings. A country and its capital are named in the
+language of the culture the capital stands in; a city in that of its own
+ground, so a country that reaches into another culture holds towns with
+foreign names. No name is used twice.
 
 The **Countries** layer fills each country with a colour no neighbour shares,
 rings each capital and puts a smaller ring on each city. The **Borders** switch
@@ -343,7 +367,7 @@ Roads do not cross water, so an island has its own network.
 ### Place names
 
 The **Names** switch writes the geography on the planet, each name in the
-language of the nearest capital:
+language of the culture it lies in (at sea, of the nearest capital):
 
 | Named | What counts as one |
 | --- | --- |
@@ -357,6 +381,24 @@ language of the nearest capital:
 A name shows once the thing it names is large enough on screen, so zooming in
 brings out the smaller ones.
 
+### Sights
+
+The **Sights** switch pins the notable natural places, each with a name in
+the local language and a line about it in the readout. The greatest of each
+kind shows from far out, the rest as you zoom in.
+
+| Sight | What is pinned |
+| --- | --- |
+| ▲ Peaks | The highest point of the world and the highest summit of each named range, ten in all |
+| ▲ Volcanoes | Summits on the mountain arcs, island arcs and hotspots the drift built: the highest three of each, ten in all |
+| ▼ Deeps | The deepest points of the sea, below 6,000 m, at least 2,000 km apart |
+| ◆ Falls | Where a river of some size comes down 150 m or more within one cell. A cell is about 30 km, so these are stretches of falls and rapids, not a single drop |
+| ◆ Canyons | A large river lying 700 m or more under the ground beside it |
+| ◆ Passes | The highest point of a road, where it climbs at least 400 m over high ground |
+| ● Straits | The narrowest water between two named seas, up to 300 km wide |
+| ● Deltas | The mouths of the six largest rivers that reach the sea |
+| ● Lakes | The largest lake, the highest large lake and the largest salt lake |
+
 ## Taking the world elsewhere
 
 The Save menu has four exports besides the `.planet` file:
@@ -365,11 +407,11 @@ The Save menu has four exports besides the `.planet` file:
 | --- | --- |
 | Picture of this view | A PNG of the planet as it is drawn now, names included, at twice its size on screen |
 | Heightmap | A 16-bit greyscale PNG, equirectangular, at the texture size set under Display (4096 wide at least). Height against sea level, from −12,000 m (black) to +12,000 m (white): sea level is mid-grey and one step is 0.37 m |
-| Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, roads, borders, towns and names |
-| Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `coast`, `lakeshore`, `country`, `border`, `river`, `road`, `capital`, `city` or `place` (a named piece of geography, with its `type`) |
+| Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, roads, borders, towns, sights and names |
+| Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `coast`, `lakeshore`, `country`, `border`, `river`, `road`, `capital`, `city`, `place` (a named piece of geography, with its `type`) or `sight` (with its `type` and `note`) |
 
 In the GeoJSON, outlines are lines, not polygons: a country is the
-`MultiLineString` around it, with its name, area and population as
+`MultiLineString` around it, with its name, area, population and language as
 properties. No line crosses the antimeridian; one that would is cut there.
 
 ## Tests
@@ -408,5 +450,7 @@ the pinned capitals and apply the names last, so "same seed and settings,
 same world" still holds: the edits are part of the settings.
 
 Smaller gaps: the vector exports give outlines as lines, not polygons; roads
-stop at the coast, with no sea routes between islands; and a name stands at
-one point, not along its river or range.
+stop at the coast, with no sea routes between islands; a name stands at
+one point, not along its river or range; cultures have no families or
+dialects, and no history of migration behind them; and the sights are read
+off a grid of about 30 km, so nothing smaller than that is found.

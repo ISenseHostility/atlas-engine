@@ -27,6 +27,12 @@ type land struct {
 	// Only the place names read these two; nil means no lakes and no deserts.
 	lake   []bool // the water cells that are lakes, not sea
 	desert []bool // land under a desert biome
+	// Only the sights read these two; nil means no depths and no volcanoes.
+	rel     []float32 // m against sea level everywhere: below zero under water
+	volcano []uint8   // the orogeny type where volcanoes stand, else 0
+	// Set by growCultures: world.CultureWater, a culture id, or
+	// world.CultureNone. nil until then, and growth then ignores culture.
+	culture []uint8
 
 	// Set by findBasins; nil until then, and stepCost then ignores divides.
 	basin    []int32   // the cell this cell's water ends up in
@@ -88,6 +94,9 @@ type settings struct {
 	riverTravel, heartland, seaReachKm float64
 	people                             float64 // on the whole world
 	roads                              float64 // 0…1; 0 builds none
+	cultures                           int
+	culture                            float64 // how strongly a country keeps to its own culture
+	settleKm                           float64 // how far a border may move to a natural line
 }
 
 func settingsFrom(p pipeline.Params) settings {
@@ -97,5 +106,6 @@ func settingsFrom(p pipeline.Params) settings {
 		mountain: p.MountainBarrier, river: p.RiverBarrier, wasteland: p.WastelandBarrier,
 		riverTravel: p.RiverTravel, heartland: p.HeartlandAdvantage, seaReachKm: p.SeaReach,
 		people: p.WorldPopulation * 1e6, roads: p.RoadDensity,
+		cultures: p.CultureCount, culture: p.CultureBarrier, settleKm: p.NaturalBorders,
 	}
 }

@@ -292,7 +292,7 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/manifest")
 	getJSON(t, resp, err, &countries)
-	if countries.Stage != "countries" || len(countries.Layers) != 2 || countries.Layers[0].Name != "country" || countries.Layers[1].Name != "population" {
+	if countries.Stage != "countries" || len(countries.Layers) != 3 || countries.Layers[0].Name != "country" || countries.Layers[1].Name != "population" || countries.Layers[2].Name != "culture" {
 		t.Fatalf("countries manifest: %+v", countries)
 	}
 	if n := len(countries.Countries); n < 2 || countries.Stats.Countries != n || countries.Stats.ClaimedPct <= 0 {
@@ -322,10 +322,22 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 			Name string  `json:"name"`
 			Size float64 `json:"size"`
 		} `json:"features"`
+		Cultures []struct {
+			ID       int     `json:"id"`
+			Name     string  `json:"name"`
+			Speakers float64 `json:"speakers"`
+		} `json:"cultures"`
+		Sights []struct {
+			Kind string `json:"kind"`
+			Name string `json:"name"`
+			Note string `json:"note"`
+		} `json:"sights"`
 		Stats struct {
 			Population float64 `json:"population"`
 			RoadKm     float64 `json:"roadKm"`
 			Places     int     `json:"places"`
+			Cultures   int     `json:"cultures"`
+			Sights     int     `json:"sights"`
 		} `json:"stats"`
 	}
 	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/manifest")
@@ -335,6 +347,15 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	if len(atlas.Features) == 0 || atlas.Stats.Places != len(atlas.Features) || atlas.Features[0].Name == "" || atlas.Features[0].Kind == "" || atlas.Features[0].Size <= 0 {
 		t.Fatalf("place names: %d listed, stats %+v", len(atlas.Features), atlas.Stats)
+	}
+	if len(atlas.Cultures) == 0 || atlas.Stats.Cultures != len(atlas.Cultures) || atlas.Cultures[0].ID != 1 || atlas.Cultures[0].Name == "" || atlas.Cultures[0].Speakers <= 0 {
+		t.Fatalf("cultures: %+v, stats %+v", atlas.Cultures, atlas.Stats)
+	}
+	if len(atlas.Sights) == 0 || atlas.Stats.Sights != len(atlas.Sights) || atlas.Sights[0].Kind == "" || atlas.Sights[0].Name == "" || atlas.Sights[0].Note == "" {
+		t.Fatalf("sights: %d listed, stats %+v", len(atlas.Sights), atlas.Stats)
+	}
+	if r, png := get(t, ts.URL+"/api/stages/"+keys["countries"]+"/layers/culture?size=256"); r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) {
+		t.Fatalf("layer culture: %d", r.StatusCode)
 	}
 	var roads struct {
 		Roads []struct {
@@ -397,7 +418,7 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 		kind, _ := f.Properties["kind"].(string)
 		kinds[kind]++
 	}
-	for _, kind := range []string{"coast", "country", "border", "river", "road", "capital", "city", "place"} {
+	for _, kind := range []string{"coast", "country", "border", "river", "road", "capital", "city", "place", "sight"} {
 		if kinds[kind] == 0 {
 			t.Fatalf("geojson has no %s: %v", kind, kinds)
 		}

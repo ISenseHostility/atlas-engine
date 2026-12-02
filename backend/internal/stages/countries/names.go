@@ -21,7 +21,6 @@ var (
 	codaPool      = []string{"n", "r", "l", "s", "th", "m", "k", "sh", "nd", "rn", "st", "t", "d", "ng", "rk"}
 	countryEnds   = []string{"ia", "or", "eth", "ar", "un", "is", "en", "os", "ai", "und", "mar", "ora", "ya", "an", "ir", "um", "esh", "ova", "aly", "ene"}
 	placeEnds     = []string{"a", "o", "i", "en", "ar", "os", "um", "eth", "an", "is", "or", "el", "ak", "ir", "on", "ur", "ey", "ad", "im", "ow"}
-	maxFamilies   = 8
 	maxNameRunes  = 14
 )
 
@@ -151,66 +150,30 @@ func (n *namer) unique(draw func(*rand.Rand) string, lg language) string {
 	return name
 }
 
-// families gives each point a language family, 0…k-1. The family homes are
-// picked from the points, the first point and then whichever is farthest
-// from the homes so far; every point joins its nearest home. So points close
-// together share a family.
-func families(pos []geo.Vec3, k int) []int {
-	fam := make([]int, len(pos))
-	if len(pos) == 0 || k <= 1 {
-		return fam
-	}
-	homes := []int{0}
-	for len(homes) < min(k, len(pos)) {
-		far, most := -1, -1.0
-		for i, p := range pos {
-			near := 4.0
-			for _, h := range homes {
-				near = min(near, geo.Dist(p, pos[h]))
-			}
-			if near > most {
-				far, most = i, near
-			}
-		}
-		homes = append(homes, far)
-	}
-	for i, p := range pos {
-		best := 0
-		for f, h := range homes {
-			if geo.Dist(p, pos[h]) < geo.Dist(p, pos[homes[best]]) {
-				best = f
-			}
-		}
-		fam[i] = best
-	}
-	return fam
-}
-
-// languageCount is how many languages a world of n countries speaks: about
-// the square root, so 40 countries speak six.
-func languageCount(n int) int {
-	k := 1
-	for k < maxFamilies && (k+1)*(k+1) <= n {
-		k++
-	}
-	return k
-}
-
 // tongues is who speaks what, kept after the countries are named so that the
 // seas and mountains around them can be named in the same languages.
 type tongues struct {
-	langs    []language
+	langs    []language // one per culture; a world without cultures has one
+	culture  []uint8    // per cell, as in land; nil without cultures
 	fam      []int      // language of each country, by table row
 	capitals []geo.Vec3 // by table row
 	names    namer
 }
 
-// near is the language spoken around a point: that of the nearest capital. A
-// world without countries still gets one language, made on first use.
-func (t *tongues) near(p geo.Vec3) language {
-	if len(t.langs) == 0 {
-		t.langs = []language{newLanguage(t.names.r)}
+// at is the language spoken on a cell: that of the culture living there, or
+// where no culture lives, that of the nearest capital.
+func (t *tongues) at(g *grid.Grid, cell int32) language {
+	if t.culture != nil {
+		if c := int(t.culture[cell]); c >= 1 && c <= len(t.langs) {
+			return t.langs[c-1]
+		}
 	}
+	return t.near(g.Pos[cell])
+}
+
+// near is the language of the capital nearest to a point, for the sea and
+// for land no culture lives on.
+func (t *tongues) near(p geo.Vec3) language {
 	if len(t.capitals) == 0 {
 		return t.langs[0]
 	}
@@ -223,40 +186,46 @@ func (t *tongues) near(p geo.Vec3) language {
 	return t.langs[t.fam[near]]
 }
 
-// nameWorld names every country, capital and city. The order of draws is
-// fixed (languages, then countries in id order with their capitals, then
-// cities in pick order), so one seed always gives the same names.
-func nameWorld(r *rand.Rand, g *grid.Grid, out *world.Countries) *tongues {
-	t := &tongues{names: namer{r: r, used: map[string]bool{}}}
-	n := len(out.Table)
-	if n == 0 && len(out.Cities) == 0 {
-		return t
-	}
-	k := languageCount(n)
-	t.langs = make([]language, k)
+var peopleEnds = []string{"an", "ic", "ish", "i", "ese", "ian", "ar", "ite"}
+
+// people names a culture and its language: a root with an ending such as
+// -an or -ish.
+func (lg language) people(r *rand.Rand) string {
+	return title(join(lg.word(r, 1+r.IntN(2)), pick(r, peopleEnds)))
+}
+
+// nameWorld names every culture, country, capital and city. Each culture has
+// a language of its own; a country speaks the language of the culture its
+// capital stands in, and a city that of its own ground, so a country may hold
+// towns of another tongue. The order of draws is fixed (languages, cultures,
+// then countries in id order with their capitals, then cities in pick order),
+// so one seed always gives the same names.
+func nameWorld(r *rand.Rand, l *land, out *world.Countries) *tongues {
+	g := l.g
+	t := &tongues{names: namer{r: r, used: map[string]bool{}}, culture: l.culture}
+	t.langs = make([]language, max(1, len(out.Cultures)))
 	for i := range t.langs {
 		t.langs[i] = newLanguage(r)
 	}
-	t.capitals = make([]geo.Vec3, n)
-	for i, c := range out.Table {
-		t.capitals[i] = g.Pos[c.Capital]
+	for i := range out.Cultures {
+		out.Cultures[i].Name = t.names.unique(t.langs[i].people, t.langs[i])
 	}
-	t.fam = families(t.capitals, k)
-
+	n := len(out.Table)
+	t.fam = make([]int, n)
+	t.capitals = make([]geo.Vec3, n)
 	for i := range out.Table {
+		c := &out.Table[i]
+		if c.Culture >= 1 && c.Culture <= len(t.langs) {
+			t.fam[i] = c.Culture - 1
+		}
 		lg := t.langs[t.fam[i]]
-		out.Table[i].Name = t.names.unique(lg.country, lg)
-		out.Table[i].CapitalName = t.names.unique(lg.place, lg)
+		c.Name = t.names.unique(lg.country, lg)
+		c.CapitalName = t.names.unique(lg.place, lg)
+		t.capitals[i] = g.Pos[c.Capital]
 	}
 	for i := range out.Cities {
 		city := &out.Cities[i]
-		lg := t.langs[0]
-		if city.Country > 0 {
-			lg = t.langs[t.fam[city.Country-1]]
-		} else {
-			// A city no country holds speaks like the nearest capital.
-			lg = t.near(g.Pos[city.Cell])
-		}
+		lg := t.at(g, city.Cell)
 		city.Name = t.names.unique(lg.place, lg)
 	}
 	return t

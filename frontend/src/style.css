@@ -1304,3 +1304,22 @@ input[type='range']::-moz-range-thumb {
   text-transform: uppercase;
   color: var(--ink-soft);
 }
+
+/* Sights: a mark and a name, tinted by what they are. */
+.map-label[data-kind='sight'] {
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffe2b8;
+}
+
+.map-label[data-sight='volcano'] {
+  color: #ffb199;
+}
+
+.map-label[data-sight='trench'],
+.map-label[data-sight='strait'],
+.map-label[data-sight='waterfall'],
+.map-label[data-sight='delta'],
+.map-label[data-sight='lake'] {
+  color: #b6e3ff;
+}

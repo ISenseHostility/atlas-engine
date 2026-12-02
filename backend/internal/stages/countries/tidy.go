@@ -41,7 +41,9 @@ func build(l *land, s settings, level int) *world.Countries {
 func buildWith(l *land, s settings, level int, r *rand.Rand) *world.Countries {
 	s.count = min(s.count, world.MaxCountries)
 	caps, spacingKm := pickCapitals(l, s)
-	out, speech := assemble(l, s, caps, pickCities(l, s, caps), spacingKm, level, r)
+	cities := pickCities(l, s, caps)
+	hearths := growCultures(l, s)
+	out, speech := assemble(l, s, caps, cities, hearths, spacingKm, level, r)
 	furnish(l, s, out, speech)
 	return out
 }
@@ -51,10 +53,14 @@ func buildWith(l *land, s settings, level int, r *rand.Rand) *world.Countries {
 // country and city has its own, so adding to this never changes the earlier ones.
 func furnish(l *land, s settings, out *world.Countries, speech *tongues) {
 	populate(l, s, out)
-	out.Roads, out.Stats.RoadKm = buildRoads(l, s, out)
-	out.Features = findFeatures(l)
-	nameFeatures(l.g, speech, out.Features)
+	var roads [][]int32
+	out.Roads, roads, out.Stats.RoadKm = buildRoads(l, s, out)
+	gy := findFeatures(l)
+	nameFeatures(l, speech, gy)
+	out.Features = gy.features()
 	out.Stats.Places = len(out.Features)
+	out.Sights = findSights(l, speech, gy, roads)
+	out.Stats.Sights = len(out.Sights)
 }
 
 // assemble grows the given capitals into countries, with the given cities on
@@ -62,7 +68,11 @@ func furnish(l *land, s settings, out *world.Countries, speech *tongues) {
 // and the rest grow again without it, so the result is exactly what growth
 // gives for the capitals that last. It also returns who speaks what, for the
 // names that come later.
-func assemble(l *land, s settings, caps []capital, cities []int32, spacingKm float64, level int, r *rand.Rand) (*world.Countries, *tongues) {
+//
+// hearths are the cultures' starting cells from growCultures, or nil when
+// l.culture was never grown: the world then has one language and borders
+// take no account of culture.
+func assemble(l *land, s settings, caps []capital, cities []int32, hearths []int32, spacingKm float64, level int, r *rand.Rand) (*world.Countries, *tongues) {
 	g := l.g
 	if l.basin == nil {
 		l.findBasins()
@@ -77,6 +87,7 @@ func assemble(l *land, s settings, caps []capital, cities []int32, spacingKm flo
 	for len(caps) > 0 {
 		grown := claim(l, s, caps, growCities(l, s, caps, cities, spacingKm))
 		mergeSpecks(l, caps, grown, speckShare*spacingKm*spacingKm)
+		settle(l, s, caps, grown)
 		area := make([]float64, len(caps)+1)
 		for i, id := range grown {
 			if id != world.CountryWater && id != world.CountryUnclaimed {
@@ -110,7 +121,8 @@ func assemble(l *land, s settings, caps []capital, cities []int32, spacingKm flo
 	}
 	out.Stats.Cities = len(cities)
 	placeLabels(l, out)
-	return out, nameWorld(r, g, out)
+	describeCultures(l, hearths, out)
+	return out, nameWorld(r, l, out)
 }
 
 // placeLabels finds where each country's name should stand: the cell deepest

@@ -7,6 +7,7 @@ const METRICS: Record<LabelKind, { char: number; height: number }> = {
   country: { char: 10.5, height: 17 },
   capital: { char: 7.2, height: 15 },
   city: { char: 6.4, height: 14 },
+  sight: { char: 6.3, height: 14 },
   continent: { char: 20, height: 25 },
   ocean: { char: 13.4, height: 18 },
   sea: { char: 7.1, height: 16 },
@@ -18,6 +19,8 @@ const METRICS: Record<LabelKind, { char: number; height: number }> = {
 };
 /** A place's name starts this far right of its marker. */
 const MARKER_GAP = 9;
+/** A sight's name starts with its mark, which is set on the point itself. */
+const MARK_HALF = 5;
 
 /** A name as it stands on screen right now: its element and the top left corner of its box, in canvas pixels. */
 export interface ShownLabel {
@@ -47,6 +50,7 @@ export class LabelOverlay {
       const node = document.createElement('span');
       node.className = 'map-label';
       node.dataset.kind = label.kind;
+      if (label.sight) node.dataset.sight = label.sight;
       node.textContent = label.text;
       node.hidden = true;
       return node;
@@ -67,7 +71,7 @@ export class LabelOverlay {
     const shown: number[] = [];
     const boxes: LabelBox[] = [];
     this.labels.forEach((label, i) => {
-      const at = labelShows(label.kind, pixelsPerDegree, label.extent) ? project(label.lon * RAD, label.lat * RAD) : null;
+      const at = labelShows(label.kind, pixelsPerDegree, label.extent, label.major) ? project(label.lon * RAD, label.lat * RAD) : null;
       if (!at || at[0] < 0 || at[1] < 0 || at[0] > width || at[1] > height) {
         this.nodes[i].hidden = true;
         return;
@@ -75,7 +79,7 @@ export class LabelOverlay {
       const m = METRICS[label.kind];
       const w = label.text.length * m.char;
       // An area's name is centred on its point; a town's name sits beside its marker.
-      const x = labelCentred(label.kind) ? at[0] - w / 2 : at[0] + MARKER_GAP;
+      const x = labelCentred(label.kind) ? at[0] - w / 2 : label.kind === 'sight' ? at[0] - MARK_HALF : at[0] + MARKER_GAP;
       shown.push(i);
       // A continent's name lies faintly under the others.
       boxes.push({ x, y: at[1] - m.height / 2, w, h: m.height, under: label.kind === 'continent' });

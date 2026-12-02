@@ -97,6 +97,12 @@ func main() {
 			fmt.Printf("habitability: %+v\n", o.Stats)
 		case *world.Countries:
 			fmt.Printf("countries: %+v\n", o.Stats)
+			for _, c := range o.Cultures {
+				fmt.Printf("  culture    %-14s %12.0f km² %12.0f speakers\n", c.Name, c.AreaKm2, c.Speakers)
+			}
+			for _, s := range o.Sights {
+				fmt.Printf("  sight      %-10s %-22s %s\n", s.Kind, s.Name, s.Note)
+			}
 			// The named places, a few of each kind, largest first.
 			byKind := map[string][]string{}
 			var kinds []string

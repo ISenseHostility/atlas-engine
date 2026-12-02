@@ -140,6 +140,19 @@ func (w *svgWriter) text(lon, lat, dx, dy float64, s string) {
 	w.WriteString("</text>\n")
 }
 
+// sightMark is the glyph that stands for a kind of sight.
+func sightMark(kind string) string {
+	switch kind {
+	case world.SightPeak, world.SightVolcano:
+		return "▲"
+	case world.SightTrench:
+		return "▼"
+	case world.SightPass:
+		return "◆"
+	}
+	return "●"
+}
+
 // How each kind of place name is lettered: size, colour, and whether spaced out.
 var lettering = map[string]struct {
 	size   float64
@@ -246,6 +259,13 @@ func SVG(m *Map) []byte {
 		w.WriteString(`" cy="`)
 		w.num((90 - c.Lat) * unitsPerDegree)
 		w.WriteString("\"/>\n")
+	}
+	w.WriteString("</g>\n")
+
+	// Sights: a small mark by kind, with the name beside it.
+	w.WriteString(`<g id="sights" font-family="Georgia, 'Times New Roman', serif" font-size="5.5" font-style="italic" fill="#5b3a1e">` + "\n")
+	for _, v := range co.Sights {
+		w.text(v.Lon, v.Lat, -2.2, 1.9, sightMark(v.Kind)+" "+v.Name)
 	}
 	w.WriteString("</g>\n")
 

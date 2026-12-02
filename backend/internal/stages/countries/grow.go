@@ -5,6 +5,7 @@ import (
 
 	"planet/internal/geo"
 	"planet/internal/pq"
+	"planet/internal/world"
 )
 
 // What a step costs. Distances are km; a cost is the km of open, good, flat
@@ -29,7 +30,30 @@ const (
 	// Water: dearer per km than land, plus a charge for putting to sea.
 	waterFactor = 3.0
 	embarkKm    = 100.0
+	// Land of another culture than the country's own costs this much more
+	// per barrier unit.
+	cultureWeight = 0.75
+	// How fast a capital spreads, against plain: the weakest at paceWeak, the
+	// strongest at paceWeak + paceRange, when the heartland advantage is 1.
+	paceWeak  = 0.5
+	paceRange = 1.3
 )
+
+// pace is what a capital's steps cost against plain growth: under 1 for a
+// strong capital, which so reaches further in the same effort, over 1 for a
+// weak one. With no heartland advantage every capital spreads alike.
+func pace(s settings, c capital) float64 {
+	return 1 / (1 + s.heartland*(paceWeak+paceRange*c.strength*c.strength-1))
+}
+
+// foreign reports whether cell j is land of another culture than home.
+func (l *land) foreign(home uint8, j int32) bool {
+	if l.culture == nil || home == world.CultureWater || home == world.CultureNone {
+		return false
+	}
+	c := l.culture[j]
+	return c != home && c != world.CultureWater && c != world.CultureNone
+}
 
 func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
@@ -78,7 +102,8 @@ func stepCost(l *land, s settings, i, j int32, d float64) float64 {
 // through them.
 //
 // It is one shortest-path sweep from every capital at once. A stronger
-// capital starts ahead (a negative cost). A capital's own cell is never given
+// capital starts ahead (a negative cost) and spreads faster (see pace). Land
+// of another culture than the capital's own costs more. A capital's own cell is never given
 // away. A claim crosses at most seaReachKm of water in one stretch; that
 // length is tracked along the path that won each cell, which is close enough.
 func grow(l *land, s settings, caps []capital, spacingKm float64) []int16 {
@@ -114,6 +139,15 @@ func growCities(l *land, s settings, caps []capital, cities []int32, spacingKm f
 	left := make([]float64, g.N) // discount still unspent on the path that won the cell
 	leg := make([]float32, g.N)  // km of water crossed since the last land
 	isCapital := make([]bool, g.N)
+	rate := make([]float64, len(caps))
+	home := make([]uint8, len(caps))
+	for k, c := range caps {
+		rate[k] = pace(s, c)
+		if l.culture != nil {
+			home[k] = l.culture[c.cell]
+		}
+	}
+	away := 1 + cultureWeight*s.culture
 	heap := pq.New(4096)
 	for k, c := range caps {
 		start := -s.heartland * c.strength * heartlandShare * spacingKm
@@ -148,7 +182,10 @@ func growCities(l *land, s settings, caps []capital, cities []int32, spacingKm f
 				}
 			}
 			// Each step costs its effort and gives back as much of the discount.
-			step := stepCost(l, s, i, j, d)
+			step := stepCost(l, s, i, j, d) * rate[owner[i]]
+			if l.foreign(home[owner[i]], j) {
+				step *= away
+			}
 			rest := math.Max(0, left[i]-step)
 			c := cost[i] + step + (left[i] - rest)
 			// On a tie the capital picked earlier wins.

@@ -143,9 +143,43 @@ func feature(g *grid.Grid, kind string, cell int32, size float64) world.Feature 
 	return world.Feature{Kind: kind, Cell: cell, Lon: lon * deg, Lat: lat * deg, Size: math.Round(size)}
 }
 
-// largest sorts features by size, the larger first and the lower cell on a
+// spot is a feature together with the cells it covers. For a river the cells
+// run upstream from where it ends.
+type spot struct {
+	world.Feature
+	cells []int32
+}
+
+// strait is the narrowest water between two named seas.
+type strait struct {
+	cell    int32   // in mid-channel
+	a, b    int     // the two seas, as indices into geography.spots
+	widthKm float64 // shore to shore
+}
+
+// geography is everything named on the map but countries and towns, with
+// what each cell belongs to, for the sights that are found afterwards.
+type geography struct {
+	spots   []spot
+	straits []strait
+	// Per cell, the index into spots of the range, river, lake or sea it is
+	// part of, or -1.
+	rangeOf, riverOf, lakeOf, seaOf []int32
+	rangeLine                       float64 // m: land above it is high ground
+}
+
+// features lists the plain features, in order.
+func (gy *geography) features() []world.Feature {
+	out := make([]world.Feature, len(gy.spots))
+	for i, s := range gy.spots {
+		out[i] = s.Feature
+	}
+	return out
+}
+
+// largest sorts spots by size, the larger first and the lower cell on a
 // tie, and keeps at most n of them.
-func largest(f []world.Feature, n int) []world.Feature {
+func largest(f []spot, n int) []spot {
 	sort.Slice(f, func(a, b int) bool {
 		if f[a].Size != f[b].Size {
 			return f[a].Size > f[b].Size
@@ -162,11 +196,11 @@ func largest(f []world.Feature, n int) []world.Feature {
 // patch of at least minCells cells and minKm2, the n largest. kind may depend
 // on the patch; on restricts where the name may stand.
 func areaFeatures(l *land, in func(i int32) bool, on func(i int32) bool, minKm2 float64, minCells, n int,
-	kind func(km2 float64, patch []int32) string) []world.Feature {
+	kind func(km2 float64, patch []int32) string) []spot {
 	g := l.g
 	label, cells := patches(g, in)
 	depth := inland(g, label)
-	var out []world.Feature
+	var out []spot
 	for _, patch := range cells {
 		km2 := 0.0
 		for _, i := range patch {
@@ -175,7 +209,7 @@ func areaFeatures(l *land, in func(i int32) bool, on func(i int32) bool, minKm2 
 		if km2 < minKm2 || len(patch) < minCells {
 			continue
 		}
-		out = append(out, feature(g, kind(km2, patch), heart(patch, depth, on), km2))
+		out = append(out, spot{feature(g, kind(km2, patch), heart(patch, depth, on), km2), patch})
 	}
 	return largest(out, n)
 }
@@ -183,8 +217,9 @@ func areaFeatures(l *land, in func(i int32) bool, on func(i int32) bool, minKm2 
 // findFeatures lists the pieces of geography worth a name, not yet named:
 // continents and islands, oceans and seas, ranges, deserts, lakes and rivers.
 // Within a kind the largest comes first.
-func findFeatures(l *land) []world.Feature {
+func findFeatures(l *land) *geography {
 	g := l.g
+	gy := &geography{}
 	dry := func(i int32) bool { return !l.water[i] }
 	fixed := func(kind string) func(float64, []int32) string {
 		return func(float64, []int32) string { return kind }
@@ -199,7 +234,7 @@ func findFeatures(l *land) []world.Feature {
 			}
 			return world.PlaceIsland
 		})
-	var out, islands []world.Feature
+	var out, islands []spot
 	for _, f := range masses {
 		if f.Kind == world.PlaceContinent {
 			out = append(out, f)
@@ -207,7 +242,13 @@ func findFeatures(l *land) []world.Feature {
 			islands = append(islands, f)
 		}
 	}
-	out = append(out, seaFeatures(l)...)
+	seaFrom := len(out)
+	seas, narrows := seaFeatures(l)
+	out = append(out, seas...)
+	for _, n := range narrows {
+		n.a, n.b = n.a+seaFrom, n.b+seaFrom
+		gy.straits = append(gy.straits, n)
+	}
 
 	// High ground.
 	var heights []float32
@@ -220,13 +261,44 @@ func findFeatures(l *land) []world.Feature {
 		sort.Slice(heights, func(a, b int) bool { return heights[a] < heights[b] })
 		line := float64(heights[int(rangeShare*float64(len(heights)-1))])
 		line = math.Max(rangeLowest, math.Min(rangeHighest, line))
+		gy.rangeLine = line
 		out = append(out, areaFeatures(l, func(i int32) bool { return !l.water[i] && float64(l.height[i]) >= line },
 			nil, minRangeKm2, minRangeCells, maxRanges, fixed(world.PlaceRange))...)
 	}
 	out = append(out, areaFeatures(l, l.isDesert, nil, minDesertKm2, minDesertCells, maxDeserts, fixed(world.PlaceDesert))...)
 	out = append(out, areaFeatures(l, l.isLake, nil, minLakeKm2, 1, maxLakes, fixed(world.PlaceLake))...)
 	out = append(out, islands...)
-	return append(out, riverFeatures(l)...)
+	gy.spots = append(out, riverFeatures(l)...)
+
+	none := func() []int32 {
+		of := make([]int32, g.N)
+		for i := range of {
+			of[i] = -1
+		}
+		return of
+	}
+	gy.rangeOf, gy.riverOf, gy.lakeOf, gy.seaOf = none(), none(), none(), none()
+	for k, s := range gy.spots {
+		var of []int32
+		switch s.Kind {
+		case world.PlaceRange:
+			of = gy.rangeOf
+		case world.PlaceRiver:
+			of = gy.riverOf
+		case world.PlaceLake:
+			of = gy.lakeOf
+		case world.PlaceOcean, world.PlaceSea:
+			of = gy.seaOf
+		default:
+			continue
+		}
+		for _, c := range s.cells {
+			if of[c] < 0 {
+				of[c] = int32(k)
+			}
+		}
+	}
+	return gy
 }
 
 // seaFeatures splits the sea into basins and returns the ones large enough to
@@ -234,8 +306,10 @@ func findFeatures(l *land) []world.Feature {
 // where it narrows between two such points. The split is a watershed of the
 // distance from land: cells are taken farthest first, each joins the basin
 // next to it, and two basins that meet become one unless the strait where
-// they meet is much narrower than the smaller basin itself.
-func seaFeatures(l *land) []world.Feature {
+// they meet is much narrower than the smaller basin itself. Where two named
+// basins touch, the middle of the water between them is returned as a strait,
+// its seas given as indices into the spots returned.
+func seaFeatures(l *land) ([]spot, []strait) {
 	g := l.g
 	n := int32(g.N)
 	far := make([]float64, g.N) // km from the nearest land
@@ -258,7 +332,7 @@ func seaFeatures(l *land) []world.Feature {
 		}
 	}
 	if len(cells) == 0 {
-		return nil
+		return nil, nil
 	}
 	if heap.Len() == 0 {
 		// No land anywhere: one sea, and every part of it as far from land as the next.
@@ -335,6 +409,7 @@ func seaFeatures(l *land) []world.Feature {
 	count := make([]int, len(parent))
 	km2 := make([]float64, len(parent))
 	touch := make([]map[int32]float64, len(parent)) // neighbour basin → the widest meeting, km from land
+	where := map[[2]int32]int32{}                   // basin, neighbour → the cell of that meeting
 	for _, c := range cells {
 		b := find(basin[c])
 		count[b]++
@@ -347,7 +422,10 @@ func seaFeatures(l *land) []world.Feature {
 				if touch[b] == nil {
 					touch[b] = map[int32]float64{}
 				}
-				touch[b][o] = math.Max(touch[b][o], math.Min(far[c], far[j]))
+				if w := math.Min(far[c], far[j]); w > touch[b][o] || where[[2]int32{b, o}] == 0 && touch[b][o] == 0 {
+					touch[b][o] = w
+					where[[2]int32{b, o}] = c + 1 // one more than the cell: 0 means unset
+				}
 			}
 		}
 	}
@@ -388,14 +466,17 @@ func seaFeatures(l *land) []world.Feature {
 			if o == to {
 				continue
 			}
-			touch[to][o] = math.Max(touch[to][o], w)
-			touch[o][to] = math.Max(touch[o][to], w)
+			if w >= touch[to][o] {
+				touch[to][o], touch[o][to] = w, w
+				where[[2]int32{to, o}], where[[2]int32{o, to}] = where[[2]int32{b, o}], where[[2]int32{b, o}]
+			}
 			delete(touch[o], b)
 		}
 		touch[b] = nil
 	}
 
-	var out []world.Feature
+	var out []spot
+	index := map[int32]int{} // basin → its place in out
 	for b := range parent {
 		if find(int32(b)) != int32(b) || km2[b] < minSeaKm2 || count[b] < minSeaCells {
 			continue
@@ -404,8 +485,41 @@ func seaFeatures(l *land) []world.Feature {
 		if km2[b] >= oceanKm2 {
 			kind = world.PlaceOcean
 		}
-		out = append(out, feature(g, kind, summit[b], km2[b]))
+		index[int32(b)] = len(out)
+		out = append(out, spot{Feature: feature(g, kind, summit[b], km2[b])})
 	}
+	for _, c := range cells {
+		if k, ok := index[find(basin[c])]; ok {
+			out[k].cells = append(out[k].cells, c)
+		}
+	}
+	// The order below moves the spots; follow them by their cell.
+	placed := make([]int32, len(out))
+	for k, s := range out {
+		placed[k] = s.Cell
+	}
+	var narrows []strait
+	for b, k := range index {
+		for o, w := range touch[b] {
+			m, named := index[o]
+			if !named || b >= o {
+				continue
+			}
+			// w is measured from the middle of a sea cell to the middle of
+			// the land cell beside it; the shore lies halfway between.
+			narrows = append(narrows, strait{cell: where[[2]int32{b, o}] - 1, a: k, b: m, widthKm: math.Max(2*w-g.SpacingKm(), 0)})
+		}
+	}
+	sort.Slice(narrows, func(x, y int) bool {
+		p, q := narrows[x], narrows[y]
+		if p.cell != q.cell {
+			return p.cell < q.cell
+		}
+		if p.a != q.a {
+			return p.a < q.a
+		}
+		return p.b < q.b
+	})
 	// Oceans before seas, each by size.
 	sort.SliceStable(out, func(a, b int) bool {
 		if (out[a].Kind == world.PlaceOcean) != (out[b].Kind == world.PlaceOcean) {
@@ -416,7 +530,14 @@ func seaFeatures(l *land) []world.Feature {
 		}
 		return out[a].Cell < out[b].Cell
 	})
-	return out
+	now := map[int32]int{}
+	for k, s := range out {
+		now[s.Cell] = k
+	}
+	for i := range narrows {
+		narrows[i].a, narrows[i].b = now[placed[narrows[i].a]], now[placed[narrows[i].b]]
+	}
+	return out, narrows
 }
 
 // riverFeatures traces the main stem of every large river: from where it ends
@@ -424,7 +545,7 @@ func seaFeatures(l *land) []world.Feature {
 // branch carries the most water, through any lake on the way. The largest
 // rivers are traced first, so a tributary ends where it meets a stem already
 // named. Size is the stem's length in km.
-func riverFeatures(l *land) []world.Feature {
+func riverFeatures(l *land) []spot {
 	g := l.g
 	n := g.N
 	// Who drains into each cell. A lake's outflow may come from a cell that is
@@ -460,7 +581,7 @@ func riverFeatures(l *land) []world.Feature {
 		return ends[a] < ends[b]
 	})
 	used := make([]bool, n)
-	var out []world.Feature
+	var out []spot
 	var path []int32
 	for _, end := range ends {
 		if used[end] {
@@ -505,7 +626,7 @@ func riverFeatures(l *land) []world.Feature {
 				break
 			}
 		}
-		out = append(out, feature(g, world.PlaceRiver, path[mid], km))
+		out = append(out, spot{feature(g, world.PlaceRiver, path[mid], km), append([]int32(nil), path...)})
 		if len(out) == maxRivers {
 			break
 		}
@@ -521,14 +642,16 @@ func (lg language) root(r *rand.Rand) string {
 	return title(lg.word(r, 2+r.IntN(2)))
 }
 
-// nameFeatures names every feature in the language spoken nearest to it: a
-// made-up word, and for most kinds the plain word for what it is. No name is
-// used twice, nor is one a country or a city already has.
-func nameFeatures(g *grid.Grid, speech *tongues, feats []world.Feature) {
+// nameFeatures names every feature in the language of the culture it lies in,
+// or at sea in that of the nearest capital: a made-up word, and for most
+// kinds the plain word for what it is. No name is used twice, nor is one a
+// country or a city already has.
+func nameFeatures(l *land, speech *tongues, gy *geography) {
+	g := l.g
 	r := speech.names.r
-	for i := range feats {
-		f := &feats[i]
-		lg := speech.near(g.Pos[f.Cell])
+	for i := range gy.spots {
+		f := &gy.spots[i].Feature
+		lg := speech.at(g, f.Cell)
 		if f.Kind == world.PlaceContinent {
 			f.Name = speech.names.unique(lg.country, lg)
 			continue

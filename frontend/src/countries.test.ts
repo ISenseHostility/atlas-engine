@@ -5,6 +5,9 @@ import {
   countriesLegend,
   countryColor,
   countryReadout,
+  cultureColor,
+  sightNear,
+  toHex,
   COUNTRY_UNCLAIMED,
   COUNTRY_WATER,
   declutter,
@@ -17,7 +20,7 @@ import {
 } from './countries';
 
 describe('country readout', () => {
-  const row = { id: 17, name: 'Veloria', capital: 'Keth Varo', lon: 0, lat: 0, labelLon: 2, labelLat: 1, areaKm2: 1240000.4, habitability: 0.5234, color: 3 };
+  const row = { id: 17, name: 'Veloria', capital: 'Keth Varo', lon: 0, lat: 0, labelLon: 2, labelLat: 1, areaKm2: 1240000.4, habitability: 0.5234, color: 3, culture: 1 };
   const rows = [{ ...row, population: 4_230_000, capitalPopulation: 212_000 }];
 
   it('gives the name, area, people and habitability of a country', () => {
@@ -49,12 +52,14 @@ describe('countries legend', () => {
   });
 
   it('adds the people, the roads and the named places once they exist', () => {
-    expect(countriesLegend({ countries: 3, claimedPct: 60, population: 5e8, roadKm: 208422, places: 217 })).toEqual([
+    expect(countriesLegend({ countries: 3, claimedPct: 60, population: 5e8, roadKm: 208422, places: 217, cultures: 8, sights: 65 })).toEqual([
       '3 countries',
       '60.0% of land claimed',
       '500 million people',
       '208,422 km of road',
       '217 named places',
+      '8 cultures',
+      '65 sights',
     ]);
   });
 });
@@ -111,8 +116,8 @@ describe('capital marker', () => {
 
 describe('names on the map', () => {
   const rows = [
-    { id: 1, name: 'Veloria', capital: 'Keth Varo', lon: 10, lat: 20, labelLon: 12, labelLat: 22, areaKm2: 1, habitability: 0.5, color: 0, population: 2e6, capitalPopulation: 85_300 },
-    { id: 2, name: 'Osulai', capital: 'Timoa', lon: -40, lat: -5, labelLon: -42, labelLat: -6, areaKm2: 1, habitability: 0.5, color: 1, population: 0, capitalPopulation: 0 },
+    { id: 1, name: 'Veloria', capital: 'Keth Varo', lon: 10, lat: 20, labelLon: 12, labelLat: 22, areaKm2: 1, habitability: 0.5, color: 0, population: 2e6, capitalPopulation: 85_300, culture: 1 },
+    { id: 2, name: 'Osulai', capital: 'Timoa', lon: -40, lat: -5, labelLon: -42, labelLat: -6, areaKm2: 1, habitability: 0.5, color: 1, population: 0, capitalPopulation: 0, culture: 2 },
   ];
   const cities = [{ name: 'Lusani', lon: 11, lat: 21, country: 1, population: 12_300 }];
   const features = [
@@ -135,6 +140,37 @@ describe('names on the map', () => {
     const labels = mapLabels(rows, cities, features);
     expect(labels.map((l) => l.text)).toEqual(['Veloria', 'Osulai', 'Pikey Ocean', 'Zionel', 'Faneth Sea', 'Keth Varo', 'Timoa', 'Lusani']);
     expect(labels[2]).toEqual({ text: 'Pikey Ocean', lon: -120, lat: 0, kind: 'ocean', extent: featureExtent(features[1]) });
+  });
+
+  const sights = [
+    { kind: 'volcano' as const, name: 'Mount Ash', lon: 10.2, lat: 20.1, note: '3,000 m · a volcano over a hotspot', major: false },
+    { kind: 'trench' as const, name: 'Zazuas Deep', lon: -100, lat: 5, note: '9,142 m deep · the deepest point of the sea', major: true },
+  ];
+
+  it('pins the record-holding sights before the capitals and the others after them', () => {
+    const labels = mapLabels(rows, cities, features, sights);
+    expect(labels.map((l) => l.text)).toEqual(['Veloria', 'Osulai', 'Pikey Ocean', 'Zionel', 'Faneth Sea', '▼ Zazuas Deep', 'Keth Varo', 'Timoa', '▲ Mount Ash', 'Lusani']);
+    expect(labels[5]).toEqual({ text: '▼ Zazuas Deep', lon: -100, lat: 5, kind: 'sight', sight: 'trench', major: true });
+  });
+
+  it('shows the greatest sights from far out and the rest closer in', () => {
+    expect(labelShows('sight', 2.8, 0, true)).toBe(true); // the whole planet on the flat map
+    expect(labelShows('sight', 4, 0, false)).toBe(false);
+    expect(labelShows('sight', 10, 0, false)).toBe(true);
+    expect(labelShows('sight', 2, 0, true)).toBe(false);
+    expect(labelCentred('sight')).toBe(false);
+  });
+
+  it('reads out the sight under the pointer with its note', () => {
+    expect(sightNear(10, 20, sights)).toBe('Mount Ash · 3,000 m · a volcano over a hotspot');
+    expect(sightNear(50, 50, sights)).toBeNull();
+    expect(sightNear(0, 0, [])).toBeNull();
+  });
+
+  it('gives every culture a colour of its own', () => {
+    const colours = new Set(Array.from({ length: 30 }, (_, i) => toHex(cultureColor(i + 1))));
+    expect(colours.size).toBe(30);
+    for (const c of colours) expect(c).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it('sizes an area by the side of its square and a river by its length', () => {

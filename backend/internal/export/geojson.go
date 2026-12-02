@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"planet/internal/geo"
+	"planet/internal/world"
 )
 
 type geometry struct {
@@ -49,8 +50,9 @@ func point(lon, lat float64) geometry {
 
 // GeoJSON writes the map as one FeatureCollection in lon/lat degrees. Every
 // feature has a "kind": coast, lakeshore, country, border, river, road,
-// capital, city, or place. A place is a named piece of geography; its "type"
-// says which (ocean, sea, lake, river, range, desert, island, continent).
+// capital, city, place or sight. A place is a named piece of geography; its
+// "type" says which (ocean, sea, lake, river, range, desert, island,
+// continent). A sight is a pinned natural wonder, with its type and a note.
 //
 // Outlines are lines, not polygons: a country is the MultiLineString around
 // it. No line crosses the antimeridian; one that would is cut there.
@@ -70,7 +72,7 @@ func GeoJSON(m *Map) ([]byte, error) {
 	for _, c := range co.Table {
 		add("country", map[string]any{
 			"id": c.ID, "name": c.Name, "capital": c.CapitalName, "areaKm2": c.AreaKm2,
-			"population": c.Population, "habitability": c.Habitability,
+			"population": c.Population, "habitability": c.Habitability, "language": language(co, c.Culture),
 		}, multiLine(s.country[int32(c.ID)]))
 	}
 	add("border", nil, multiLine(s.borders))
@@ -100,5 +102,16 @@ func GeoJSON(m *Map) ([]byte, error) {
 		// Size is km², or km of length for a river.
 		add("place", map[string]any{"type": f.Kind, "name": f.Name, "size": f.Size}, point(f.Lon, f.Lat))
 	}
+	for _, v := range co.Sights {
+		add("sight", map[string]any{"type": v.Kind, "name": v.Name, "note": v.Note, "major": v.Major}, point(v.Lon, v.Lat))
+	}
 	return json.Marshal(fc)
+}
+
+// language is the name of a culture by id, or "" for none.
+func language(co *world.Countries, id int) string {
+	if id >= 1 && id <= len(co.Cultures) {
+		return co.Cultures[id-1].Name
+	}
+	return ""
 }

@@ -292,6 +292,21 @@ func ofKind(feats []world.Feature, kinds ...string) []world.Feature {
 	return out
 }
 
+// plain drops the cells of each spot.
+func plain(spots []spot) []world.Feature {
+	out := make([]world.Feature, len(spots))
+	for i, s := range spots {
+		out[i] = s.Feature
+	}
+	return out
+}
+
+// seas is seaFeatures without the cells and the straits.
+func seas(l *land) []world.Feature {
+	spots, _ := seaFeatures(l)
+	return plain(spots)
+}
+
 func near(g *grid.Grid, cell int32, p geo.Vec3, within float64) bool {
 	return geo.Dist(g.Pos[cell], p) < within
 }
@@ -307,7 +322,7 @@ func TestAStraitPartsTwoOceans(t *testing.T) {
 			l.water[i], l.scored[i], l.score[i], l.height[i] = true, false, 0, 0
 		}
 	}
-	oceans := ofKind(seaFeatures(l), world.PlaceOcean)
+	oceans := ofKind(seas(l), world.PlaceOcean)
 	if len(oceans) != 2 {
 		t.Fatalf("two round oceans joined by a narrow strait: want 2 oceans, got %d", len(oceans))
 	}
@@ -337,7 +352,7 @@ func TestOneRoundSeaIsOneOcean(t *testing.T) {
 			l.water[i], l.scored[i], l.score[i], l.height[i] = true, false, 0, 0
 		}
 	}
-	seas := seaFeatures(l)
+	seas := seas(l)
 	if len(seas) != 1 || seas[0].Kind != world.PlaceOcean || !near(l.g, seas[0].Cell, centre, 0.1) {
 		t.Fatalf("one round sea: want one ocean named at its middle, got %+v", seas)
 	}
@@ -345,7 +360,7 @@ func TestOneRoundSeaIsOneOcean(t *testing.T) {
 
 func TestAWorldWithoutLandIsOneOcean(t *testing.T) {
 	l := waterWorld()
-	feats := findFeatures(l)
+	feats := findFeatures(l).features()
 	if len(feats) != 1 || feats[0].Kind != world.PlaceOcean {
 		t.Fatalf("want one ocean and nothing else, got %+v", feats)
 	}
@@ -363,7 +378,7 @@ func TestContinentsAndIslandsAreToldApartBySize(t *testing.T) {
 			raise(l, i, 100)
 		}
 	}
-	feats := findFeatures(l)
+	feats := findFeatures(l).features()
 	continents, islands := ofKind(feats, world.PlaceContinent), ofKind(feats, world.PlaceIsland)
 	if len(continents) != 1 || len(islands) != 1 {
 		t.Fatalf("want 1 continent and 1 island, got %d and %d", len(continents), len(islands))
@@ -390,7 +405,7 @@ func TestHighGroundIsARange(t *testing.T) {
 	}
 	// One lone peak is not a range.
 	l.height[cellAt(g, -1, 0, 0)] = 5000
-	ranges := ofKind(findFeatures(l), world.PlaceRange)
+	ranges := ofKind(findFeatures(l).features(), world.PlaceRange)
 	if len(ranges) != 1 || !ridge(g.Pos[ranges[0].Cell]) {
 		t.Fatalf("want one range, named on the ridge, got %+v", ranges)
 	}
@@ -407,7 +422,7 @@ func TestDesertsAndLakesAreNamedWhereTheyLie(t *testing.T) {
 			l.lake[i], l.water[i], l.scored[i], l.score[i], l.height[i] = true, true, false, 0, 0
 		}
 	}
-	feats := findFeatures(l)
+	feats := findFeatures(l).features()
 	deserts, lakes := ofKind(feats, world.PlaceDesert), ofKind(feats, world.PlaceLake)
 	if len(deserts) != 1 || !near(g, deserts[0].Cell, sand, 0.1) {
 		t.Fatalf("want one desert named at its middle, got %+v", deserts)
@@ -424,7 +439,7 @@ func TestDesertsAndLakesAreNamedWhereTheyLie(t *testing.T) {
 	}
 	// Without a desert biome there are no deserts to name.
 	l.desert = nil
-	if n := len(ofKind(findFeatures(l), world.PlaceDesert)); n != 0 {
+	if n := len(ofKind(findFeatures(l).features(), world.PlaceDesert)); n != 0 {
 		t.Fatalf("%d deserts without a desert biome", n)
 	}
 }
@@ -486,7 +501,7 @@ func TestARiverKeepsItsNameUpTheLargerBranch(t *testing.T) {
 		l.receiver[c], l.discharge[c] = brook[k+1], 9000
 	}
 
-	rivers := riverFeatures(l)
+	rivers := plain(riverFeatures(l))
 	if len(rivers) != 2 {
 		t.Fatalf("want the river and its tributary, got %d rivers", len(rivers))
 	}
@@ -561,7 +576,8 @@ func TestPlaceNamesLeaveCountryNamesAlone(t *testing.T) {
 	s := defaults()
 	s.count, s.cities = 20, 60
 	caps, spacing := pickCapitals(l, s)
-	bare, _ := assemble(l, s, caps, pickCities(l, s, caps), spacing, 5, testRand(1))
+	cities := pickCities(l, s, caps)
+	bare, _ := assemble(l, s, caps, cities, growCultures(l, s), spacing, 5, testRand(1))
 	if full := named(t, 1); !reflect.DeepEqual(allNames(bare), allNames(full)) {
 		t.Fatal("naming the geography changed the names of countries or cities")
 	}

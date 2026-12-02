@@ -280,6 +280,13 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		if o.Features == nil {
 			m["features"] = []world.Feature{}
 		}
+		m["cultures"], m["sights"] = o.Cultures, o.Sights
+		if o.Cultures == nil {
+			m["cultures"] = []world.CultureInfo{}
+		}
+		if o.Sights == nil {
+			m["sights"] = []world.Sight{}
+		}
 	}
 	w.Header().Set("Cache-Control", immutable)
 	writeJSON(w, m)

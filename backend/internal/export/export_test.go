@@ -55,6 +55,9 @@ func awkward() *Map {
 			CapitalLon: 179.5, CapitalLat: 17, LabelLon: -179, LabelLat: 17, Color: id + 8, AreaKm2: 1e6, Population: 2e6, CapitalPopulation: 1e5})
 	}
 	co.Cities = []world.City{{Name: "Tom & Jerry", Lon: 30, Lat: 35, Country: 0, Population: 900}, {Name: "Port", Lon: -179.2, Lat: 16, Country: 3, Population: 5000}}
+	co.Sights = []world.Sight{{Kind: world.SightVolcano, Name: "Mount Ash", Lon: 178, Lat: 18, Note: "3,000 m · a volcano over a hotspot", Major: true}}
+	co.Cultures = []world.CultureInfo{{ID: 1, Name: "Vethan"}}
+	co.Table[0].Culture = 1
 	co.Features = []world.Feature{{Kind: world.PlaceOcean, Name: "Wide Ocean", Lon: 0, Lat: 0, Size: 3e8}, {Kind: world.PlaceRiver, Name: "Flow", Lon: 170, Lat: 20, Size: 900}}
 	// A road and a river that both step across the antimeridian.
 	co.Roads = []world.Road{{Points: [][2]float32{{176, 16}, {179, 17}, {-178, 18}, {-175, 17}}}}
@@ -121,7 +124,7 @@ func TestGeoJSONHoldsEveryKindAndNoLineCrossesTheEdge(t *testing.T) {
 			t.Fatalf("%s has geometry %q", kind, f.Geometry.Type)
 		}
 	}
-	want := map[string]int{"coast": 1, "lakeshore": 1, "country": 4, "border": 1, "river": 2, "road": 1, "capital": 4, "city": 2, "place": 2}
+	want := map[string]int{"coast": 1, "lakeshore": 1, "country": 4, "border": 1, "river": 2, "road": 1, "capital": 4, "city": 2, "place": 2, "sight": 1}
 	for kind, n := range want {
 		if kinds[kind] != n {
 			t.Fatalf("%d features of kind %s, want %d (all: %v)", kinds[kind], kind, n, kinds)
@@ -253,14 +256,14 @@ func TestSVGIsWellFormedAndGrouped(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"sea", "land", "countries", "country-1", "lakes", "rivers", "coast", "lakeshores", "roads", "borders", "towns",
-		"names", "country-names", "capital-names", "city-names", "ocean-names", "river-names"} {
+		"sights", "names", "country-names", "capital-names", "city-names", "ocean-names", "river-names"} {
 		if !ids[id] {
 			t.Errorf("the SVG has no element with id %q", id)
 		}
 	}
-	// 4 countries, 4 capitals, 2 cities, 2 places.
-	if texts != 12 {
-		t.Errorf("%d names in the SVG, want 12", texts)
+	// 4 countries, 4 capitals, 2 cities, 2 places, 1 sight.
+	if texts != 13 {
+		t.Errorf("%d names in the SVG, want 13", texts)
 	}
 	if !strings.Contains(string(svg), "Tom &amp; Jerry") || !strings.Contains(string(svg), "<title>test &lt;world&gt;</title>") {
 		t.Error("names are not escaped")

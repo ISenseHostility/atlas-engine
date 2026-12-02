@@ -8,7 +8,19 @@ import { Globe } from './globe/globe';
 import { Map2D } from './map2d/map2d';
 import { FlowOverlay } from './overlays/flow';
 import { globeProjector, mapProjector, type Projector } from './overlays/projector';
-import { bordersVisible, countriesLegend, countryColor, countryReadout, formatPeople, mapLabels, placeNear, type MapLabel } from './countries';
+import {
+  bordersVisible,
+  countriesLegend,
+  countryColor,
+  countryReadout,
+  cultureColor,
+  formatPeople,
+  mapLabels,
+  placeNear,
+  sightNear,
+  toHex,
+  type MapLabel,
+} from './countries';
 import { LabelOverlay } from './overlays/labels';
 import { CapitalOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overlays/rivers';
 import { createUniforms, hexToRGB, Mode, paletteTexture, plateColor } from './shading';
@@ -140,6 +152,7 @@ async function boot(): Promise<void> {
     borders: false,
     roads: false,
     names: true,
+    sights: true,
     // Off until picked: choosing the Wind or Ocean currents layer switches its streaks on.
     flow: false,
     currents: false,
@@ -192,7 +205,7 @@ async function boot(): Promise<void> {
   canvas.after(labelRoot);
   const labelOverlay = new LabelOverlay(labelRoot);
   const NO_LABELS: MapLabel[] = [];
-  let named: { key: string; political: boolean; places: boolean; labels: MapLabel[] } | null = null;
+  let named: { key: string; political: boolean; places: boolean; sights: boolean; labels: MapLabel[] } | null = null;
   const windOverlay = new FlowOverlay('#f6f1e3');
   const currentOverlay = new FlowOverlay('#7fe0f5');
   const resolution = new THREE.Vector2(1, 1);
@@ -228,13 +241,19 @@ async function boot(): Promise<void> {
     // Countries and towns are named with their borders; the geography by its own switch.
     const withBorders = !!political?.countries && final && shown.borders;
     const withPlaces = !!political?.features && finished && view.names;
+    const withSights = !!political?.sights && finished && view.sights;
     if (withBorders) capitalOverlay.build(political!.countries!, political!.cities ?? [], proj, resolution);
     else capitalOverlay.clear();
-    if (political && (withBorders || withPlaces)) {
+    if (political && (withBorders || withPlaces || withSights)) {
       // The same list for the same world and switches, so the names are only rebuilt when one of those changes.
-      if (named?.key !== political.key || named.political !== withBorders || named.places !== withPlaces) {
-        const labels = mapLabels(withBorders ? political.countries! : [], withBorders ? (political.cities ?? []) : [], withPlaces ? political.features! : []);
-        named = { key: political.key, political: withBorders, places: withPlaces, labels };
+      if (named?.key !== political.key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights) {
+        const labels = mapLabels(
+          withBorders ? political.countries! : [],
+          withBorders ? (political.cities ?? []) : [],
+          withPlaces ? political.features! : [],
+          withSights ? political.sights! : [],
+        );
+        named = { key: political.key, political: withBorders, places: withPlaces, sights: withSights, labels };
       }
       labelOverlay.set(named.labels);
     } else {
@@ -300,6 +319,7 @@ async function boot(): Promise<void> {
     zone: Layer | null;
     ice: Layer | null;
     people: Layer | null;
+    culture: Layer | null;
     score: Layer | null;
     limit: Layer | null;
     country: Layer | null;
@@ -315,6 +335,7 @@ async function boot(): Promise<void> {
     zone: null,
     ice: null,
     people: null,
+    culture: null,
     score: null,
     limit: null,
     country: null,
@@ -368,6 +389,15 @@ async function boot(): Promise<void> {
       if (text) rows.push(['Country', text]);
       const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.countries ?? [], political?.cities ?? []);
       if (place) rows.push(['City', place]);
+    }
+    if (probeData.culture && height >= 0) {
+      const id = sampleCategory(probeData.culture, lon, lat);
+      const culture = world.manifests.get('countries')?.cultures?.find((c) => c.id === id);
+      rows.push(['Culture', culture ? `${culture.name} · ${formatPeople(culture.speakers)} speakers` : 'none']);
+    }
+    if (view.sights && frameIndex === null) {
+      const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
+      if (sight) rows.push(['Sight', sight]);
     }
     if (probeData.people && height >= 0) {
       const density = Math.max(0, sampleScalar(probeData.people, lon, lat));
@@ -541,8 +571,26 @@ async function boot(): Promise<void> {
         catURL = layerURL('countries', 'country');
         // Water and unclaimed land stay out of the palette, so they draw as muted terrain.
         palette = new Map(countries.countries.map((c) => [c.id, [...countryColor(c.color), 255] as RGBA]));
-        const stats = (countries.stats ?? {}) as { countries?: number; claimedPct?: number; population?: number; roadKm?: number; places?: number };
+        const stats = (countries.stats ?? {}) as Parameters<typeof countriesLegend>[0];
         drawLegend = () => legend.summary('Countries', countriesLegend(stats));
+        break;
+      }
+      case 'culture': {
+        const cultures = manifest('countries')?.cultures;
+        if (!cultures?.length || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Cultures appear once generation has finished.';
+          break;
+        }
+        mode = Mode.category;
+        catURL = layerURL('countries', 'culture');
+        // Water and land no people lives on stay out of the palette, so they draw as muted terrain.
+        palette = new Map(cultures.map((c) => [c.id, [...cultureColor(c.id), 255] as RGBA]));
+        const all = cultures.reduce((sum, c) => sum + c.speakers, 0) || 1;
+        drawLegend = () =>
+          legend.swatches(
+            'Cultures and their languages · share of the people',
+            cultures.map((c) => ({ id: c.id, name: c.name, color: toHex(cultureColor(c.id)), note: `${((100 * c.speakers) / all).toFixed(1)}%` })),
+          );
         break;
       }
       case 'population': {
@@ -729,6 +777,7 @@ async function boot(): Promise<void> {
         zone: null,
         ice: null,
         people: null,
+        culture: null,
         score: null,
         limit: null,
         country: null,
@@ -737,7 +786,7 @@ async function boot(): Promise<void> {
         climateStage: climate,
       };
       probeData = next;
-      type Slot = 'temp' | 'rain' | 'biome' | 'zone' | 'ice' | 'people' | 'score' | 'limit' | 'country' | 'plate';
+      type Slot = 'temp' | 'rain' | 'biome' | 'zone' | 'ice' | 'people' | 'culture' | 'score' | 'limit' | 'country' | 'plate';
       const want = (slot: Slot, stage: string, layer: string, info: { min: number; max: number; log?: boolean }) => {
         store.load(api.layerURL(world.keys[stage], layer, PROBE_SIZE), info).then(
           (loadedLayer) => {
@@ -761,6 +810,7 @@ async function boot(): Promise<void> {
           want('limit', 'habitability', 'limit', { min: 0, max: 255 });
         }
         if (manifest('countries')?.countries) want('country', 'countries', 'country', { min: 0, max: 255 });
+        if (view.layer === 'culture' && manifest('countries')?.cultures?.length) want('culture', 'countries', 'culture', { min: 0, max: 255 });
         if (view.layer === 'population' && manifest('countries')?.layers.some((l) => l.name === 'population')) {
           want('people', 'countries', 'population', { min: 0, max: 4, log: true });
         }

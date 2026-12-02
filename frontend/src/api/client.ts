@@ -80,6 +80,30 @@ export interface CountryRow {
   /** People in the country, and in its capital. */
   population: number;
   capitalPopulation: number;
+  /** The id of the culture whose language the country speaks, 0 for none. */
+  culture: number;
+}
+
+/** A people with a language of its own; several countries may share one. */
+export interface CultureRow {
+  id: number;
+  name: string;
+  areaKm2: number;
+  speakers: number;
+}
+
+export type SightKind = 'peak' | 'volcano' | 'trench' | 'waterfall' | 'canyon' | 'strait' | 'pass' | 'delta' | 'lake';
+
+/** A notable natural place, pinned on the map. */
+export interface SightRow {
+  kind: SightKind;
+  name: string;
+  lon: number;
+  lat: number;
+  /** One line: its figure and what makes it notable. */
+  note: string;
+  /** The greatest of its kind: shown from far out. */
+  major: boolean;
 }
 
 /** A settlement other than a capital. */
@@ -132,6 +156,8 @@ export interface Manifest {
   countries?: CountryRow[];
   cities?: CityRow[];
   features?: FeatureRow[];
+  cultures?: CultureRow[];
+  sights?: SightRow[];
   koppen?: KoppenClass[];
 }
 

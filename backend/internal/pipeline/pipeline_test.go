@@ -304,7 +304,7 @@ func TestCountrySettings(t *testing.T) {
 			advanced[s.Key] = true
 		}
 	}
-	if count != 13 || len(advanced) != 3 || !advanced["wastelandBarrier"] || !advanced["riverTravel"] || !advanced["heartlandAdvantage"] {
-		t.Fatalf("want 13 country settings with 3 advanced, got %d with %v", count, advanced)
+	if count != 16 || len(advanced) != 3 || !advanced["wastelandBarrier"] || !advanced["riverTravel"] || !advanced["heartlandAdvantage"] {
+		t.Fatalf("want 16 country settings with 3 advanced, got %d with %v", count, advanced)
 	}
 }
