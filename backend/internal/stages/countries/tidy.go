@@ -41,14 +41,28 @@ func build(l *land, s settings, level int) *world.Countries {
 func buildWith(l *land, s settings, level int, r *rand.Rand) *world.Countries {
 	s.count = min(s.count, world.MaxCountries)
 	caps, spacingKm := pickCapitals(l, s)
-	return assemble(l, s, caps, pickCities(l, s, caps), spacingKm, level, r)
+	out, speech := assemble(l, s, caps, pickCities(l, s, caps), spacingKm, level, r)
+	furnish(l, s, out, speech)
+	return out
+}
+
+// furnish fills the finished political map with what follows from it: people,
+// roads, and the names of the geography. Those names are drawn after every
+// country and city has its own, so adding to this never changes the earlier ones.
+func furnish(l *land, s settings, out *world.Countries, speech *tongues) {
+	populate(l, s, out)
+	out.Roads, out.Stats.RoadKm = buildRoads(l, s, out)
+	out.Features = findFeatures(l)
+	nameFeatures(l.g, speech, out.Features)
+	out.Stats.Places = len(out.Features)
 }
 
 // assemble grows the given capitals into countries, with the given cities on
 // the map. A country that ends up under the minimum size loses its capital
 // and the rest grow again without it, so the result is exactly what growth
-// gives for the capitals that last.
-func assemble(l *land, s settings, caps []capital, cities []int32, spacingKm float64, level int, r *rand.Rand) *world.Countries {
+// gives for the capitals that last. It also returns who speaks what, for the
+// names that come later.
+func assemble(l *land, s settings, caps []capital, cities []int32, spacingKm float64, level int, r *rand.Rand) (*world.Countries, *tongues) {
 	g := l.g
 	if l.basin == nil {
 		l.findBasins()
@@ -96,8 +110,7 @@ func assemble(l *land, s settings, caps []capital, cities []int32, spacingKm flo
 	}
 	out.Stats.Cities = len(cities)
 	placeLabels(l, out)
-	nameWorld(r, g, out)
-	return out
+	return out, nameWorld(r, g, out)
 }
 
 // placeLabels finds where each country's name should stand: the cell deepest

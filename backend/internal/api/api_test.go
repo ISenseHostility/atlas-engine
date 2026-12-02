@@ -292,7 +292,7 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/manifest")
 	getJSON(t, resp, err, &countries)
-	if countries.Stage != "countries" || len(countries.Layers) != 1 || countries.Layers[0].Name != "country" {
+	if countries.Stage != "countries" || len(countries.Layers) != 2 || countries.Layers[0].Name != "country" || countries.Layers[1].Name != "population" {
 		t.Fatalf("countries manifest: %+v", countries)
 	}
 	if n := len(countries.Countries); n < 2 || countries.Stats.Countries != n || countries.Stats.ClaimedPct <= 0 {
@@ -306,6 +306,114 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	if r, png := get(t, ts.URL+"/api/stages/"+keys["countries"]+"/layers/country?size=256"); r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) {
 		t.Fatalf("layer country: %d", r.StatusCode)
+	}
+
+	// People, roads and place names ride along with the countries.
+	var atlas struct {
+		Countries []struct {
+			Population        float64 `json:"population"`
+			CapitalPopulation float64 `json:"capitalPopulation"`
+		} `json:"countries"`
+		Cities []struct {
+			Population float64 `json:"population"`
+		} `json:"cities"`
+		Features []struct {
+			Kind string  `json:"kind"`
+			Name string  `json:"name"`
+			Size float64 `json:"size"`
+		} `json:"features"`
+		Stats struct {
+			Population float64 `json:"population"`
+			RoadKm     float64 `json:"roadKm"`
+			Places     int     `json:"places"`
+		} `json:"stats"`
+	}
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/manifest")
+	getJSON(t, resp, err, &atlas)
+	if atlas.Stats.Population != 500e6 || atlas.Countries[0].Population <= 0 || atlas.Countries[0].CapitalPopulation <= 0 || atlas.Cities[0].Population <= 0 {
+		t.Fatalf("population: stats %+v, first country %+v, first city %+v", atlas.Stats, atlas.Countries[0], atlas.Cities[0])
+	}
+	if len(atlas.Features) == 0 || atlas.Stats.Places != len(atlas.Features) || atlas.Features[0].Name == "" || atlas.Features[0].Kind == "" || atlas.Features[0].Size <= 0 {
+		t.Fatalf("place names: %d listed, stats %+v", len(atlas.Features), atlas.Stats)
+	}
+	var roads struct {
+		Roads []struct {
+			Points [][2]float64 `json:"points"`
+		} `json:"roads"`
+	}
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/roads")
+	getJSON(t, resp, err, &roads)
+	if len(roads.Roads) == 0 || len(roads.Roads[0].Points) < 2 || atlas.Stats.RoadKm <= 0 {
+		t.Fatalf("%d roads, %v km", len(roads.Roads), atlas.Stats.RoadKm)
+	}
+	if r, _ := get(t, ts.URL+"/api/stages/"+keys["erosion"]+"/roads"); r.StatusCode != 404 {
+		t.Fatalf("roads from another stage: %d, want 404", r.StatusCode)
+	}
+	if r, png := get(t, ts.URL+"/api/stages/"+keys["countries"]+"/layers/population?size=256"); r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) {
+		t.Fatalf("layer population: %d", r.StatusCode)
+	}
+
+	// The climate stage lists the Köppen classes and serves them as a layer.
+	var zones struct {
+		Koppen []struct {
+			ID   int    `json:"id"`
+			Code string `json:"code"`
+		} `json:"koppen"`
+	}
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["climate"] + "/manifest")
+	getJSON(t, resp, err, &zones)
+	if len(zones.Koppen) != 30 || zones.Koppen[0].Code != "Af" || zones.Koppen[29].Code != "EF" {
+		t.Fatalf("climate manifest lists %d Köppen classes", len(zones.Koppen))
+	}
+	for _, layer := range []string{"koppen", "ice"} {
+		if r, png := get(t, ts.URL+"/api/stages/"+keys["climate"]+"/layers/"+layer+"?size=256"); r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) {
+			t.Fatalf("layer %s: %d", layer, r.StatusCode)
+		}
+	}
+
+	// Exports for use outside the app, asked for by any key of the world.
+	r, png = get(t, ts.URL+"/api/export/heightmap?size=2048&key="+keys["biomes"])
+	if r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) || png[24] != 16 || png[25] != 0 {
+		t.Fatalf("heightmap: status %d, bit depth %d, colour type %d", r.StatusCode, png[24], png[25])
+	}
+	if w := binary.BigEndian.Uint32(png[16:20]); w != 2048 {
+		t.Fatalf("heightmap is %d wide, want 2048", w)
+	}
+	if cd := r.Header.Get("Content-Disposition"); !strings.Contains(cd, "terra-heightmap-2048.png") {
+		t.Fatalf("heightmap file name: %q", cd)
+	}
+	r, raw := get(t, ts.URL+"/api/export/vector?format=geojson&key="+keys["countries"])
+	var fc struct {
+		Type     string `json:"type"`
+		Features []struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"features"`
+	}
+	if err := json.Unmarshal(raw, &fc); r.StatusCode != 200 || err != nil || fc.Type != "FeatureCollection" {
+		t.Fatalf("geojson: status %d, %v", r.StatusCode, err)
+	}
+	kinds := map[string]int{}
+	for _, f := range fc.Features {
+		kind, _ := f.Properties["kind"].(string)
+		kinds[kind]++
+	}
+	for _, kind := range []string{"coast", "country", "border", "river", "road", "capital", "city", "place"} {
+		if kinds[kind] == 0 {
+			t.Fatalf("geojson has no %s: %v", kind, kinds)
+		}
+	}
+	if r, svg := get(t, ts.URL+"/api/export/vector?format=svg&key="+keys["countries"]); r.StatusCode != 200 || !bytes.Contains(svg, []byte("<svg")) || !strings.Contains(r.Header.Get("Content-Disposition"), "terra-map.svg") {
+		t.Fatalf("svg: status %d, %q", r.StatusCode, r.Header.Get("Content-Disposition"))
+	}
+	for url, want := range map[string]int{
+		"/api/export/vector?format=pdf&key=" + keys["countries"]: 400,
+		"/api/export/vector?format=svg&key=nope":                 404,
+		"/api/export/heightmap?size=1000&key=" + keys["erosion"]: 400,
+		"/api/export/heightmap?key=nope":                         404,
+	} {
+		if r, _ := get(t, ts.URL+url); r.StatusCode != want {
+			t.Fatalf("%s: status %d, want %d", url, r.StatusCode, want)
+		}
 	}
 }
 

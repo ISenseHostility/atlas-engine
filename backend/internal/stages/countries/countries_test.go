@@ -504,7 +504,7 @@ func TestWeakNeighbourIsDissolved(t *testing.T) {
 	s := defaults()
 	s.heartland = 1
 	caps := []capital{{strong, 1}, {weak, 0.01}, {other, 1}}
-	out := assemble(l, s, caps, nil, 5000, 5, testRand(1))
+	out, _ := assemble(l, s, caps, nil, 5000, 5, testRand(1))
 	checkIDRules(t, l, out)
 	if len(out.Table) != 2 {
 		t.Fatalf("the squeezed country should be dissolved, leaving 2, got %d", len(out.Table))

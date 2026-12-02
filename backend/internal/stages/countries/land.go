@@ -2,8 +2,9 @@
 // world. Capitals go to the best habitable land, every country grows outward
 // from its capital at once, and borders settle where two meet. Growing costs
 // more over mountains, poor land, big rivers and water, so that is where the
-// borders end up. The stage uses no randomness: the map follows from the
-// world alone.
+// borders end up. People, roads and the names of seas, ranges and rivers
+// follow from that map. Nothing but the names uses randomness: the map follows
+// from the world alone.
 package countries
 
 import (
@@ -23,6 +24,9 @@ type land struct {
 	score     []float32 // 0…1; 0 where not scored
 	receiver  []int32   // downstream cell, -1 for none
 	discharge []float32 // m³/s
+	// Only the place names read these two; nil means no lakes and no deserts.
+	lake   []bool // the water cells that are lakes, not sea
+	desert []bool // land under a desert biome
 
 	// Set by findBasins; nil until then, and stepCost then ignores divides.
 	basin    []int32   // the cell this cell's water ends up in
@@ -82,6 +86,8 @@ type settings struct {
 	spread, wilderness                 float64
 	mountain, river, wasteland         float64
 	riverTravel, heartland, seaReachKm float64
+	people                             float64 // on the whole world
+	roads                              float64 // 0…1; 0 builds none
 }
 
 func settingsFrom(p pipeline.Params) settings {
@@ -90,5 +96,6 @@ func settingsFrom(p pipeline.Params) settings {
 		spread: p.CapitalSpread, wilderness: p.Wilderness,
 		mountain: p.MountainBarrier, river: p.RiverBarrier, wasteland: p.WastelandBarrier,
 		riverTravel: p.RiverTravel, heartland: p.HeartlandAdvantage, seaReachKm: p.SeaReach,
+		people: p.WorldPopulation * 1e6, roads: p.RoadDensity,
 	}
 }

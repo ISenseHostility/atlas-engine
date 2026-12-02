@@ -97,6 +97,24 @@ func main() {
 			fmt.Printf("habitability: %+v\n", o.Stats)
 		case *world.Countries:
 			fmt.Printf("countries: %+v\n", o.Stats)
+			// The named places, a few of each kind, largest first.
+			byKind := map[string][]string{}
+			var kinds []string
+			for _, f := range o.Features {
+				if byKind[f.Kind] == nil {
+					kinds = append(kinds, f.Kind)
+				}
+				byKind[f.Kind] = append(byKind[f.Kind], f.Name)
+			}
+			for _, kind := range kinds {
+				names := byKind[kind]
+				more := ""
+				if len(names) > 4 {
+					more = fmt.Sprintf(" and %d more", len(names)-4)
+					names = names[:4]
+				}
+				fmt.Printf("  %-10s %s%s\n", kind, strings.Join(names, ", "), more)
+			}
 		}
 		for _, l := range render.Layers(e.Out) {
 			if len(want) > 0 && !want[l.Name] {

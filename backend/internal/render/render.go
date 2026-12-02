@@ -12,6 +12,7 @@ import (
 
 	"planet/internal/geo"
 	"planet/internal/grid"
+	"planet/internal/koppen"
 	"planet/internal/par"
 	"planet/internal/pipeline"
 	"planet/internal/world"
@@ -32,6 +33,7 @@ const (
 	AgeMax           = 200.0
 	IceMax           = 4000.0
 	DischargeLogMax  = 6.0 // log10(1 + m³/s)
+	DensityLogMax    = 4.0 // log10(1 + people per km²)
 )
 
 // LayerInfo tells the client how to decode a layer.
@@ -62,6 +64,7 @@ type source struct {
 	g     []float32 // optional second term: value = (f + g) * mul
 	mul   float32
 	u8    []uint8
+	lazy  func() []uint8 // a category worked out only when the layer is drawn
 	u16   []uint16
 	vec   [2][]float32
 	scale float32
@@ -75,6 +78,22 @@ func scalar(name string, level int, f []float32, lo, hi float64, unit string) so
 func category(name string, level int, u []uint8) source {
 	return source{kind: kCategory, u8: u,
 		info: LayerInfo{Name: name, Format: "gray8", Min: 0, Max: 255, Categorical: true, Level: level}}
+}
+
+// derived is a category layer that is computed from the stage's fields when it
+// is asked for, so listing a stage's layers costs nothing.
+func derived(name string, level int, compute func() []uint8) source {
+	s := category(name, level, nil)
+	s.lazy = compute
+	return s
+}
+
+// ids returns a category source's cell ids, computing them if need be.
+func (s source) ids() []uint8 {
+	if s.u8 == nil && s.lazy != nil {
+		return s.lazy()
+	}
+	return s.u8
 }
 
 func elevation(level int, f []float32) []source {
@@ -144,6 +163,7 @@ func sources(out pipeline.Output) []source {
 			vector("windB", o.Level, o.WindB, WindScale, "m/s"),
 			vector("current", o.Level, o.Current, 1, ""),
 			scalar("ice", o.Level, o.Ice, 0, IceMax, "m"),
+			derived("koppen", o.Level, func() []uint8 { return koppen.Layer(o) }),
 		}
 	case *world.Hydrology:
 		q := scalar("discharge", o.Level, o.Discharge, 0, DischargeLogMax, "m³/s")
@@ -156,7 +176,13 @@ func sources(out pipeline.Output) []source {
 		return []source{scalar("habitability", o.Level, o.Filled, 0, 1, ""), category("limit", o.Level, o.Limit)}
 	case *world.Countries:
 		// Id 0 is water and 255 unclaimed land; everything between is a country.
-		return []source{category("country", o.Level, o.Country)}
+		s := []source{category("country", o.Level, o.Country)}
+		if len(o.Density) == len(o.Country) {
+			people := scalar("population", o.Level, o.Density, 0, DensityLogMax, "people/km²")
+			people.info.Log = true
+			s = append(s, people)
+		}
+		return s
 	}
 	return nil
 }
@@ -188,6 +214,20 @@ func Render(out pipeline.Output, layer string, size int) ([]byte, error) {
 		}
 	}
 	return nil, fmt.Errorf("layer %q is not available from this stage", layer)
+}
+
+// Heightmap renders the terrain for use outside the app: a 16-bit greyscale
+// PNG, `size` pixels wide, of the height against sea level. Black is ElevMin,
+// white ElevMax, and the shore sits exactly halfway.
+func Heightmap(level int, elev []float32, sea float32, size int) ([]byte, error) {
+	if err := checkSize(size); err != nil {
+		return nil, err
+	}
+	rel := make([]float32, len(elev))
+	for i, e := range elev {
+		rel[i] = e - sea
+	}
+	return encode(raster(scalar("height", level, rel, ElevMin, ElevMax, "m"), size))
 }
 
 // RenderFrame renders one drift snapshot: elevation, plate or crust.
@@ -305,6 +345,7 @@ func raster(s source, w int) image.Image {
 		return img
 	case kCategory:
 		img := image.NewGray(image.Rect(0, 0, w, h))
+		u8 := s.ids()
 		par.Do(h, func(y int) {
 			vert, wts, done := rows.Row(y)
 			defer done()
@@ -316,7 +357,7 @@ func raster(s source, w int) image.Image {
 					if s.u16 != nil {
 						id[k] = int(min(s.u16[v[k]], 255))
 					} else {
-						id[k] = int(s.u8[v[k]])
+						id[k] = int(u8[v[k]])
 					}
 				}
 				img.Pix[px] = uint8(majority(id, wts[x]))

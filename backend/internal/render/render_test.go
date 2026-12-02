@@ -165,3 +165,83 @@ func TestPreviewIsColour(t *testing.T) {
 		t.Fatalf("preview size %v", img.Bounds())
 	}
 }
+
+func TestHeightmapPutsTheShoreAtMidGrey(t *testing.T) {
+	g := grid.Get(4)
+	elev := make([]float32, g.N)
+	for i, p := range g.Pos {
+		elev[i] = 500 + 3000*float32(p.Z) // sea level 500: the equator is the shore
+	}
+	b, err := Heightmap(4, elev, 500, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, ok := decode(t, b).(*image.Gray16)
+	if !ok || img.Bounds().Dx() != 256 || img.Bounds().Dy() != 128 {
+		t.Fatalf("want a 256 × 128 16-bit image, got %T %v", decode(t, b), decode(t, b).Bounds())
+	}
+	// One step is 24000 m / 65535; the rows either side of the equator are within 40 m of the shore.
+	for _, y := range []int{63, 64} {
+		if v := int(img.Gray16At(100, y).Y); v < 32768-120 || v > 32768+120 {
+			t.Fatalf("row %d at the shore reads %d, want about 32768", y, v)
+		}
+	}
+	// 3000 m above the shore: (3000 + 12000) / 24000 of the way from black to white.
+	top, bottom := int(img.Gray16At(10, 0).Y), int(img.Gray16At(10, 127).Y)
+	if want := 40959; top < want-200 || top > want+200 || bottom > 65535-want+200 {
+		t.Fatalf("the poles read %d and %d, want about %d and %d", top, bottom, want, 65535-want)
+	}
+	if _, err := Heightmap(4, elev, 500, 7); err == nil {
+		t.Fatal("silly size must be an error")
+	}
+}
+
+func TestDerivedAndOptionalLayers(t *testing.T) {
+	g := grid.Get(4)
+	f := func(v float32) []float32 {
+		out := make([]float32, g.N)
+		for i := range out {
+			out[i] = v
+		}
+		return out
+	}
+	// Warm and wet in the north, frozen in the south.
+	c := &world.Climate{Level: 4, TempA: f(27), TempB: f(27), TempWarm: f(28), TempCold: f(26), PrecipA: f(1500), PrecipB: f(1500),
+		WindA: [2][]float32{f(0), f(0)}, WindB: [2][]float32{f(0), f(0)}, Current: [2][]float32{f(0), f(0)}, Ice: f(0)}
+	for i, p := range g.Pos {
+		if p.Z < 0 {
+			c.TempA[i], c.TempB[i], c.TempWarm[i], c.TempCold[i] = -30, -40, -20, -50
+		}
+	}
+	b, err := Render(c, "koppen", 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := decode(t, b).(*image.Gray)
+	if north, south := img.GrayAt(5, 2).Y, img.GrayAt(5, 29).Y; north != 1 || south != 30 {
+		t.Fatalf("Köppen ids %d in the north and %d in the south, want 1 (Af) and 30 (EF)", north, south)
+	}
+	if _, err := DebugPNG(c, "koppen", 64, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Countries serve a population layer only once people have been counted.
+	names := func(o *world.Countries) []string {
+		var n []string
+		for _, l := range Layers(o) {
+			n = append(n, l.Name)
+		}
+		return n
+	}
+	bare := &world.Countries{Level: 4, Country: make([]uint8, g.N)}
+	if got := names(bare); len(got) != 1 || got[0] != "country" {
+		t.Fatalf("layers without people: %v", got)
+	}
+	bare.Density = f(100)
+	if got := names(bare); len(got) != 2 || got[1] != "population" {
+		t.Fatalf("layers with people: %v", got)
+	}
+	if _, err := Render(bare, "population", 64); err != nil {
+		t.Fatal(err)
+	}
+}

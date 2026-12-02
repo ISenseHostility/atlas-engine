@@ -54,7 +54,7 @@ describe('stage summaries', () => {
     expect(summarize('drift', params, false)).toBe('100 steps · 200 Myr');
     expect(summarize('biomes', params, true)).toBe('Your rules table');
     expect(summarize('habitability', { ...params, coastBonus: 0.25, hazardPenalty: 0.3 }, false)).toBe('Coast +25% · plate hazard −30%');
-    expect(summarize('countries', { ...params, countryCount: 40, wilderness: 0.1 }, false)).toBe('40 countries · wilderness below 0.10');
+    expect(summarize('countries', { ...params, countryCount: 40, worldPopulation: 500 }, false)).toBe('40 countries · 500 million people');
   });
 
   it('has a line for every stage', () => {

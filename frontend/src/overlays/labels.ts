@@ -1,4 +1,4 @@
-import { declutter, labelShows, type LabelKind, type MapLabel } from '../countries';
+import { declutter, labelCentred, labelShows, type LabelBox, type LabelKind, type MapLabel } from '../countries';
 
 const RAD = Math.PI / 180;
 
@@ -7,18 +7,34 @@ const METRICS: Record<LabelKind, { char: number; height: number }> = {
   country: { char: 10.5, height: 17 },
   capital: { char: 7.2, height: 15 },
   city: { char: 6.4, height: 14 },
+  continent: { char: 20, height: 25 },
+  ocean: { char: 13.4, height: 18 },
+  sea: { char: 7.1, height: 16 },
+  range: { char: 7.4, height: 15 },
+  desert: { char: 7.4, height: 15 },
+  lake: { char: 5.9, height: 14 },
+  river: { char: 5.9, height: 14 },
+  island: { char: 5.9, height: 14 },
 };
 /** A place's name starts this far right of its marker. */
 const MARKER_GAP = 9;
 
+/** A name as it stands on screen right now: its element and the top left corner of its box, in canvas pixels. */
+export interface ShownLabel {
+  node: HTMLElement;
+  x: number;
+  y: number;
+}
+
 /**
- * Names of countries, capitals and cities, as text laid over the picture.
+ * Names of countries, towns and geography, as text laid over the picture.
  * Which names show depends on the scale; one that would cover a more
  * important name is left out.
  */
 export class LabelOverlay {
   private labels: MapLabel[] = [];
   private nodes: HTMLElement[] = [];
+  private placed: ShownLabel[] = [];
 
   constructor(private root: HTMLElement) {}
 
@@ -26,6 +42,7 @@ export class LabelOverlay {
   set(labels: MapLabel[]): void {
     if (labels === this.labels) return;
     this.labels = labels;
+    this.placed = [];
     this.nodes = labels.map((label) => {
       const node = document.createElement('span');
       node.className = 'map-label';
@@ -37,30 +54,41 @@ export class LabelOverlay {
     this.root.replaceChildren(...this.nodes);
   }
 
+  /** The names drawn by the last update, for copying onto a saved picture. */
+  shown(): ShownLabel[] {
+    return this.placed;
+  }
+
   /**
    * Moves every name to where its place is now. project gives a point's
    * position in canvas pixels (lon/lat in radians), or null when it is hidden.
    */
   update(project: (lon: number, lat: number) => [number, number] | null, pixelsPerDegree: number, width: number, height: number): void {
     const shown: number[] = [];
-    const boxes: { x: number; y: number; w: number; h: number }[] = [];
+    const boxes: LabelBox[] = [];
     this.labels.forEach((label, i) => {
-      const at = labelShows(label.kind, pixelsPerDegree) ? project(label.lon * RAD, label.lat * RAD) : null;
+      const at = labelShows(label.kind, pixelsPerDegree, label.extent) ? project(label.lon * RAD, label.lat * RAD) : null;
       if (!at || at[0] < 0 || at[1] < 0 || at[0] > width || at[1] > height) {
         this.nodes[i].hidden = true;
         return;
       }
       const m = METRICS[label.kind];
       const w = label.text.length * m.char;
-      // A country's name is centred on its point; a place's name sits beside its marker.
-      const x = label.kind === 'country' ? at[0] - w / 2 : at[0] + MARKER_GAP;
+      // An area's name is centred on its point; a town's name sits beside its marker.
+      const x = labelCentred(label.kind) ? at[0] - w / 2 : at[0] + MARKER_GAP;
       shown.push(i);
-      boxes.push({ x, y: at[1] - m.height / 2, w, h: m.height });
+      // A continent's name lies faintly under the others.
+      boxes.push({ x, y: at[1] - m.height / 2, w, h: m.height, under: label.kind === 'continent' });
     });
+    this.placed = [];
     declutter(boxes).forEach((keep, k) => {
       const node = this.nodes[shown[k]];
       node.hidden = !keep;
-      if (keep) node.style.transform = `translate(${Math.round(boxes[k].x)}px, ${Math.round(boxes[k].y)}px)`;
+      if (!keep) return;
+      const x = Math.round(boxes[k].x);
+      const y = Math.round(boxes[k].y);
+      node.style.transform = `translate(${x}px, ${y}px)`;
+      this.placed.push({ node, x, y });
     });
   }
 }

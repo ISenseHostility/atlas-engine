@@ -8,16 +8,24 @@ import {
   COUNTRY_UNCLAIMED,
   COUNTRY_WATER,
   declutter,
+  featureExtent,
+  formatPeople,
+  labelCentred,
   labelShows,
   mapLabels,
   placeNear,
 } from './countries';
 
 describe('country readout', () => {
-  const rows = [{ id: 17, name: 'Veloria', capital: 'Keth Varo', lon: 0, lat: 0, labelLon: 2, labelLat: 1, areaKm2: 1240000.4, habitability: 0.5234, color: 3 }];
+  const row = { id: 17, name: 'Veloria', capital: 'Keth Varo', lon: 0, lat: 0, labelLon: 2, labelLat: 1, areaKm2: 1240000.4, habitability: 0.5234, color: 3 };
+  const rows = [{ ...row, population: 4_230_000, capitalPopulation: 212_000 }];
 
-  it('gives the name, area and habitability of a country', () => {
-    expect(countryReadout(17, rows)).toBe('Veloria · 1,240,000 km² · habitability 0.52');
+  it('gives the name, area, people and habitability of a country', () => {
+    expect(countryReadout(17, rows)).toBe('Veloria · 1,240,000 km² · 4.23 million people · habitability 0.52');
+  });
+
+  it('leaves the people out when nobody was counted', () => {
+    expect(countryReadout(17, [{ ...row, population: 0, capitalPopulation: 0 }])).toBe('Veloria · 1,240,000 km² · habitability 0.52');
   });
 
   it('says when land belongs to no one, and nothing over water', () => {
@@ -38,6 +46,28 @@ describe('countries legend', () => {
 
   it('copes with a map that has no countries', () => {
     expect(countriesLegend({})).toEqual(['0 countries', '0.0% of land claimed']);
+  });
+
+  it('adds the people, the roads and the named places once they exist', () => {
+    expect(countriesLegend({ countries: 3, claimedPct: 60, population: 5e8, roadKm: 208422, places: 217 })).toEqual([
+      '3 countries',
+      '60.0% of land claimed',
+      '500 million people',
+      '208,422 km of road',
+      '217 named places',
+    ]);
+  });
+});
+
+describe('head counts', () => {
+  it('reads large numbers in words and keeps three digits', () => {
+    expect(formatPeople(4_230_000)).toBe('4.23 million');
+    expect(formatPeople(42_000_000)).toBe('42 million');
+    expect(formatPeople(500e6)).toBe('500 million');
+    expect(formatPeople(120e6)).toBe('120 million');
+    expect(formatPeople(1.05e9)).toBe('1.05 billion');
+    expect(formatPeople(85_300)).toBe('85,300');
+    expect(formatPeople(0)).toBe('0');
   });
 });
 
@@ -81,10 +111,15 @@ describe('capital marker', () => {
 
 describe('names on the map', () => {
   const rows = [
-    { id: 1, name: 'Veloria', capital: 'Keth Varo', lon: 10, lat: 20, labelLon: 12, labelLat: 22, areaKm2: 1, habitability: 0.5, color: 0 },
-    { id: 2, name: 'Osulai', capital: 'Timoa', lon: -40, lat: -5, labelLon: -42, labelLat: -6, areaKm2: 1, habitability: 0.5, color: 1 },
+    { id: 1, name: 'Veloria', capital: 'Keth Varo', lon: 10, lat: 20, labelLon: 12, labelLat: 22, areaKm2: 1, habitability: 0.5, color: 0, population: 2e6, capitalPopulation: 85_300 },
+    { id: 2, name: 'Osulai', capital: 'Timoa', lon: -40, lat: -5, labelLon: -42, labelLat: -6, areaKm2: 1, habitability: 0.5, color: 1, population: 0, capitalPopulation: 0 },
   ];
-  const cities = [{ name: 'Lusani', lon: 11, lat: 21, country: 1 }];
+  const cities = [{ name: 'Lusani', lon: 11, lat: 21, country: 1, population: 12_300 }];
+  const features = [
+    { kind: 'sea' as const, name: 'Faneth Sea', lon: 30, lat: 40, size: 1_000_000 },
+    { kind: 'ocean' as const, name: 'Pikey Ocean', lon: -120, lat: 0, size: 90_000_000 },
+    { kind: 'river' as const, name: 'Zionel', lon: 5, lat: 5, size: 2224 },
+  ];
 
   it('lists countries first, then capitals, then cities', () => {
     expect(mapLabels(rows, cities)).toEqual([
@@ -94,6 +129,35 @@ describe('names on the map', () => {
       { text: 'Timoa', lon: -40, lat: -5, kind: 'capital' },
       { text: 'Lusani', lon: 11, lat: 21, kind: 'city' },
     ]);
+  });
+
+  it('puts the geography between the countries and the towns, the largest first', () => {
+    const labels = mapLabels(rows, cities, features);
+    expect(labels.map((l) => l.text)).toEqual(['Veloria', 'Osulai', 'Pikey Ocean', 'Zionel', 'Faneth Sea', 'Keth Varo', 'Timoa', 'Lusani']);
+    expect(labels[2]).toEqual({ text: 'Pikey Ocean', lon: -120, lat: 0, kind: 'ocean', extent: featureExtent(features[1]) });
+  });
+
+  it('sizes an area by the side of its square and a river by its length', () => {
+    expect(featureExtent(features[0])).toBeCloseTo(1000 / 111.2, 6);
+    expect(featureExtent(features[2])).toBeCloseTo(20, 6);
+  });
+
+  it('names a piece of geography once it is large enough on screen', () => {
+    const sea = featureExtent(features[0]); // about 9°
+    expect(labelShows('sea', 4, sea)).toBe(false); // 36 px across
+    expect(labelShows('sea', 8, sea)).toBe(true); // 72 px across
+    // An ocean shows on the whole planet and steps back once it fills the screen many times over.
+    const ocean = featureExtent(features[1]); // about 85°
+    expect(labelShows('ocean', 3, ocean)).toBe(true);
+    expect(labelShows('ocean', 60, ocean)).toBe(false);
+    expect(labelShows('island', 10, 0)).toBe(false);
+  });
+
+  it('centres the name of an area and sets a town\'s beside its marker', () => {
+    expect(labelCentred('country')).toBe(true);
+    expect(labelCentred('range')).toBe(true);
+    expect(labelCentred('capital')).toBe(false);
+    expect(labelCentred('city')).toBe(false);
   });
 
   it('shows more kinds of name the closer you look', () => {
@@ -116,9 +180,19 @@ describe('names on the map', () => {
     expect(declutter([])).toEqual([]);
   });
 
+  it('lets a name that lies under the others neither cover nor give way', () => {
+    const boxes = [
+      { x: 0, y: 0, w: 50, h: 12 },
+      { x: 10, y: 0, w: 200, h: 20, under: true }, // a continent, across everything
+      { x: 100, y: 0, w: 50, h: 12 },
+    ];
+    expect(declutter(boxes)).toEqual([true, true, true]);
+  });
+
   it('names the capital or city under the pointer', () => {
-    expect(placeNear(10.3, 20.2, rows, cities)).toBe('Keth Varo · capital of Veloria');
-    expect(placeNear(11.2, 21.1, rows, cities)).toBe('Lusani');
+    expect(placeNear(10.3, 20.2, rows, cities)).toBe('Keth Varo · capital of Veloria · 85,300 people');
+    expect(placeNear(11.2, 21.1, rows, cities)).toBe('Lusani · 12,300 people');
+    expect(placeNear(-40, -5, rows, cities)).toBe('Timoa · capital of Osulai');
     expect(placeNear(60, 60, rows, cities)).toBeNull();
     expect(placeNear(0, 0, [], [])).toBeNull();
   });

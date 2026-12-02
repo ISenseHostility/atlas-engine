@@ -1,7 +1,8 @@
 # Planet Map Generator
 
 Grows a planet from a seed. A supercontinent rifts apart under real plate
-advection; climate, erosion, rivers, biomes, a habitability score and a map of countries follow. A Go server does all the
+advection; climate, erosion, rivers, biomes, a habitability score and a map of countries follow, with people, roads
+and names for the seas, ranges and rivers. A Go server does all the
 computation. The web frontend only renders textures, on a 3D globe and a 2D map.
 
 - No accounts, no database. The server keeps an in-memory cache only.
@@ -53,7 +54,7 @@ from there down — tilt the axis and the drift is left alone. The top bar says
 how many stages the next run covers.
 
 The strip over the planet switches between globe and flat map, picks the layer
-and season, and toggles rivers, country borders, wind streaks, ocean current streaks and grid lines. Move
+and season, and toggles rivers, country borders, roads, place names, wind streaks, ocean current streaks and grid lines. Move
 the pointer over the planet to read the height, temperature, rain, biome,
 habitability, country and plate there. The **Display** tab holds relief, shading, the map projection
 (equirectangular, Mollweide, Robinson) and texture size. The timeline at the
@@ -62,6 +63,8 @@ a recipe; the link button copies it.
 
 **Save** downloads the full world (`.planet`, about 6 MB; drift frames
 optional) or the recipe (`.planet.json`, about 1 KB). **Open…** reads either.
+The same menu exports the world for use elsewhere: see
+[Taking the world elsewhere](#taking-the-world-elsewhere).
 
 ## Layout
 
@@ -71,11 +74,14 @@ backend/
   cmd/planetgen     headless generator → PNGs
   internal/
     geo grid noise rng par pq   sphere maths, icosphere grids, OpenSimplex2, seeds, parallel-for, heap
+    vector          cells → lines: outlines, borders, chained paths, antimeridian cuts
+    koppen          Köppen climate classes from the stored climate
     pipeline        Stage interface, keys, LRU cache, single-flight job runner
     stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability countries
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
     world           the data each stage produces
-    render          fields → equirectangular PNG layers, normals, frames, preview
+    render          fields → equirectangular PNG layers, normals, frames, preview, heightmap
+    export          the finished map as GeoJSON and SVG
     planetfile      .planet ZIP and recipe, with validation
     api             HTTP handlers and the WebSocket progress stream
     web             the embedded frontend build (build tag `embed`)
@@ -84,8 +90,10 @@ frontend/src/
   api               REST + WebSocket client, 16-bit PNG decoder
   shaders           shading.glsl (shared), projections.glsl, globe.vert/frag, map.frag
   globe map2d       the two views
-  overlays          rivers, wind/current arrows and particles, plate arrows, capital and city rings, name labels
+  overlays          rivers, roads, wind/current arrows and particles, plate arrows, capital and city rings, name labels
   countries.ts      country colours, readout and legend text, marker shape, which names show
+  zones.ts          share of the land each climate zone covers
+  capture.ts        the planet view with its names as a PNG
   ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout
 ```
 
@@ -104,7 +112,7 @@ frontend/src/
 | 9 | hydrology | river threshold, lake evaporation |
 | 10 | biomes | the biome table |
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
-| 12 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull |
+| 12 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, world population, road network |
 
 A stage's cache key is `SHA-256(name, version, its own params, upstream keys)`.
 The server log shows `RUN` or `HIT` per stage for every job.
@@ -121,11 +129,14 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | POST | `/api/jobs` | start a run (`through` defaults to `countries`) |
 | WS | `/api/jobs/{id}/events` | started, progress, frame, done, error, cancelled, finished |
 | DELETE | `/api/jobs/{id}` | cancel |
-| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, plate table, country table, stats |
+| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, plate table, country table, place names, Köppen classes, stats |
 | GET | `/api/stages/{key}/layers/{layer}?size=2048` | PNG texture; size is 256, 512, 1024, 2048, 4096 or 8192 |
 | GET | `/api/stages/{key}/frames/{n}?layer=elevation` | drift frame PNG |
 | GET | `/api/stages/{key}/rivers` | river polylines |
+| GET | `/api/stages/{key}/roads` | road polylines |
 | GET | `/api/export?key=…&kind=full\|recipe&frames=1` | download |
+| GET | `/api/export/heightmap?key=…&size=4096` | 16-bit PNG heightmap; size is 2048, 4096 or 8192 |
+| GET | `/api/export/vector?key=…&format=svg\|geojson` | the map as a drawing or as map data |
 | POST | `/api/import` | multipart upload of a `.planet` or recipe |
 | GET | `/api/biomes/default` | the biome table in use |
 | GET | `/api/habitability/default` | the habitability curves file in use |
@@ -158,9 +169,16 @@ surface; within one of its cells the rain is then moved toward the slopes
 that face the wind and away from those behind them.
 
 Land whose warm half-year stays cold enough keeps its snow and grows an ice
-sheet (the wetter the place, the warmer that may be). The **ice** layer of
-the climate stage holds its thickness in metres; the ice stands high, which
-cools its own surface.
+sheet (the wetter the place, the warmer that may be). The **Ice sheets** layer
+shows its thickness; the ice stands high, which cools its own surface.
+
+The **Climate zones** layer sorts the land into Köppen's classes, in the
+colours of the usual maps, and the key lists the share of the land each
+covers. Köppen's rules read monthly normals, and the stage stores less than
+that (see below), so the driest and the wettest month are estimated with a
+sine through the two half-years. That puts a place in the right class except
+close to a boundary that turns on a single dry month. The classes are worked
+out when the layer is drawn; they are not an input to anything.
 
 The stage stores the two half-year means and, for temperature, the warmest
 and the coldest month. The pass that feeds erosion runs one grid level
@@ -243,7 +261,8 @@ volcanic-soil distances are only good to about one tectonic cell (~110 km).
 ## Countries
 
 The last stage draws a plausible political map from the finished world, with
-named countries, capitals and cities. It is one snapshot for worldbuilding,
+named countries, capitals and cities, then counts the people, lays roads and
+names the geography. It is one snapshot for worldbuilding,
 with no history behind it. The map itself follows from the world alone; the
 seed chooses the names. The same seed and settings always give the same map
 and the same names.
@@ -300,6 +319,59 @@ of a capital or city under the pointer.
 A `.planet` file does not store countries. They are worked out again when the
 file is opened, like climate and biomes.
 
+### People
+
+*World population* is shared out over the land by its habitability score:
+density goes with the score to the third power, so the best land holds
+hundreds of times the people of marginal land. The **Population** layer shows
+people per km² on a log scale that tops out at this world's densest land. A
+country's population is the sum over its land. A city holds 7 % of the people
+who live nearer to it than to any other town of its country; a capital also
+3 % of its whole country. The figures are plausible, not a model of history,
+and are rounded to three digits.
+
+### Roads
+
+Roads link the capitals and cities over land. A road keeps to low, good
+ground, follows valleys, and pays a little for every river it bridges. Each
+pair of neighbouring towns has one cheapest road between them; the roads are
+built cheapest first, and one is left out when the roads already built get
+there without too long a detour. *Road network* sets how long a detour is
+acceptable: low values keep the trunk roads, 1 builds every road, 0 none.
+Roads do not cross water, so an island has its own network.
+
+### Place names
+
+The **Names** switch writes the geography on the planet, each name in the
+language of the nearest capital:
+
+| Named | What counts as one |
+| --- | --- |
+| Oceans and seas | The sea is split where it narrows: two basins stay apart when the strait between them is under four fifths as wide as the smaller basin. From 100,000 km²; an ocean is over 8 million km² |
+| Continents and islands | Connected land. A continent is over 5 million km²; the 60 largest islands are named |
+| Mountain ranges | Connected high ground of at least 40,000 km². High is above 85 % of all land, kept between 800 and 2,500 m |
+| Deserts | Connected desert biome of at least 80,000 km² (any biome with "desert" in its name) |
+| Lakes | The 40 largest, from 3,000 km² |
+| Rivers | The 60 largest that run at least 300 km. A river keeps its name upstream along the branch that carries the most water |
+
+A name shows once the thing it names is large enough on screen, so zooming in
+brings out the smaller ones.
+
+## Taking the world elsewhere
+
+The Save menu has four exports besides the `.planet` file:
+
+| Export | What you get |
+| --- | --- |
+| Picture of this view | A PNG of the planet as it is drawn now, names included, at twice its size on screen |
+| Heightmap | A 16-bit greyscale PNG, equirectangular, at the texture size set under Display (4096 wide at least). Height against sea level, from −12,000 m (black) to +12,000 m (white): sea level is mid-grey and one step is 0.37 m |
+| Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, roads, borders, towns and names |
+| Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `coast`, `lakeshore`, `country`, `border`, `river`, `road`, `capital`, `city` or `place` (a named piece of geography, with its `type`) |
+
+In the GeoJSON, outlines are lines, not polygons: a country is the
+`MultiLineString` around it, with its name, area and population as
+properties. No line crosses the antimeridian; one that would is cut there.
+
 ## Tests
 
 ```sh
@@ -308,7 +380,9 @@ cd frontend && npm test
 ```
 
 The golden test hashes every stage's output for three seeds and fails on any
-change. After an intended change, bump that stage's `Version()` and re-record:
+change. After an intended change, bump that stage's `Version()` and re-record
+(for the countries stage, mind that the version also seeds its names: a bump
+renames every country of every seed):
 
 ```sh
 cd backend && go test ./internal/stages -run Golden -update
@@ -323,7 +397,16 @@ computed terrain and is unaffected, and a recipe import warns.
 From the plan's "extras" milestone: rifts that open mid-simulation and a
 12-month climate (the energy balance works per month, but only the two
 half-year means and the warmest and coldest month are stored). Ice sheets do
-not lower the sea, since land % is a setting, and the map has no layer for
-ice thickness yet, though the API serves it. Ice sheets are placed from the
+not lower the sea, since land % is a setting. Ice sheets are placed from the
 climate of bare ground and do not feed back into it: an ice sheet's own
 height and brightness are stood in for by a fixed margin, not computed.
+
+An idea for later: editing the political map by hand. Rename a country, a
+city or a place, and pin or move a capital, with the edits carried in the
+recipe and the link next to the settings. The stage would then start from
+the pinned capitals and apply the names last, so "same seed and settings,
+same world" still holds: the edits are part of the settings.
+
+Smaller gaps: the vector exports give outlines as lines, not polygons; roads
+stop at the coast, with no sea routes between islands; and a name stands at
+one point, not along its river or range.

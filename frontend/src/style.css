@@ -1245,3 +1245,62 @@ input[type='range']::-moz-range-thumb {
   font-size: 11px;
   font-weight: 500;
 }
+
+/* Geography: water in pale blue italics, land in sand, the largest spaced out. */
+.map-label[data-kind='continent'] {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  opacity: 0.5;
+}
+
+.map-label[data-kind='ocean'] {
+  font-size: 14px;
+  font-style: italic;
+  font-weight: 550;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #c3e2ff;
+}
+
+.map-label[data-kind='sea'] {
+  font-size: 12.5px;
+  font-style: italic;
+  font-weight: 550;
+  letter-spacing: 0.04em;
+  color: #c3e2ff;
+}
+
+.map-label[data-kind='lake'],
+.map-label[data-kind='river'] {
+  font-size: 11px;
+  font-style: italic;
+  color: #c3e2ff;
+}
+
+.map-label[data-kind='range'],
+.map-label[data-kind='desert'] {
+  font-size: 12px;
+  font-style: italic;
+  font-weight: 550;
+  letter-spacing: 0.08em;
+  color: #f3dfb8;
+}
+
+.map-label[data-kind='island'] {
+  font-size: 11px;
+  font-style: italic;
+}
+
+/* A line that splits the Save menu into what reopens here and what is for other programs. */
+.menu-heading {
+  margin: 6px 0 2px;
+  padding: 7px 10px 0;
+  border-top: 1px solid var(--rule-hi);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}

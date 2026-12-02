@@ -47,12 +47,16 @@ export class Toolbar {
     overlays.setAttribute('aria-label', 'Drawn on top');
     const rivers = bind('rivers');
     const borders = bind('borders');
+    const roads = bind('roads');
+    const names = bind('names');
     const flow = bind('flow');
     const currents = bind('currents');
     const grid = bind('graticule');
     const toggles = [
       toggle('Rivers', rivers.get, rivers.set),
       toggle('Borders', borders.get, borders.set),
+      toggle('Roads', roads.get, roads.set),
+      toggle('Names', names.get, names.set),
       toggle('Wind', flow.get, flow.set),
       toggle('Currents', currents.get, currents.set),
       toggle('Grid', grid.get, grid.set),

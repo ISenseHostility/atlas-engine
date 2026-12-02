@@ -64,6 +64,49 @@ func checkCountries(t *testing.T, out map[string]pipeline.Output) *world.Countri
 			t.Fatalf("city %d: %+v (on water: %v, cell belongs to %d)", i, c, water, owner)
 		}
 	}
+	// People: the densities add up to the setting, and nobody lives on water.
+	people := 0.0
+	for i, d := range co.Density {
+		if d < 0 || (d > 0 && (er.Ocean[i] != 0 || hy.Lake[i] != 0)) {
+			t.Fatalf("cell %d holds %v people per km²; water: %v", i, d, er.Ocean[i] != 0 || hy.Lake[i] != 0)
+		}
+		people += float64(d) * float64(g.Area[i]) * 6371 * 6371
+	}
+	if len(co.Density) != g.N || (n > 0 && math.Abs(people-co.Stats.Population) > 0.001*co.Stats.Population) {
+		t.Fatalf("the land holds %.0f people, the stats say %.0f", people, co.Stats.Population)
+	}
+	// Places: each has a kind and a name of its own, and stands on the right ground.
+	names := map[string]bool{}
+	for _, c := range co.Table {
+		names[c.Name], names[c.CapitalName] = true, true
+	}
+	for _, c := range co.Cities {
+		names[c.Name] = true
+	}
+	for _, f := range co.Features {
+		sea, lake := er.Ocean[f.Cell] != 0, er.Ocean[f.Cell] == 0 && hy.Lake[f.Cell] != 0
+		ok := false
+		switch f.Kind {
+		case world.PlaceOcean, world.PlaceSea:
+			ok = sea
+		case world.PlaceLake:
+			ok = lake
+		case world.PlaceRiver, world.PlaceRange, world.PlaceDesert, world.PlaceIsland, world.PlaceContinent:
+			ok = !sea && !lake
+		}
+		if !ok || f.Name == "" || names[f.Name] || !(f.Size > 0) {
+			t.Fatalf("place %+v (on sea: %v, on a lake: %v, name taken: %v)", f, sea, lake, names[f.Name])
+		}
+		names[f.Name] = true
+	}
+	if co.Stats.Places != len(co.Features) {
+		t.Fatalf("stats count %d places, the list has %d", co.Stats.Places, len(co.Features))
+	}
+	for _, r := range co.Roads {
+		if len(r.Points) < 2 {
+			t.Fatalf("a road of %d points", len(r.Points))
+		}
+	}
 	if co.Stats.Cities != len(co.Cities) {
 		t.Fatalf("stats count %d cities, the list has %d", co.Stats.Cities, len(co.Cities))
 	}
@@ -86,6 +129,19 @@ func TestCountriesFollowTheWorld(t *testing.T) {
 	}
 	if n := len(co.Cities); n == 0 || n > p.CityCount {
 		t.Fatalf("a default world should hold up to %d cities, got %d", p.CityCount, n)
+	}
+	if co.Stats.Population != p.WorldPopulation*1e6 || len(co.Roads) == 0 || co.Stats.RoadKm <= 0 {
+		t.Fatalf("a default world has people and roads: %+v", co.Stats)
+	}
+	kinds := map[string]int{}
+	for _, f := range co.Features {
+		kinds[f.Kind]++
+	}
+	// Whatever the seed, a default world has open sea, a large landmass, high ground and a great river.
+	for _, kind := range []string{world.PlaceOcean, world.PlaceContinent, world.PlaceRange, world.PlaceRiver} {
+		if kinds[kind] == 0 {
+			t.Fatalf("a default world should have a named %s: %v", kind, kinds)
+		}
 	}
 	hb := out["habitability"].(*world.Habitability)
 	// Ice has no score and stays unclaimed, but for the odd speck of a few
@@ -144,8 +200,8 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 			}
 		}
 	}
-	if settings != 11 {
-		t.Fatalf("want 11 country settings, got %d", settings)
+	if settings != 13 {
+		t.Fatalf("want 13 country settings, got %d", settings)
 	}
 }
 

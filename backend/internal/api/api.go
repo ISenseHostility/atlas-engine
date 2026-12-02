@@ -25,7 +25,9 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/sync/singleflight"
 
+	"planet/internal/export"
 	"planet/internal/grid"
+	"planet/internal/koppen"
 	"planet/internal/pipeline"
 	"planet/internal/planetfile"
 	"planet/internal/render"
@@ -79,7 +81,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/layers/{layer}", s.layer)
 	mux.HandleFunc("GET /api/stages/{key}/frames/{n}", s.frame)
 	mux.HandleFunc("GET /api/stages/{key}/rivers", s.rivers)
+	mux.HandleFunc("GET /api/stages/{key}/roads", s.roads)
 	mux.HandleFunc("GET /api/export", s.export)
+	mux.HandleFunc("GET /api/export/heightmap", s.exportHeightmap)
+	mux.HandleFunc("GET /api/export/vector", s.exportVector)
 	mux.HandleFunc("POST /api/import", s.importFile)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "no such endpoint") })
 	if s.static != nil {
@@ -253,7 +258,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	case *world.SeaLevel:
 		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
 	case *world.Climate:
-		m["level"], m["stats"] = o.Level, o.Stats
+		m["level"], m["stats"], m["koppen"] = o.Level, o.Stats, koppen.Classes
 	case *world.Erosion:
 		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
 	case *world.Hydrology:
@@ -271,6 +276,10 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	case *world.Countries:
 		m["level"], m["countries"], m["stats"] = o.Level, o.Table, o.Stats
 		m["cities"] = o.Cities
+		m["features"] = o.Features
+		if o.Features == nil {
+			m["features"] = []world.Feature{}
+		}
 	}
 	w.Header().Set("Cache-Control", immutable)
 	writeJSON(w, m)
@@ -396,6 +405,24 @@ func (s *Server) rivers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"rivers": rivers})
 }
 
+func (s *Server) roads(w http.ResponseWriter, r *http.Request) {
+	e, ok := s.entry(w, r)
+	if !ok {
+		return
+	}
+	c, ok := e.Out.(*world.Countries)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "roads come from the countries stage")
+		return
+	}
+	roads := c.Roads
+	if roads == nil {
+		roads = []world.Road{}
+	}
+	w.Header().Set("Cache-Control", immutable)
+	writeJSON(w, map[string]any{"roads": roads})
+}
+
 var unsafeName = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
 func fileStem(seed string) string {
@@ -471,6 +498,110 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+stem+`.planet"`)
 	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
 	w.Write(buf.Bytes())
+}
+
+// exported finds the world an export asks for by any of its stage keys, and
+// returns its recipe with a function that fetches a stage's output. Stages
+// are evicted one by one, so part of the world may be gone from the cache:
+// the function computes whatever is missing, and returns nil if it cannot.
+func (s *Server) exported(w http.ResponseWriter, r *http.Request) (pipeline.Params, func(stage string) pipeline.Output, bool) {
+	e, ok := s.runner.Cache().Get(r.URL.Query().Get("key"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "this world is not in the cache any more; generate it again, then export")
+		return pipeline.Params{}, nil, false
+	}
+	p := e.Params
+	return p, func(stage string) pipeline.Output {
+		out, err := s.runner.Compute(r.Context(), p, stage)
+		if err != nil {
+			return nil
+		}
+		return out
+	}, true
+}
+
+func attach(w http.ResponseWriter, contentType, name string, data []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Write(data)
+}
+
+// heightmapSizes are the widths a heightmap comes in.
+var heightmapSizes = map[int]bool{2048: true, 4096: true, 8192: true}
+
+// exportHeightmap downloads the eroded terrain as a 16-bit greyscale PNG for
+// use in other software.
+func (s *Server) exportHeightmap(w http.ResponseWriter, r *http.Request) {
+	size := 4096
+	if q := r.URL.Query().Get("size"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || !heightmapSizes[n] {
+			writeErr(w, http.StatusBadRequest, "size must be 2048, 4096 or 8192")
+			return
+		}
+		size = n
+	}
+	p, need, ok := s.exported(w, r)
+	if !ok {
+		return
+	}
+	er, _ := need("erosion").(*world.Erosion)
+	if er == nil {
+		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
+		return
+	}
+	key := s.runner.Pipeline().Keys(p)["erosion"]
+	name := fmt.Sprintf("heightmap@%d", size)
+	png, cached := s.runner.Cache().Layer(key, name)
+	if !cached {
+		v, err, _ := s.render.Do(key+"/"+name, func() (any, error) {
+			png, err := render.Heightmap(er.Level, er.Elevation, er.SeaLevel, size)
+			if err == nil {
+				s.runner.Cache().PutLayer(key, name, png)
+			}
+			return png, err
+		})
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		png = v.([]byte)
+	}
+	attach(w, "image/png", fmt.Sprintf("%s-heightmap-%d.png", fileStem(p.Seed), size), png)
+}
+
+// exportVector downloads the finished map as lines and points: GeoJSON for
+// map software, SVG for a drawing program.
+func (s *Server) exportVector(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	if format != "geojson" && format != "svg" {
+		writeErr(w, http.StatusBadRequest, "format must be geojson or svg")
+		return
+	}
+	p, need, ok := s.exported(w, r)
+	if !ok {
+		return
+	}
+	er, _ := need("erosion").(*world.Erosion)
+	hy, _ := need("hydrology").(*world.Hydrology)
+	co, _ := need("countries").(*world.Countries)
+	if er == nil || hy == nil || co == nil {
+		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
+		return
+	}
+	m := &export.Map{Seed: p.Seed, Level: er.Level, Ocean: er.Ocean, Lake: hy.Lake, Rivers: hy.Rivers, Countries: co}
+	stem := fileStem(p.Seed)
+	if format == "svg" {
+		attach(w, "image/svg+xml", stem+"-map.svg", export.SVG(m))
+		return
+	}
+	data, err := export.GeoJSON(m)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	attach(w, "application/geo+json", stem+"-map.geojson", data)
 }
 
 // importFile accepts a .planet save or a .planet.json recipe. A full save

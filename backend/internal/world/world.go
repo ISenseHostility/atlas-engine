@@ -314,6 +314,9 @@ type CountryInfo struct {
 	CapitalName  string  `json:"capital"`
 	LabelLon     float64 `json:"labelLon"` // deep inside the country, for its name on a map
 	LabelLat     float64 `json:"labelLat"`
+	Population   float64 `json:"population"` // people
+	// People living in the capital itself.
+	CapitalPopulation float64 `json:"capitalPopulation"`
 }
 
 type CountryStats struct {
@@ -322,6 +325,10 @@ type CountryStats struct {
 	LargestKm2  float64 `json:"largestKm2"`
 	SmallestKm2 float64 `json:"smallestKm2"`
 	Cities      int     `json:"cities"`
+	Population  float64 `json:"population"`  // people on all land, claimed or not
+	PeakDensity float64 `json:"peakDensity"` // people per km² on the best land
+	RoadKm      float64 `json:"roadKm"`
+	Places      int     `json:"places"` // named seas, lakes, rivers, ranges, deserts, islands and continents
 }
 
 // City is a settlement other than a capital.
@@ -331,6 +338,37 @@ type City struct {
 	Lon     float64 `json:"lon"` // degrees
 	Lat     float64 `json:"lat"`
 	Country int     `json:"country"` // the id of the country it lies in, 0 for none
+	// People living in the city itself.
+	Population float64 `json:"population"`
+}
+
+// Kinds of named places other than countries and cities.
+const (
+	PlaceOcean     = "ocean"
+	PlaceSea       = "sea"
+	PlaceLake      = "lake"
+	PlaceRiver     = "river"
+	PlaceRange     = "range"
+	PlaceDesert    = "desert"
+	PlaceIsland    = "island"
+	PlaceContinent = "continent"
+)
+
+// Feature is a named piece of geography: a sea, a mountain range, a river.
+type Feature struct {
+	Kind string  `json:"kind"`
+	Name string  `json:"name"`
+	Cell int32   `json:"-"`   // the surface cell its name stands on
+	Lon  float64 `json:"lon"` // degrees
+	Lat  float64 `json:"lat"`
+	// Size is the area in km², or for a river its length in km. It decides how
+	// early the name shows on a map.
+	Size float64 `json:"size"`
+}
+
+// Road is one stretch of the road network: lon°, lat° per vertex.
+type Road struct {
+	Points [][2]float32 `json:"points"`
 }
 
 type Countries struct {
@@ -338,7 +376,11 @@ type Countries struct {
 	Country []uint8 // CountryWater, a country id, or CountryUnclaimed
 	Table   []CountryInfo
 	Cities  []City
-	Stats   CountryStats
+	// Density is people per km² living on the land; 0 on water and unscored land.
+	Density  []float32
+	Roads    []Road
+	Features []Feature
+	Stats    CountryStats
 }
 
 // ---- size + hashing ---------------------------------------------------------
@@ -450,7 +492,11 @@ func (o *Habitability) HashTo(w io.Writer) {
 }
 
 func (o *Countries) SizeBytes() int64 {
-	return int64(len(o.Country)) + 128*int64(len(o.Table)) + 64*int64(len(o.Cities))
+	n := int64(len(o.Country)) + 4*int64(len(o.Density)) + 128*int64(len(o.Table)) + 64*int64(len(o.Cities)) + 96*int64(len(o.Features))
+	for _, r := range o.Roads {
+		n += int64(len(r.Points))*8 + 24
+	}
+	return n
 }
 
 func (o *Countries) HashTo(w io.Writer) {
@@ -462,6 +508,23 @@ func (o *Countries) HashTo(w io.Writer) {
 	for _, c := range o.Cities {
 		binary.Write(w, binary.LittleEndian, c.Cell)
 		io.WriteString(w, c.Name+"\n")
+	}
+	w.Write(F32Bytes(o.Density))
+	for _, c := range o.Table {
+		binary.Write(w, binary.LittleEndian, []float64{c.Population, c.CapitalPopulation})
+	}
+	for _, c := range o.Cities {
+		binary.Write(w, binary.LittleEndian, c.Population)
+	}
+	for _, r := range o.Roads {
+		for _, p := range r.Points {
+			w.Write(F32Bytes(p[:]))
+		}
+		w.Write([]byte{0})
+	}
+	for _, f := range o.Features {
+		binary.Write(w, binary.LittleEndian, f.Cell)
+		io.WriteString(w, f.Kind+"\n"+f.Name+"\n")
 	}
 }
 

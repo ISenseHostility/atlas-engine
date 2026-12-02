@@ -186,51 +186,78 @@ func families(pos []geo.Vec3, k int) []int {
 	return fam
 }
 
-// nameWorld names every country, capital and city. The order of draws is
-// fixed (languages, then countries in id order with their capitals, then
-// cities in pick order), so one seed always gives the same names.
-func nameWorld(r *rand.Rand, g *grid.Grid, out *world.Countries) {
-	n := len(out.Table)
-	if n == 0 && len(out.Cities) == 0 {
-		return
-	}
-	// About the square root of the number of countries: 40 countries speak six languages.
+// languageCount is how many languages a world of n countries speaks: about
+// the square root, so 40 countries speak six.
+func languageCount(n int) int {
 	k := 1
 	for k < maxFamilies && (k+1)*(k+1) <= n {
 		k++
 	}
-	langs := make([]language, k)
-	for i := range langs {
-		langs[i] = newLanguage(r)
-	}
-	capitals := make([]geo.Vec3, n)
-	for i, c := range out.Table {
-		capitals[i] = g.Pos[c.Capital]
-	}
-	fam := families(capitals, k)
+	return k
+}
 
-	names := namer{r: r, used: map[string]bool{}}
+// tongues is who speaks what, kept after the countries are named so that the
+// seas and mountains around them can be named in the same languages.
+type tongues struct {
+	langs    []language
+	fam      []int      // language of each country, by table row
+	capitals []geo.Vec3 // by table row
+	names    namer
+}
+
+// near is the language spoken around a point: that of the nearest capital. A
+// world without countries still gets one language, made on first use.
+func (t *tongues) near(p geo.Vec3) language {
+	if len(t.langs) == 0 {
+		t.langs = []language{newLanguage(t.names.r)}
+	}
+	if len(t.capitals) == 0 {
+		return t.langs[0]
+	}
+	near := 0
+	for j, c := range t.capitals {
+		if geo.Dist(p, c) < geo.Dist(p, t.capitals[near]) {
+			near = j
+		}
+	}
+	return t.langs[t.fam[near]]
+}
+
+// nameWorld names every country, capital and city. The order of draws is
+// fixed (languages, then countries in id order with their capitals, then
+// cities in pick order), so one seed always gives the same names.
+func nameWorld(r *rand.Rand, g *grid.Grid, out *world.Countries) *tongues {
+	t := &tongues{names: namer{r: r, used: map[string]bool{}}}
+	n := len(out.Table)
+	if n == 0 && len(out.Cities) == 0 {
+		return t
+	}
+	k := languageCount(n)
+	t.langs = make([]language, k)
+	for i := range t.langs {
+		t.langs[i] = newLanguage(r)
+	}
+	t.capitals = make([]geo.Vec3, n)
+	for i, c := range out.Table {
+		t.capitals[i] = g.Pos[c.Capital]
+	}
+	t.fam = families(t.capitals, k)
+
 	for i := range out.Table {
-		lg := langs[fam[i]]
-		out.Table[i].Name = names.unique(lg.country, lg)
-		out.Table[i].CapitalName = names.unique(lg.place, lg)
+		lg := t.langs[t.fam[i]]
+		out.Table[i].Name = t.names.unique(lg.country, lg)
+		out.Table[i].CapitalName = t.names.unique(lg.place, lg)
 	}
 	for i := range out.Cities {
 		city := &out.Cities[i]
-		lg := langs[0]
-		switch {
-		case city.Country > 0:
-			lg = langs[fam[city.Country-1]]
-		case n > 0:
+		lg := t.langs[0]
+		if city.Country > 0 {
+			lg = t.langs[t.fam[city.Country-1]]
+		} else {
 			// A city no country holds speaks like the nearest capital.
-			near := 0
-			for j, p := range capitals {
-				if geo.Dist(g.Pos[city.Cell], p) < geo.Dist(g.Pos[city.Cell], capitals[near]) {
-					near = j
-				}
-			}
-			lg = langs[fam[near]]
+			lg = t.near(g.Pos[city.Cell])
 		}
-		city.Name = names.unique(lg.place, lg)
+		city.Name = t.names.unique(lg.place, lg)
 	}
+	return t
 }

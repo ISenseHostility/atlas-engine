@@ -6,7 +6,7 @@ import globeFrag from './shaders/globe.frag?raw';
 import mapFrag from './shaders/map.frag?raw';
 
 /** Shader modes; must match uMode in shading.glsl. */
-export const Mode = { terrain: 0, biome: 1, temperature: 2, precipitation: 3, category: 4, flow: 5, sequential: 6, habitability: 7 } as const;
+export const Mode = { terrain: 0, biome: 1, temperature: 2, precipitation: 3, category: 4, flow: 5, sequential: 6, habitability: 7, population: 8, ice: 9 } as const;
 
 function solid(r: number, g: number, b: number, a = 255): THREE.DataTexture {
   const t = new THREE.DataTexture(new Uint8Array([r, g, b, a]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -39,6 +39,7 @@ export function createUniforms(): Uniforms {
     uMode: { value: Mode.terrain },
     uHasNormal: { value: 0 },
     uHasMask: { value: 0 },
+    uLandOnly: { value: 0 },
     uSeaLevel: { value: 0 },
     uRange: { value: new THREE.Vector2(0, 1) },
     uDataScale: { value: 1 },
