@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "comment": "Rules run top to bottom; the first match wins. Every condition in `when` must hold. Temperatures are half-year means, so thresholds sit a few degrees below their monthly Köppen counterparts. Variables: ocean, lake (0/1), depth (m below sea level), elevation (m above sea level), tWarm, tCold, tMean (°C; sea-surface temperature over water), pAnnual, pWarm, pCold, pDry (mm), pDryFrac (driest half-year ÷ annual), pWarmColdRatio, aridity (P ÷ Köppen dryness threshold), slope (m/km), discharge (m³/s), wet (1 when P exceeds potential evapotranspiration).",
+  "comment": "Rules run top to bottom; the first match wins. Every condition in `when` must hold. Temperatures are half-year means, so thresholds sit a few degrees below their monthly Köppen counterparts. Variables: ocean, lake (0/1), depth (m below sea level), elevation (m above sea level), tWarm, tCold, tMean (°C; sea-surface temperature over water), pAnnual, pWarm, pCold, pDry (mm), pDryFrac (driest half-year ÷ annual), pWarmColdRatio, aridity (P ÷ Köppen dryness threshold), slope (m/km), discharge (m³/s), wet (1 when P exceeds potential evapotranspiration), ice (m of ice-sheet thickness; 0 where there is none).",
   "biomes": [
     {"id": 19, "name": "Lake", "color": "#4a8fc7", "when": [{"var": "lake", "op": "==", "value": 1}]},
     {"id": 3, "name": "Perennial sea ice", "color": "#f2f7fa", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "tWarm", "op": "<", "value": -1.8}]},
     {"id": 2, "name": "Seasonal sea ice", "color": "#c5dbe8", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "tCold", "op": "<", "value": -1.8}]},
     {"id": 1, "name": "Continental shelf", "color": "#4d92c9", "when": [{"var": "ocean", "op": "==", "value": 1}, {"var": "depth", "op": "<", "value": 200}]},
     {"id": 0, "name": "Ocean", "color": "#1c4f8a", "when": [{"var": "ocean", "op": "==", "value": 1}]},
-    {"id": 4, "name": "Ice sheet", "color": "#ffffff", "when": [{"var": "tWarm", "op": "<", "value": -3}]},
+    {"id": 4, "name": "Ice sheet", "color": "#ffffff", "when": [{"var": "ice", "op": ">", "value": 0}]},
     {"id": 6, "name": "Alpine", "color": "#a9a59c", "when": [{"var": "tWarm", "op": "<", "value": 6}, {"var": "elevation", "op": ">", "value": 2000}]},
     {"id": 5, "name": "Tundra", "color": "#b4bd9a", "when": [{"var": "tWarm", "op": "<", "value": 6}]},
     {"id": 7, "name": "Hot desert", "color": "#e3c888", "when": [{"var": "aridity", "op": "<", "value": 0.5}, {"var": "tMean", "op": ">=", "value": 18}]},

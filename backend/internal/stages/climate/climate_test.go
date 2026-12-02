@@ -129,8 +129,8 @@ func TestTemperatureCalibrationAndSeasons(t *testing.T) {
 	if eq := mean(ann, oceanBand(0, 5)); eq < 24 || eq > 30 {
 		t.Fatalf("equatorial ocean annual mean %v °C, want about 27", eq)
 	}
-	if pole := mean(ann, oceanBand(85, 90)); pole < -31 || pole > -19 {
-		t.Fatalf("polar annual mean %v °C, want about -25", pole)
+	if pole := mean(ann, oceanBand(85, 90)); pole < -24 || pole > -10 {
+		t.Fatalf("polar annual mean %v °C, want about -17", pole)
 	}
 	swing := func(i int) float64 { return float64(c.TempA[i] - c.TempB[i]) }
 	north := func(lon, lat float64, i int) bool { return lat > 40 && lat < 60 && math.Abs(lon) < 15 }
@@ -248,5 +248,88 @@ func TestPrecipitationPatterns(t *testing.T) {
 		if c.PrecipA[i] < 0 || c.PrecipB[i] < 0 || math.IsNaN(float64(c.PrecipA[i]+c.TempA[i])) {
 			t.Fatalf("bad value at %d", i)
 		}
+	}
+}
+
+func TestOceansLagAndContinentsSwing(t *testing.T) {
+	ter, c := run(t)
+	swing := func(i int) float64 { return math.Abs(float64(c.TempA[i] - c.TempB[i])) }
+	inland := func(lon, lat float64, i int) bool { return math.Abs(lon) < 8 && lat < -45 && lat > -60 }
+	openSea := func(lon, lat float64, i int) bool {
+		return math.Abs(lon) > 90 && lat < -45 && lat > -60 && ter.Ocean[i] == 1
+	}
+	if l, o := mean(swing, inland), mean(swing, openSea); l < 2*o || l < 15 {
+		t.Fatalf("land at 45–60° should swing far more than the sea there: land %v °C, sea %v °C", l, o)
+	}
+	// The tropics barely have seasons, on land or at sea.
+	tropics := func(lon, lat float64, i int) bool { return math.Abs(lat) < 6 }
+	if s := mean(swing, tropics); s > 4 {
+		t.Fatalf("equatorial seasons of %v °C", s)
+	}
+}
+
+func TestEasternOceanEdgesAreCold(t *testing.T) {
+	ter, c := run(t)
+	ann := func(i int) float64 { return 0.5 * float64(c.TempA[i]+c.TempB[i]) }
+	sub := func(lo, hi float64) func(float64, float64, int) bool {
+		return func(lon, lat float64, i int) bool {
+			return lon > lo && lon < hi && math.Abs(lat) > 15 && math.Abs(lat) < 32 && ter.Ocean[i] == 1
+		}
+	}
+	// The ocean's eastern edge lies off the continent's west coast: a
+	// current from the pole and water welling up. Its western edge has a
+	// current from the equator.
+	eastEdge, westEdge := mean(ann, sub(-30, -20)), mean(ann, sub(20, 30))
+	if westEdge-eastEdge < 1 {
+		t.Fatalf("subtropical sea off the west coast %v °C, off the east coast %v °C: no cold current", eastEdge, westEdge)
+	}
+}
+
+func TestIceSheetsSitOnColdLand(t *testing.T) {
+	ter, c := run(t)
+	g := grid.Get(level)
+	if len(c.Ice) != g.N {
+		t.Fatalf("ice has %d cells, want %d", len(c.Ice), g.N)
+	}
+	for i, h := range c.Ice {
+		if h == 0 {
+			continue
+		}
+		_, lat := geo.LonLat(g.Pos[i])
+		switch {
+		case ter.Ocean[i] == 1:
+			t.Fatalf("ice sheet on the sea at %d", i)
+		case h < 0 || h > 4000:
+			t.Fatalf("ice %v m thick at %d", h, i)
+		case c.TempA[i] > 0 || c.TempB[i] > 0:
+			t.Fatalf("ice at %d under %v / %v °C", i, c.TempA[i], c.TempB[i])
+		case math.Abs(lat) < 30*deg:
+			t.Fatalf("ice sheet at latitude %v°", lat/deg)
+		}
+	}
+	ice := func(i int) float64 { return float64(c.Ice[i]) }
+	// The 3500 m range at 50–60°N never thaws; the lowland beside it does.
+	if h := mean(ice, func(lon, lat float64, i int) bool { return math.Abs(lon) < 2.5 && lat > 50 && lat < 58 }); h <= 0 {
+		t.Fatal("no ice on a 3500 m range at 50–60°N")
+	}
+	if h := mean(ice, func(lon, lat float64, i int) bool { return lon > 10 && lon < 17 && lat > 40 && lat < 50 }); h != 0 {
+		t.Fatalf("%v m of ice on temperate lowland", h)
+	}
+	if c.Stats.IcePct <= 0 || c.Stats.IcePct > 60 {
+		t.Fatalf("ice on %v %% of the land", c.Stats.IcePct)
+	}
+}
+
+func TestAColdStarFreezesThePlanet(t *testing.T) {
+	ter, base := run(t)
+	p := pipeline.Defaults()
+	p.StarStrength = 0.8
+	c, err := climate.Compute(context.Background(), ter, p, func(float64, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Stats.MeanTemp > -20 || c.Stats.IcePct < 99 {
+		t.Fatalf("a star at 80 %% should freeze the planet over: mean %v °C, ice on %v %% of the land (default %v °C)",
+			c.Stats.MeanTemp, c.Stats.IcePct, base.Stats.MeanTemp)
 	}
 }

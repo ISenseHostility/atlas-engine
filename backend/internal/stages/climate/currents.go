@@ -15,6 +15,7 @@ const (
 	minLandmassCells = 4  // smaller islands are dropped so water flows through them
 	maxLandmasses    = 24 // keeps the island-rule system small
 	openBandBoost    = 4.0
+	currentCap       = 3.0 // fastest current kept, in units of a strong one
 )
 
 // operator is the discretised Stommel operator r∇²ψ + β ∂ψ/∂x on the ocean
@@ -243,7 +244,8 @@ func BuildBasis(level int, ocean []uint8) *world.CurrentBasis {
 
 // solveCurrents solves the Stommel model for the wind stress tau (3D tangent
 // vectors on the basis grid) and returns the surface current per cell,
-// scaled so strong currents are about 1.
+// scaled so strong currents are about 1. The narrow boundary currents run
+// faster than that, up to currentCap.
 //
 // ψ is constant along each coast, with one constant per landmass. The
 // constants come from the island rule: around each landmass friction
@@ -302,7 +304,7 @@ func solveCurrents(b *world.CurrentBasis, tau []geo.Vec3) []geo.Vec3 {
 				row[n] += circ(i, k) - w*psi[j]
 			}
 		}
-		c := gauss(m)
+		c := gaussSolve(m)
 		for i := range psi {
 			if l := b.Label[i]; l >= 1 {
 				psi[i] = c[l-1]
@@ -343,17 +345,17 @@ func solveCurrents(b *world.CurrentBasis, tau []geo.Vec3) []geo.Vec3 {
 		return cur
 	}
 	for i, v := range cur {
-		s := v.Len() / ref
-		if s > 1 {
-			v = v.Scale(1 / s)
+		v = v.Scale(1 / ref)
+		if s := v.Len(); s > currentCap {
+			v = v.Scale(currentCap / s)
 		}
-		cur[i] = v.Scale(1 / ref)
+		cur[i] = v
 	}
 	return cur
 }
 
-// gauss solves the augmented system m·x = last column, with partial pivoting.
-func gauss(m [][]float64) []float64 {
+// gaussSolve solves the augmented system m·x = last column, with partial pivoting.
+func gaussSolve(m [][]float64) []float64 {
 	n := len(m)
 	for c := 0; c < n; c++ {
 		piv := c

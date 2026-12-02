@@ -144,7 +144,7 @@ var specs = []ParamSpec{
 	{Key: "coastDetail", Label: "Coastline detail", Stage: "surface", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.6, Hint: "0 follows the tectonic cells; higher values break their edges into bays, capes and islands"},
 
 	{Key: "axialTilt", Label: "Axial tilt (°)", Stage: "climate", Kind: "number", Min: 0, Max: 60, Step: 0.5, Default: 23.5},
-	{Key: "starStrength", Label: "Star strength", Stage: "climate", Kind: "number", Min: 0.7, Max: 1.3, Step: 0.01, Default: 1.0},
+	{Key: "starStrength", Label: "Star strength", Stage: "climate", Kind: "number", Min: 0.7, Max: 1.3, Step: 0.01, Default: 1.0, Hint: "1 % is worth about 1.2 °C; below about 0.9 the planet freezes over"},
 	{Key: "monsoon", Label: "Monsoon pull", Stage: "climate", Kind: "number", Min: 0, Max: 2, Step: 0.05, Default: 1.0, Advanced: true, Hint: "summer winds drawn toward hot continents"},
 
 	{Key: "erosionIterations", Label: "Iterations", Stage: "erosion", Kind: "int", Min: 0, Max: 60, Step: 1, Default: 20},

@@ -1,6 +1,11 @@
-// Package erosion is stage 7: stream-power and thermal erosion on the surface
-// grid, driven by the first-pass rainfall. Land cells only; ocean cells stay
-// fixed. Sediment deposition is left for later, apart from pits silting up.
+// Package erosion is stage 7: rivers, glaciers and scree reshape the surface
+// grid, driven by the first-pass climate.
+//
+// Rivers cut by stream power, faster through soft rock than hard. What they
+// cut travels downstream: small streams drop their load quickly, big rivers
+// carry it far, and whatever reaches the coast builds a delta. Where the land
+// was under ice in the last cold spell, glaciers scour the main valleys and
+// cut them below sea level, which leaves fjords and lake basins behind.
 package erosion
 
 import (
@@ -22,8 +27,8 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "erosion" }
-func (Stage) Version() int   { return 1 }
-func (Stage) Deps() []string { return []string{"surface", "sealevel", "climate1"} }
+func (Stage) Version() int   { return 2 }
+func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
 	return []string{"erosionIterations", "erodibility", "erosionM", "talusAngle"}
 }
@@ -35,13 +40,40 @@ const (
 	minGrade   = 0.1   // m/km: rivers keep at least this fall, so lowlands still slope to the sea
 	shallowPit = 15.0  // m; pits shallower than this are filled at the end
 	pitDepth   = 0.5   // m of standing water that counts as a pit (above the epsilon ramp)
+
+	// Sediment. A river drops a share of its load in every cell it crosses:
+	// settle ÷ its drainage, counted in cells at 1000 mm of runoff. A stream
+	// draining a few cells drops most of it at once; a river draining a few
+	// hundred carries it to the sea.
+	settle     = 2.0
+	deltaShare = 0.35 // of the load reaching the coast; the rest is lost to deep water
+	deltaTop   = 1.0  // m below sea level a delta builds up to, at least
+	deltaReach = 3    // cells a delta can advance per iteration
+
+	// Glaciers. The last cold spell had summers iceAge °C colder than now and
+	// its ice reached that much further. Under the ice a valley is scoured
+	// harder the more ice drains through it, while ground with little ice
+	// moving over it is protected.
+	iceAge       = 6.0   // °C
+	iceAgeFade   = 3.0   // °C over which the old ice margin fades out
+	glacierScour = 5.0   // extra cutting in a trunk valley, × the river rate
+	glacierGuard = 0.5   // share of the river rate lost under slow ice
+	trunkFrom    = 0.15  // drainage where a valley starts to count as a trunk
+	trunkFull    = 2.5   // … and fully does
+	fjordDepth   = 500.0 // m below sea level a trunk glacier can cut
 )
+
+func smoothstep(a, b, x float64) float64 {
+	t := math.Max(0, math.Min(1, (x-a)/(b-a)))
+	return t * t * (3 - 2*t)
+}
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
 	sf := in.Get("surface").(*world.Surface)
 	sl := in.Get("sealevel").(*world.SeaLevel)
 	cl := in.Get("climate1").(*world.Climate)
+	dr := in.Get("drift").(*world.Drift)
 	g := grid.Get(sf.Level)
 	n := g.N
 	ocean := sl.Ocean
@@ -52,22 +84,70 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			SeaLevel: sl.SeaLevel, Ocean: append([]uint8(nil), ocean...), LandFrac: sl.LandFrac, Basis: sl.Basis}, nil
 	}
 
+	const r2 = geo.EarthRadiusKm * geo.EarthRadiusKm
+	rock := rockErodibility(g, dr, p.MasterSeed())
 	h := make([]float64, n)
-	weight := make([]float64, n) // runoff-weighted cell area, km² at 1000 mm/yr
+	weight := make([]float64, n)  // runoff-weighted cell area, km² at 1000 mm/yr
+	glacial := make([]float64, n) // 0…1: how firmly the cell was under ice
 	par.For(n, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			h[i] = float64(sf.Elevation[i])
 			pr := float64(cl.PrecipA[i] + cl.PrecipB[i])
 			t := 0.5 * float64(cl.TempA[i]+cl.TempB[i])
-			weight[i] = hydro.Runoff(pr, t) / 1000 * float64(g.Area[i]) * geo.EarthRadiusKm * geo.EarthRadiusKm
+			weight[i] = hydro.Runoff(pr, t) / 1000 * float64(g.Area[i]) * r2
+			if ocean[i] != 0 {
+				continue
+			}
+			if cl.Ice != nil && cl.Ice[i] > 0 {
+				glacial[i] = 1
+			} else {
+				above := float64(max(cl.TempA[i], cl.TempB[i])) - climate.SnowLine(pr)
+				glacial[i] = math.Max(0, math.Min(1, (iceAge-above)/iceAgeFade))
+			}
 		}
 	})
 	// One cell is the reference drainage unit, so K means the same at every
 	// grid level.
-	refArea := 4 * math.Pi * geo.EarthRadiusKm * geo.EarthRadiusKm / float64(n)
+	refArea := 4 * math.Pi * r2 / float64(n)
 	talus := math.Tan(p.TalusAngle * math.Pi / 180)
 	area := make([]float64, n)
 	delta := make([]float64, n)
+	cut := make([]float64, n)  // m each cell lost to its river or glacier this iteration
+	load := make([]float64, n) // sediment arriving from upstream, m × cell area
+	room := make([]float64, n) // highest a cell can be filled without damming what drains into it
+	floor := make([]float64, n)
+	for i := range floor {
+		floor[i] = sea - glacial[i]*fjordDepth
+	}
+
+	// settleAt builds a delta: the load fills the river-mouth cell to just
+	// under the surface and what is left over moves on to the shallowest
+	// water next to it. No two cells fill to quite the same depth (between
+	// one and two deltaTop), so the re-fitted sea level never has to choose
+	// between a whole delta plain being land or sea.
+	top := func(c int32) float64 {
+		_, frac := math.Modf(float64(c) * 0.6180339887498949)
+		return sea - deltaTop*(1+frac)
+	}
+	settleAt := func(c int32, vol float64) {
+		for hop := 0; hop < deltaReach && vol > 0; hop++ {
+			a := float64(g.Area[c])
+			if d := math.Min(top(c)-h[c], vol/a); d > 0 {
+				h[c] += d
+				vol -= d * a
+			}
+			next := int32(-1)
+			for _, j := range g.Neighbors(int(c)) {
+				if ocean[j] != 0 && h[j] < top(j) && (next < 0 || h[j] > h[next]) {
+					next = j
+				}
+			}
+			if next < 0 {
+				return
+			}
+			c = next
+		}
+	}
 
 	for it := 0; it < p.ErosionIterations; it++ {
 		if err := ctx.Err(); err != nil {
@@ -85,29 +165,78 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			}
 		}
 		// 5. Implicit stream power, walking from the outlets: stable for any step.
+		clear(cut)
 		for _, i := range fl.Order {
 			r := rec[i]
 			if r < 0 {
 				continue
 			}
-			if fl.Filled[i]-h[i] > pitDepth {
-				// Under water in a pit: it silts up instead of incising.
-				h[i] += siltRate * (fl.Filled[i] - h[i])
+			gl := glacial[i]
+			// A glacier keeps cutting a trough the sea will flood: only a
+			// basin above sea level counts as a pit.
+			if fl.Filled[i]-h[i] > pitDepth && (gl == 0 || fl.Filled[i] > sea) {
+				// Under water in a pit: it silts up instead of incising. A
+				// basin a glacier dug is left alone and becomes a lake.
+				if gl < 0.5 {
+					h[i] += siltRate * (fl.Filled[i] - h[i])
+				}
 				continue
+			}
+			drain := area[i] / refArea
+			lenKm := geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
+			f := baseK * p.Erodibility * rock[i] * math.Pow(drain, p.ErosionM) * math.Sqrt(refArea) / lenKm
+			low := sea // the lowest this cell may be cut
+			if gl > 0 {
+				trunk := smoothstep(trunkFrom, trunkFull, drain)
+				f *= 1 + gl*(glacierScour*trunk-glacierGuard*(1-trunk))
+				low = sea - gl*trunk*fjordDepth
 			}
 			hr := h[r]
 			if ocean[r] != 0 {
-				hr = sea // base level
+				hr = low // base level
 			}
-			lenKm := geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
-			hr += minGrade * lenKm
+			hr = math.Max(hr+minGrade*lenKm, low)
 			if h[i] <= hr {
 				continue
 			}
-			f := baseK * p.Erodibility * math.Pow(area[i]/refArea, p.ErosionM) * math.Sqrt(refArea) / lenKm
+			was := h[i]
 			h[i] = (h[i] + f*hr) / (1 + f)
+			cut[i] = was - h[i]
 		}
-		// 6. Thermal erosion: slopes steeper than the talus angle shed material.
+		// 6. Sediment, walking from the headwaters: every cell passes on what
+		// arrives plus what it lost, less what settles.
+		clear(load)
+		for i := range room {
+			room[i] = math.Inf(1)
+		}
+		for k := len(fl.Order) - 1; k >= 0; k-- {
+			i := fl.Order[k]
+			a := float64(g.Area[i])
+			arriving := load[i]
+			if arriving > 0 && glacial[i] < 0.5 { // ice carries its load to the margin
+				want := settle * arriving * r2 / math.Max(area[i], 1e-9)
+				if d := fl.Filled[i] - h[i]; d > pitDepth {
+					want = d // a lake keeps everything
+				}
+				if d := math.Min(math.Min(want, arriving/a), room[i]-h[i]); d > 0 {
+					h[i] += d
+					arriving -= d * a
+				}
+			}
+			r := rec[i]
+			if r < 0 {
+				continue
+			}
+			arriving += cut[i] * a
+			if ocean[r] != 0 {
+				settleAt(r, deltaShare*arriving)
+				continue
+			}
+			load[r] += arriving
+			lenKm := geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
+			room[r] = math.Min(room[r], h[i]-minGrade*lenKm)
+		}
+		// 7. Thermal erosion: slopes steeper than the talus angle shed material.
 		clear(delta)
 		for i := 0; i < n; i++ {
 			if ocean[i] != 0 {
@@ -131,7 +260,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		}
 		for i := range h {
 			if ocean[i] == 0 {
-				h[i] = math.Max(h[i]+delta[i], sea)
+				h[i] = math.Max(h[i]+delta[i], floor[i])
 			}
 		}
 		progress(float64(it+1)/float64(p.ErosionIterations+1), fmt.Sprintf("iteration %d/%d", it+1, p.ErosionIterations))
@@ -145,12 +274,11 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			if d := fl.Filled[i] - h[i]; d > 0 && d < shallowPit {
 				h[i] = fl.Filled[i]
 			}
-			out.Elevation[i] = float32(h[i])
-		} else {
-			out.Elevation[i] = sf.Elevation[i]
 		}
+		out.Elevation[i] = float32(h[i])
 	}
-	// 7. Re-fit sea level so land % stays exact.
+	// 8. Re-fit sea level so land % stays exact. Fjords cut below the sea
+	// flood here, and a delta that reached the surface becomes land.
 	out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandPct)
 	out.Basis = climate.BuildBasis(sf.Level, out.Ocean)
 	progress(1, "done")

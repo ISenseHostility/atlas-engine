@@ -113,17 +113,25 @@ func TestErosionCarvesValleysAndKeepsLandPercent(t *testing.T) {
 	if math.Abs(er.LandFrac-p.LandPct/100) > 0.001 {
 		t.Fatalf("land %% after erosion %v", 100*er.LandFrac)
 	}
-	changed, lowered := 0, 0.0
+	changed, lowered, filled, deltas := 0, 0.0, 0, 0
 	for i := range er.Elevation {
 		if sl.Ocean[i] == 1 {
-			if er.Elevation[i] != sf.Elevation[i] {
-				t.Fatalf("ocean cell %d changed", i)
+			// Sediment may shoal the sea floor, but never above the old
+			// surface, and nothing digs the sea floor out.
+			switch d := er.Elevation[i] - sf.Elevation[i]; {
+			case d < 0 || d > 0 && er.Elevation[i] > sl.SeaLevel-1:
+				t.Fatalf("ocean cell %d went from %v to %v (sea level %v)", i, sf.Elevation[i], er.Elevation[i], sl.SeaLevel)
+			case d > 0:
+				deltas++
 			}
 			continue
 		}
 		if d := float64(sf.Elevation[i] - er.Elevation[i]); d != 0 {
 			changed++
 			lowered += d
+			if d < -1 {
+				filled++
+			}
 		}
 		if (er.Elevation[i] < er.SeaLevel) != (er.Ocean[i] == 1) {
 			t.Fatalf("eroded ocean mask disagrees with the re-fitted sea level at %d", i)
@@ -131,6 +139,9 @@ func TestErosionCarvesValleysAndKeepsLandPercent(t *testing.T) {
 	}
 	if changed == 0 || lowered <= 0 {
 		t.Fatalf("erosion did nothing: %d cells changed, net lowering %v", changed, lowered)
+	}
+	if filled == 0 || deltas == 0 {
+		t.Fatalf("no sediment laid down: %d land cells filled, %d sea-floor cells built up", filled, deltas)
 	}
 	if before, after := pits(g, sf.Elevation, sl.Ocean), pits(g, er.Elevation, sl.Ocean); after*2 > before {
 		t.Fatalf("pits before %d, after %d: erosion should drain most of them", before, after)

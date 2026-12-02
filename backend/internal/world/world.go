@@ -194,6 +194,7 @@ type Climate struct {
 	WindA   [2][]float32 // east, north, m/s
 	WindB   [2][]float32
 	Current [2][]float32 // east, north, relative (0…1)
+	Ice     []float32    // m of ice sheet; 0 where there is none
 	Stats   ClimateStats
 }
 
@@ -202,6 +203,7 @@ type ClimateStats struct {
 	MeanLandPrecip float64 `json:"meanLandPrecip"` // mm/yr
 	MeanPrecip     float64 `json:"meanPrecip"`     // mm/yr, whole globe
 	Landmasses     int     `json:"landmasses"`
+	IcePct         float64 `json:"icePct"` // share of the land under an ice sheet
 }
 
 type Erosion struct {
@@ -350,7 +352,7 @@ func (o *Surface) SizeBytes() int64 { return int64(len(o.Elevation)) * 4 }
 func (o *SeaLevel) SizeBytes() int64 {
 	return int64(len(o.Ocean)) + o.Basis.SizeBytes()
 }
-func (o *Climate) SizeBytes() int64 { return int64(len(o.TempA)) * 40 }
+func (o *Climate) SizeBytes() int64 { return int64(len(o.TempA)) * 44 }
 func (o *Erosion) SizeBytes() int64 {
 	return int64(len(o.Elevation))*5 + o.Basis.SizeBytes()
 }
@@ -413,7 +415,7 @@ func (o *SeaLevel) HashTo(w io.Writer) {
 
 func (o *Climate) HashTo(w io.Writer) {
 	for _, f := range [][]float32{o.TempA, o.TempB, o.PrecipA, o.PrecipB,
-		o.WindA[0], o.WindA[1], o.WindB[0], o.WindB[1], o.Current[0], o.Current[1]} {
+		o.WindA[0], o.WindA[1], o.WindB[0], o.WindB[1], o.Current[0], o.Current[1], o.Ice} {
 		w.Write(F32Bytes(f))
 	}
 }
