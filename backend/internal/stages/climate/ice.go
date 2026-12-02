@@ -5,10 +5,16 @@ import (
 
 	"planet/internal/geo"
 	"planet/internal/grid"
+	"planet/internal/world"
 )
 
 // Ice sheets. Land keeps its snow through the summer where the warm half of
 // the year is cold enough, and the wetter the place the warmer that may be.
+// The test is on the half-year mean and not on the warmest month: what melts
+// a sheet is the warmth of the whole melt season added up, and the half-year
+// mean follows that sum closely. The peak month would mislead, because bare
+// polar land under a midnight sun has a short hot summer (15 °C and more)
+// that an ice sheet, once it stands there high and bright, never sees.
 // Ice that has formed stands high and bright, which keeps it cold: a sheet
 // that starts on a polar highland overruns the lowland around it, where bare
 // ground would have thawed every summer, and its surface is colder than the
@@ -30,8 +36,8 @@ func SnowLine(precip float64) float64 {
 }
 
 // iceSheets returns ice thickness in metres per cell (0 where there is none)
-// and lowers both seasons' temperatures to the ice surface.
-func iceSheets(g *grid.Grid, ocean []uint8, tempA, tempB, precipA, precipB []float32) []float32 {
+// and lowers the climate's temperatures to the ice surface.
+func iceSheets(g *grid.Grid, ocean []uint8, c *world.Climate) []float32 {
 	ice := make([]float32, g.N)
 	// 2 = cold enough to start, 1 = cold enough to be overrun.
 	can := make([]uint8, g.N)
@@ -40,8 +46,8 @@ func iceSheets(g *grid.Grid, ocean []uint8, tempA, tempB, precipA, precipB []flo
 		if ocean[i] != 0 {
 			continue
 		}
-		warm := float64(max(tempA[i], tempB[i]))
-		line := SnowLine(float64(precipA[i] + precipB[i]))
+		warm := float64(max(c.TempA[i], c.TempB[i]))
+		line := SnowLine(float64(c.PrecipA[i] + c.PrecipB[i]))
 		switch {
 		case warm < line:
 			can[i] = 2
@@ -98,8 +104,9 @@ func iceSheets(g *grid.Grid, ocean []uint8, tempA, tempB, precipA, precipB []flo
 		ice[i] = float32(h)
 		// The surface stands higher, and it cannot be warmer than melting ice.
 		drop := float32(lapseRate * iceFloat * h / 1000)
-		tempA[i] = min(0, tempA[i]-drop)
-		tempB[i] = min(0, tempB[i]-drop)
+		for _, t := range [][]float32{c.TempA, c.TempB, c.TempWarm, c.TempCold} {
+			t[i] = min(0, t[i]-drop)
+		}
 	}
 	return ice
 }

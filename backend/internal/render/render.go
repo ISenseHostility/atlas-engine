@@ -134,6 +134,8 @@ func sources(out pipeline.Output) []source {
 		return []source{
 			scalar("temperatureA", o.Level, o.TempA, TempMin, TempMax, "°C"),
 			scalar("temperatureB", o.Level, o.TempB, TempMin, TempMax, "°C"),
+			scalar("temperatureWarmest", o.Level, o.TempWarm, TempMin, TempMax, "°C"),
+			scalar("temperatureColdest", o.Level, o.TempCold, TempMin, TempMax, "°C"),
 			mean,
 			scalar("precipitationA", o.Level, o.PrecipA, 0, PrecipMax, "mm/half-yr"),
 			scalar("precipitationB", o.Level, o.PrecipB, 0, PrecipMax, "mm/half-yr"),

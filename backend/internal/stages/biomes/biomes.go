@@ -52,9 +52,15 @@ func SetDefaultTable(raw []byte) error {
 	return nil
 }
 
-// Variables a rule may test, in the order they are evaluated per cell.
+// Variables a rule may test, in the order they are evaluated per cell. tWarm
+// and tCold are the warmest and the coldest month, as in Köppen's rules;
+// tSummer and tWinter are the means of the warm and the cold half of the year.
 var variables = []string{"ocean", "lake", "depth", "elevation", "tWarm", "tCold", "tMean",
-	"pAnnual", "pWarm", "pCold", "pDry", "pDryFrac", "pWarmColdRatio", "aridity", "slope", "discharge", "wet", "ice"}
+	"pAnnual", "pWarm", "pCold", "pDry", "pDryFrac", "pWarmColdRatio", "aridity", "slope", "discharge", "wet", "ice",
+	"tSummer", "tWinter"}
+
+// cell is the value of every variable at one cell, in the order of variables.
+type cell [20]float64
 
 type condition struct {
 	Var   string  `json:"var"`
@@ -139,7 +145,7 @@ func (c *condition) holds(v float64) bool {
 	}
 }
 
-func (t *Table) classify(vars *[18]float64) uint8 {
+func (t *Table) classify(vars *cell) uint8 {
 	for r := range t.Biomes {
 		b := &t.Biomes[r]
 		ok := true
@@ -169,10 +175,61 @@ func (t *Table) Defs() []world.BiomeDef {
 	return out
 }
 
+// site is the climate and ground of one place, as the rules see it.
+type site struct {
+	ocean, lake      bool
+	height           float64 // m above sea level; negative under water
+	tWarm, tCold     float64 // °C: warmest and coldest month
+	tSummer, tWinter float64 // °C: warm and cold half-year
+	pSummer, pWinter float64 // mm in the warm and in the cold half-year
+	slope            float64 // m/km
+	discharge        float64 // m³/s
+	ice              float64 // m
+}
+
+func flag(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// cell works out every variable a rule may test.
+func (s site) cell() cell {
+	tMean, pAnn := 0.5*(s.tSummer+s.tWinter), s.pSummer+s.pWinter
+	// Köppen dryness threshold: hot regions need more rain to count as wet.
+	pth := 20*tMean + 140
+	if pAnn > 0 {
+		switch {
+		case s.pSummer >= 0.7*pAnn:
+			pth = 20*tMean + 280
+		case s.pWinter >= 0.7*pAnn:
+			pth = 20 * tMean
+		}
+	}
+	aridity := 99.0
+	if pth > 0 {
+		aridity = pAnn / pth
+	}
+	dryFrac, ratio := 0.5, 1.0
+	if pAnn > 0 {
+		dryFrac = min(s.pSummer, s.pWinter) / pAnn
+	}
+	if s.pWinter > 0 {
+		ratio = s.pSummer / s.pWinter
+	} else if s.pSummer > 0 {
+		ratio = 99
+	}
+	return cell{flag(s.ocean), flag(s.lake), max(0, -s.height), max(0, s.height),
+		s.tWarm, s.tCold, tMean, pAnn, s.pSummer, s.pWinter, min(s.pSummer, s.pWinter), dryFrac, ratio, aridity,
+		s.slope, s.discharge, flag(pAnn > hydro.PET(tMean)), s.ice,
+		s.tSummer, s.tWinter}
+}
+
 type Stage struct{}
 
 func (Stage) Name() string        { return "biomes" }
-func (Stage) Version() int        { return 2 }
+func (Stage) Version() int        { return 3 }
 func (Stage) Deps() []string      { return []string{"erosion", "climate", "hydrology"} }
 func (Stage) ParamKeys() []string { return []string{"biomeTable"} }
 
@@ -204,50 +261,23 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 
 	out := &world.Biomes{Level: er.Level, Biome: make([]uint8, g.N), Table: table.Defs(), Share: make([]float64, 256)}
 	par.For(g.N, func(lo, hi int) {
-		var v [18]float64
 		for i := lo; i < hi; i++ {
-			ta, tb := float64(cl.TempA[i]), float64(cl.TempB[i])
-			pa, pb := float64(cl.PrecipA[i]), float64(cl.PrecipB[i])
-			tWarm, tCold, pWarm, pCold := ta, tb, pa, pb
-			if tb > ta {
-				tWarm, tCold, pWarm, pCold = tb, ta, pb, pa
+			s := site{
+				ocean: er.Ocean[i] != 0, lake: hy.Lake[i] != 0,
+				height: float64(er.Elevation[i]) - sea,
+				tWarm:  float64(cl.TempWarm[i]), tCold: float64(cl.TempCold[i]),
+				tSummer: float64(cl.TempA[i]), tWinter: float64(cl.TempB[i]),
+				pSummer: float64(cl.PrecipA[i]), pWinter: float64(cl.PrecipB[i]),
+				slope:     g.Gradient(er.Elevation, i).Len() / metresPerKm,
+				discharge: float64(hy.Discharge[i]),
 			}
-			tMean, pAnn := 0.5*(ta+tb), pa+pb
-			e := float64(er.Elevation[i]) - sea
-			// Köppen dryness threshold: hot regions need more rain to count as wet.
-			pth := 20*tMean + 140
-			if pAnn > 0 {
-				switch {
-				case pWarm >= 0.7*pAnn:
-					pth = 20*tMean + 280
-				case pCold >= 0.7*pAnn:
-					pth = 20 * tMean
-				}
+			if s.tWinter > s.tSummer {
+				s.tSummer, s.tWinter, s.pSummer, s.pWinter = s.tWinter, s.tSummer, s.pWinter, s.pSummer
 			}
-			aridity := 99.0
-			if pth > 0 {
-				aridity = pAnn / pth
-			}
-			dryFrac, ratio := 0.5, 1.0
-			if pAnn > 0 {
-				dryFrac = math.Min(pa, pb) / pAnn
-			}
-			if pCold > 0 {
-				ratio = pWarm / pCold
-			} else if pWarm > 0 {
-				ratio = 99
-			}
-			wet := 0.0
-			if pAnn > hydro.PET(tMean) {
-				wet = 1
-			}
-			ice := 0.0
 			if len(cl.Ice) == g.N {
-				ice = float64(cl.Ice[i])
+				s.ice = float64(cl.Ice[i])
 			}
-			v = [18]float64{float64(er.Ocean[i]), float64(hy.Lake[i]), math.Max(0, -e), math.Max(0, e),
-				tWarm, tCold, tMean, pAnn, pWarm, pCold, math.Min(pa, pb), dryFrac, ratio, aridity,
-				g.Gradient(er.Elevation, i).Len() / metresPerKm, float64(hy.Discharge[i]), wet, ice}
+			v := s.cell()
 			out.Biome[i] = table.classify(&v)
 		}
 	})

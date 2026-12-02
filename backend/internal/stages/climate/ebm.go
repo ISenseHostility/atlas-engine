@@ -113,7 +113,7 @@ func newSunTable(tiltDeg, star float64) *sunTable {
 func (s *sunTable) at(lat float64, out *[months]float32) {
 	x := (lat/math.Pi + 0.5) * latSteps
 	k := max(0, min(latSteps-1, int(x)))
-	f := math.Max(0, math.Min(1, x-float64(k)))
+	f := max(0, min(1, x-float64(k)))
 	for m := range out {
 		out[m] = float32(s.q[k][m]*(1-f) + s.q[k+1][m]*f)
 	}
@@ -140,6 +140,16 @@ func (e *ebm) seasons(i int) (a, b float64) {
 	return real(e.t[0][i]) + d, real(e.t[0][i]) - d
 }
 
+// extremes returns the means of the warmest and of the coldest month.
+func (e *ebm) extremes(i int) (warm, cold float64) {
+	warm, cold = math.Inf(-1), math.Inf(1)
+	for m := 0; m < months; m++ {
+		t := real(e.t[0][i]) + 2*real(e.t[1][i]*rot[1][m]+e.t[2][i]*rot[2][m])
+		warm, cold = max(warm, t), min(cold, t)
+	}
+	return warm, cold
+}
+
 type ebmLevel struct {
 	g      *grid.Grid
 	land   []float32
@@ -153,6 +163,7 @@ type ebmLevel struct {
 	advK   float64
 	cap    []float64
 	rhs    [3][]complex128
+	inv    [3][]complex128 // 1 ÷ the diagonal of each system, for the current cap
 	fresh  bool
 }
 
@@ -171,6 +182,7 @@ func newEBMLevel(g, fine *grid.Grid, in ebmInput) *ebmLevel {
 	}
 	for k := range lv.rhs {
 		lv.rhs[k] = make([]complex128, g.N)
+		lv.inv[k] = make([]complex128, g.N)
 	}
 	par.For(g.N, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
@@ -211,7 +223,7 @@ func diffusionAt(z float64) float64 {
 }
 
 func ramp(from, full, x float64) float64 {
-	return math.Max(0, math.Min(1, (from-x)/(from-full)))
+	return max(0, min(1, (from-x)/(from-full)))
 }
 
 // forcing re-reads snow and sea ice from the monthly temperatures and turns
@@ -238,8 +250,8 @@ func (lv *ebmLevel) forcing(t *[3][]complex128, frozen bool) {
 					snow = ramp(snowFrom, snowFull, tm-drop)
 					ice = ramp(seaIceFrom, seaIceFull, tm+warm)
 				}
-				aLand := bare + snow*(math.Min(bare, coalbedoSnow)-bare)
-				aSea := open + ice*(math.Min(open, coalbedoSeaIce)-open)
+				aLand := bare + snow*(min(bare, coalbedoSnow)-bare)
+				aSea := open + ice*(min(open, coalbedoSeaIce)-open)
 				q := complex(float64(lv.sun[i][m])*(land*aLand+(1-land)*aSea), 0)
 				f[0] += q
 				f[1] += q * cmplx.Conj(rot[1][m])
@@ -256,43 +268,61 @@ func (lv *ebmLevel) forcing(t *[3][]complex128, frozen bool) {
 				for k := range f {
 					lv.rhs[k][i] = f[k]
 				}
-				continue
+			} else {
+				lv.cap[i] += ebmBlend * (c - lv.cap[i])
+				for k := range f {
+					lv.rhs[k][i] += complex(ebmBlend, 0) * (f[k] - lv.rhs[k][i])
+				}
 			}
-			lv.cap[i] += ebmBlend * (c - lv.cap[i])
-			for k := range f {
-				lv.rhs[k][i] += complex(ebmBlend, 0) * (f[k] - lv.rhs[k][i])
+			for k := range lv.inv {
+				lv.inv[k][i] = 1 / complex(lv.diag(k, i), 2*math.Pi*float64(k)*lv.cap[i])
 			}
 		}
 	})
 	lv.fresh = false
 }
 
+// spread is how freely heat diffuses in system k: the mean, then the waves.
+func spread(k int) float64 {
+	if k > 0 {
+		return seasonDiffusion
+	}
+	return 1
+}
+
+// diag is the real part of the diagonal of system k at cell i.
+func (lv *ebmLevel) diag(k, i int) float64 {
+	d := olrB + spread(k)*lv.dsum[i]
+	if lv.adv != nil {
+		d += lv.advK
+	}
+	return d
+}
+
 // sweep is one damped Jacobi pass over the mean and both waves.
 func (lv *ebmLevel) sweep(cur, next *[3][]complex128) {
 	g := lv.g
 	par.For(g.N, func(lo, hi int) {
-		for i := lo; i < hi; i++ {
-			for k := range cur {
-				spread := 1.0
-				if k > 0 {
-					spread = seasonDiffusion
-				}
-				diag := olrB + spread*lv.dsum[i]
-				if lv.adv != nil {
-					diag += lv.advK
-				}
-				c := cur[k]
-				s := lv.rhs[k][i]
+		for k := range cur {
+			c, rhs, inv, out := cur[k], lv.rhs[k], lv.inv[k], next[k]
+			sp := spread(k)
+			for i := lo; i < hi; i++ {
+				// The couplings are real, so the sums are kept as two reals.
+				re, im := real(rhs[i]), imag(rhs[i])
 				for e := g.NbrOff[i]; e < g.NbrOff[i+1]; e++ {
-					s += complex(spread*lv.dco[e], 0) * c[g.Nbr[e]]
+					w, t := sp*lv.dco[e], c[g.Nbr[e]]
+					re += w * real(t)
+					im += w * imag(t)
 				}
 				if lv.adv != nil {
 					v, w := lv.adv.v[i], lv.adv.w[i]
-					up := complex(float64(w[0]), 0)*c[v[0]] + complex(float64(w[1]), 0)*c[v[1]] + complex(float64(w[2]), 0)*c[v[2]]
-					s += complex(lv.advK, 0) * up
+					for q := 0; q < 3; q++ {
+						a, t := lv.advK*float64(w[q]), c[v[q]]
+						re += a * real(t)
+						im += a * imag(t)
+					}
 				}
-				d := complex(diag, 2*math.Pi*float64(k)*lv.cap[i])
-				next[k][i] = c[i] + complex(ebmDamping, 0)*(s/d-c[i])
+				out[i] = c[i] + complex(ebmDamping, 0)*(complex(re, im)*inv[i]-c[i])
 			}
 		}
 	})

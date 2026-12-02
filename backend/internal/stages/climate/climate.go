@@ -4,8 +4,8 @@
 // sunlight → energy balance → pressure and winds → currents and upwelling →
 // sea-surface anomalies → energy balance again → moisture → ice.
 //
-// It runs twice in the pipeline: a first pass to drive erosion and a final
-// pass on the eroded terrain.
+// It runs twice in the pipeline: a first pass to drive erosion, on a coarser
+// grid, and a final pass on the eroded terrain.
 package climate
 
 import (
@@ -23,6 +23,7 @@ import (
 
 const (
 	moistLevel = 7 // moisture and temperature run here, then upsample
+	draftLevel = 6 // … or here, for the pass before erosion
 
 	solarConstant = 1361.0
 	lapseRate     = 6.5   // °C per km
@@ -40,6 +41,10 @@ type Terrain struct {
 	SeaLevel  float32
 	Ocean     []uint8
 	Basis     *world.CurrentBasis
+	// Draft runs the moisture and temperature one grid level coarser. That
+	// is several times quicker and enough for the first pass, which only
+	// tells erosion where the rain falls and where the ice lay.
+	Draft bool
 }
 
 // Insolation is the daily-mean top-of-atmosphere flux at a latitude and
@@ -193,6 +198,9 @@ func (m *model) rate(k float64) float32 { return float32(1 - math.Exp(-k*m.scale
 func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(float64, string)) (*world.Climate, error) {
 	gs := grid.Get(t.Level)
 	gm := grid.Get(min(moistLevel, t.Level))
+	if t.Draft && gm.Level > draftLevel {
+		gm = grid.Get(draftLevel)
+	}
 	gc := grid.Get(t.Basis.Level)
 	ref := grid.Get(moistLevel)
 
@@ -268,6 +276,16 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 	// west and with the currents deciding where the sea freezes.
 	in.wind, in.anom = east, anom
 	bal := solveEBM(in)
+	// How far the warmest and the coldest month stand out from their
+	// half-year's mean. Everything below shifts a whole half-year, so the
+	// months keep this distance from it.
+	overWarm, underCold := make([]float32, gm.N), make([]float32, gm.N)
+	for i := range overWarm {
+		a, b := bal.seasons(i)
+		warm, cold := bal.extremes(i)
+		overWarm[i] = float32(max(0, warm-max(a, b)))
+		underCold[i] = float32(max(0, min(a, b)-cold))
+	}
 	progress(0.4, "energy balance")
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -292,7 +310,8 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 			ts[i] = float32(a) + carried[i]
 			air[i] = ts[i] - lapseRate*m.height[i]/1000
 		}
-		s.precip = m.precipitation(newAdvector(gm, m.moistWind(s.circ), step), s.circ, anom, ts, air)
+		moist, gather := m.moistWind(s.circ, step)
+		s.precip = m.precipitation(newAdvector(gm, moist, step), gather, s.circ, anom, ts, air)
 		// Dry ground cannot cool itself by evaporation, so a rainless warm
 		// season runs hotter than the energy balance alone gives.
 		for i := range ts {
@@ -312,20 +331,36 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 
 	// Upsample to the surface grid; the lapse rate uses the fine terrain.
 	out := &world.Climate{Level: gs.Level}
+	ground := make([]float32, gs.N) // m above sea level, 0 over water
+	par.For(gs.N, func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			if t.Ocean[i] == 0 {
+				ground[i] = max(0, t.Elevation[i]-t.SeaLevel)
+			}
+		}
+	})
 	fine := func(s *season) ([]float32, []float32, [2][]float32) {
 		temp := grid.Prolong(gm, gs, s.tSea)
 		par.For(gs.N, func(lo, hi int) {
 			for i := lo; i < hi; i++ {
-				if t.Ocean[i] == 0 {
-					temp[i] -= lapseRate * max(0, t.Elevation[i]-t.SeaLevel) / 1000
-				}
+				temp[i] -= lapseRate * ground[i] / 1000
 			}
 		})
-		return temp, grid.Prolong(gm, gs, s.precip), toComps(s.circ.wind).resample(gm, gs).eastNorth(gs)
+		wind := toComps(s.circ.wind).resample(gm, gs)
+		rain := grid.Prolong(gm, gs, s.precip)
+		sharpenRain(gm, gs, rain, wind, ground)
+		return temp, rain, wind.eastNorth(gs)
 	}
 	out.TempA, out.PrecipA, out.WindA = fine(seasons[0])
 	out.TempB, out.PrecipB, out.WindB = fine(seasons[1])
-	out.Ice = iceSheets(gs, t.Ocean, out.TempA, out.TempB, out.PrecipA, out.PrecipB)
+	out.TempWarm, out.TempCold = grid.Prolong(gm, gs, overWarm), grid.Prolong(gm, gs, underCold)
+	par.For(gs.N, func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			out.TempWarm[i] += max(out.TempA[i], out.TempB[i])
+			out.TempCold[i] = min(out.TempA[i], out.TempB[i]) - out.TempCold[i]
+		}
+	})
+	out.Ice = iceSheets(gs, t.Ocean, out)
 	// The drawn current tops out at 1; the heat transport above used the full range.
 	for i, v := range curC {
 		if s := v.Len(); s > 1 {
@@ -372,7 +407,7 @@ func (s Stage) Name() string {
 	}
 	return "climate"
 }
-func (Stage) Version() int { return 2 }
+func (Stage) Version() int { return 3 }
 func (s Stage) Deps() []string {
 	if s.First {
 		return []string{"surface", "sealevel"}
@@ -387,7 +422,7 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _
 	if s.First {
 		sf := in.Get("surface").(*world.Surface)
 		sl := in.Get("sealevel").(*world.SeaLevel)
-		t = Terrain{Level: sf.Level, Elevation: sf.Elevation, SeaLevel: sl.SeaLevel, Ocean: sl.Ocean, Basis: sl.Basis}
+		t = Terrain{Level: sf.Level, Elevation: sf.Elevation, SeaLevel: sl.SeaLevel, Ocean: sl.Ocean, Basis: sl.Basis, Draft: true}
 	} else {
 		er := in.Get("erosion").(*world.Erosion)
 		t = Terrain{Level: er.Level, Elevation: er.Elevation, SeaLevel: er.SeaLevel, Ocean: er.Ocean, Basis: er.Basis}

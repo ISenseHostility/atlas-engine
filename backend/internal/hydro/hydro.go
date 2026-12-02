@@ -20,26 +20,54 @@ type Flood struct {
 // PriorityFlood fills pits with an epsilon gradient (Barnes, Lehman & Mulla,
 // 2014), so every land cell has a strictly lower neighbour on Filled.
 func PriorityFlood(g *grid.Grid, h []float64, ocean []uint8, eps float64) *Flood {
+	return NewFlooder(g, ocean).Flood(h, eps)
+}
+
+// Flooder runs the priority-flood again and again over one ocean mask, as
+// erosion does, without setting up its working memory each time.
+type Flooder struct {
+	g      *grid.Grid
+	ocean  []uint8
+	shore  []int32 // ocean cells that touch land, in index order
+	land   int
+	closed []bool
+	heap   *pq.MinHeap
+	out    Flood
+}
+
+func NewFlooder(g *grid.Grid, ocean []uint8) *Flooder {
 	n := g.N
-	f := &Flood{Filled: append([]float64(nil), h...), Parent: make([]int32, n)}
-	closed := make([]bool, n)
-	heap := pq.New(n / 8)
-	land := 0
+	fl := &Flooder{g: g, ocean: ocean, closed: make([]bool, n), heap: pq.New(n / 8)}
 	for i := 0; i < n; i++ {
-		f.Parent[i] = -1
 		if ocean[i] == 0 {
-			land++
+			fl.land++
 			continue
 		}
-		closed[i] = true
 		for _, j := range g.Neighbors(i) {
 			if ocean[j] == 0 {
-				heap.Push(pq.Item{Key: h[i], Idx: int32(i)})
+				fl.shore = append(fl.shore, int32(i))
 				break
 			}
 		}
 	}
-	f.Order = make([]int32, 0, land)
+	fl.out = Flood{Filled: make([]float64, n), Parent: make([]int32, n), Order: make([]int32, 0, fl.land)}
+	return fl
+}
+
+// Flood floods the surface h. The result is overwritten by the next call.
+func (fl *Flooder) Flood(h []float64, eps float64) *Flood {
+	g, ocean, f, heap := fl.g, fl.ocean, &fl.out, fl.heap
+	copy(f.Filled, h)
+	f.Order = f.Order[:0]
+	heap.Reset()
+	for i := range fl.closed {
+		fl.closed[i] = ocean[i] != 0
+		f.Parent[i] = -1
+	}
+	for _, i := range fl.shore {
+		heap.Push(pq.Item{Key: h[i], Idx: i})
+	}
+	closed := fl.closed
 	for heap.Len() > 0 {
 		it := heap.Pop()
 		c := it.Idx
@@ -51,7 +79,7 @@ func PriorityFlood(g *grid.Grid, h []float64, ocean []uint8, eps float64) *Flood
 				continue
 			}
 			closed[j] = true
-			v := math.Max(h[j], f.Filled[c]+eps)
+			v := max(h[j], f.Filled[c]+eps)
 			f.Filled[j] = v
 			f.Parent[j] = c
 			heap.Push(pq.Item{Key: v, Idx: j})

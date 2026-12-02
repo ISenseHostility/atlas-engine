@@ -34,6 +34,9 @@ const (
 	equatorEasterly = 4.5 // m/s
 	equatorWidth    = 7.0 // degrees
 
+	stormLat    = 52.0 // degrees from the thermal equator where the storm track peaks
+	polarEddies = 0.7  // share of the track's poleward drift that carries on toward the pole
+
 	thermalPa    = 80.0   // Pa per °C a place is warmer than its latitude, at monsoon 1
 	thermalMaxPa = 1200.0 // the contrast saturates here
 )
@@ -46,6 +49,7 @@ type circulation struct {
 	wind  []geo.Vec3
 	rise  []float32
 	storm []float32
+	eddy  []float32 // 0…1: how strongly storms carry air poleward
 }
 
 func beltPressure(x float64) float64 {
@@ -63,6 +67,21 @@ func beltPressure(x float64) float64 {
 func gauss(x, centre, width float64) float64 {
 	d := (x - centre) / width
 	return math.Exp(-d * d)
+}
+
+// eddyReach is how strongly storms carry air poleward, 0…1, by the distance
+// from the thermal equator in degrees. It peaks with the storm track.
+// Poleward of it the lows rain less, but a share of them keeps bringing air
+// in all the way to the pole, which is where polar snow comes from. That
+// share fades as tan(½ · distance to the pole), the shape that gathers the
+// same fraction of the air's water at every latitude on the way.
+func eddyReach(x float64) float64 {
+	track := gauss(x, stormLat, 16)
+	if x <= stormLat {
+		return track
+	}
+	half := func(deg float64) float64 { return math.Tan((90 - math.Min(deg, 90)) * math.Pi / 360) }
+	return math.Max(track, polarEddies*half(x)/half(stormLat))
 }
 
 const lonBins = 24
@@ -143,7 +162,7 @@ func zonalAt(tab *[zonalBins]float64, lat float64) float64 {
 // windField builds one season's circulation from its sea-level temperature.
 func windField(g *grid.Grid, height []float32, land []bool, temp []float32, declDeg, monsoon float64) circulation {
 	tab := itczTable(g, land, declDeg)
-	c := circulation{wind: make([]geo.Vec3, g.N), rise: make([]float32, g.N), storm: make([]float32, g.N)}
+	c := circulation{wind: make([]geo.Vec3, g.N), rise: make([]float32, g.N), storm: make([]float32, g.N), eddy: make([]float32, g.N)}
 	const metresPerRadian = geo.EarthRadiusKm * 1000
 
 	// How much warmer each place is than its latitude, smoothed over roughly
@@ -224,7 +243,8 @@ func windField(g *grid.Grid, height []float32, land []bool, temp []float32, decl
 			x := float64(belt[i])
 			rise := gauss(x, 0, 11) - gauss(x, 27, 10) - 0.45*float64(thermal[i])/thermalMaxPa
 			c.rise[i] = float32(math.Max(-1, math.Min(1.5, rise)))
-			c.storm[i] = float32(gauss(x, 52, 16))
+			c.storm[i] = float32(gauss(x, stormLat, 16))
+			c.eddy[i] = float32(eddyReach(x))
 		}
 	})
 	return c
