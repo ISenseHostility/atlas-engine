@@ -47,6 +47,8 @@ address the site is reached at, for the pictures of shared links; see
 and writes a coloured PNG of every layer, plus `preview.png`. Add
 `-region "lon,lat,km"` (or the name of a sight or town, with an optional `,km`)
 and `-region-size 768` for the regional zoom of that square as `region_*.png`.
+Add `-atlas parchment,ink,hex` for [atlas pages](#atlas-print) as `atlas_*.svg`,
+with `-paper a2`, `-orient portrait`, `-bbox west,south,east,north` and `-hexes 60`.
 
 ## Using it
 
@@ -161,7 +163,7 @@ backend/
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
     world           the data each stage produces
     render          fields → equirectangular PNG layers, normals, frames, preview, heightmap, the link picture
-    export          the finished map as GeoJSON and SVG
+    export          the finished map as GeoJSON and SVG, and the atlas pages: parchment, ink and hex
     planetfile      .planet ZIP and recipe, with validation
     region          the regional zoom: a square of the world on a fine raster, its erosion, water, climate, biomes, sights and pictures
     api             HTTP handlers, the WebSocket progress stream, link pictures and page tags
@@ -186,7 +188,8 @@ frontend/src/
   state.ts          the recipe in the address, and what a preset changes
   zones.ts          share of the land each climate zone covers
   capture.ts        the planet view with its names as a PNG
-  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout, finder, country card, measure panel, edit panel, region panel and region view
+  atlas.ts          atlas print: paper sizes, the part of the world on screen, the page as a PNG at a dpi
+  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout, finder, country card, measure panel, edit panel, region panel and region view, atlas print dialog
 ```
 
 ## Pipeline
@@ -236,6 +239,7 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | GET | `/api/export?key=…&kind=full\|recipe&frames=1` | download |
 | GET | `/api/export/heightmap?key=…&size=4096` | 16-bit PNG heightmap; size is 2048, 4096 or 8192 |
 | GET | `/api/export/vector?key=…&format=svg\|geojson` | the map as a drawing or as map data |
+| GET | `/api/export/atlas?key=…&style=parchment\|ink\|hex&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40&title=…` | a printable page as an SVG sized in mm; see [Atlas print](#atlas-print). Every argument but the key is optional |
 | POST | `/api/import` | multipart upload of a `.planet` or recipe |
 | GET | `/api/biomes/default` | the biome table in use |
 | GET | `/api/habitability/default` | the habitability curves file in use |
@@ -674,7 +678,7 @@ that era's states.
 
 ## Taking the world elsewhere
 
-The Save menu has four exports besides the `.planet` file:
+The Save menu has five exports besides the `.planet` file:
 
 | Export | What you get |
 | --- | --- |
@@ -682,6 +686,7 @@ The Save menu has four exports besides the `.planet` file:
 | Heightmap | A 16-bit greyscale PNG, equirectangular, at the texture size set under Display (4096 wide at least). Height against sea level, from −12,000 m (black) to +12,000 m (white): sea level is mid-grey and one step is 0.37 m |
 | Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, sea routes, roads, borders, towns, ports, sights, deposits and names. River and range names follow their line on a `textPath` |
 | Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `land`, `lake`, `country`, `coast`, `lakeshore`, `border`, `river`, `road`, `sealane`, `capital`, `city`, `port`, `place` (a named piece of geography, with its `type`), `nameline` (the line a river's or range's name follows), `sight` (with its `type` and `note`) or `deposit` (with its `type`, ore, coal or salt, and its `note`) |
+| Atlas print | A page to print or hang up: a parchment, ink or hex-grid map on a sheet from A4 to A0, as SVG or PNG. See [Atlas print](#atlas-print) |
 
 In the GeoJSON, land, lakes and countries are `MultiPolygon`s, ready to fill
 in a GIS: outer rings anticlockwise and holes clockwise, as RFC 7946 asks.
@@ -689,6 +694,40 @@ They are cut at the antimeridian, and a polygon around a pole runs along the
 map's edge to ±90°. A country carries its name, area, population and language
 as properties. The coast, lakeshores and borders are also given as lines. No
 line crosses the antimeridian; one that would is cut there.
+
+### Atlas print
+
+**Atlas print…** in the Save menu lays the map out on a sheet of paper, with a
+frame, a title, a scale bar and a key, in one of three looks:
+
+| Look | What it is |
+| --- | --- |
+| Parchment | Drawn by hand on old paper: ripples off the coast, washes of colour for forest, grassland, desert and ice, little mountains, hills, trees, reeds and dunes, a band of colour inside each border, a graduated frame with the degrees, a compass rose |
+| Ink | The same drawing in black on white, with hatched mountain flanks. Cheap to print and good to colour in |
+| Hex grid | Flat-topped hexes numbered column and row from the top left (`0101`, `0102`…), as hex wargames number them, each coloured and marked by its terrain: deep and shallow sea, lake, ice, mountains, hills, forest, pine forest, jungle, marsh, desert, grassland, tundra. Rivers and roads run over the hexes, towns stand in theirs, and borders follow the hex sides |
+
+The area is the whole world or what is on screen: on the globe that is the
+side facing you, on the flat map the part in view (also across the
+antimeridian). The paper is A4 to A0, Letter, Tabloid or a 24 × 36 inch
+poster, landscape or portrait (by default whichever draws the map larger).
+Names are set by importance, oceans and countries first, then capitals,
+seas, ranges, deserts, towns, lakes, islands and rivers; one that would
+cover another is left out, so a larger sheet carries more of them. Type and
+marks grow with the paper, more slowly than it does.
+
+A hex map has 8 to 200 hexes across. Its title line gives the size of a hex
+from side to side, north to south, which is the same everywhere on the map;
+east to west the hexes stand for more land toward the poles, as on any flat
+map of a sphere. A hex shows sea when four of its seven sample points are
+sea, mountains on two, hills on three, and otherwise the commonest land.
+
+The page comes as an SVG whose size is the paper's in mm, so any program
+prints it to scale, or as a PNG at 150 or 300 dpi, which the browser draws
+(an A1 page at 300 dpi is 9,933 × 7,016 pixels and takes a few seconds). The
+parchment look uses SVG filters for the grain and the hand-drawn wobble;
+software that ignores filters prints it with clean lines and plain paper.
+Mountains are land at least 1,700 m above the sea, or 800 m where it drops
+20 m a km to a neighbour; hills are 950 m, or 300 m and 8 m a km.
 
 ## Shared links
 

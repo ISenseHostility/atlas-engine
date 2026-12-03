@@ -103,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/export", s.export)
 	mux.HandleFunc("GET /api/export/heightmap", s.exportHeightmap)
 	mux.HandleFunc("GET /api/export/vector", s.exportVector)
+	mux.HandleFunc("GET /api/export/atlas", s.exportAtlas)
 	mux.HandleFunc("POST /api/import", s.importFile)
 	mux.HandleFunc("POST /api/regions", s.startRegion)
 	mux.HandleFunc("GET /api/regions/{id}", s.regionSummary)
@@ -686,6 +687,60 @@ func (s *Server) exportVector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attach(w, "application/geo+json", stem+"-map.geojson", data)
+}
+
+// exportAtlas downloads a printable page of the finished map: a parchment
+// or ink drawing, or a hex map for tabletop games, laid out on a sheet of
+// paper as an SVG sized in mm.
+func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	o := export.AtlasOptions{Style: q.Get("style"), Paper: q.Get("paper"), Orient: q.Get("orient"), Title: q.Get("title")}
+	if v := q.Get("hexes"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "hexes must be a whole number from 8 to 200")
+			return
+		}
+		o.Hexes = n
+	}
+	if v := q.Get("bbox"); v != "" {
+		b, err := export.ParseBBox(v)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		o.BBox = b
+	}
+	// Check the options before any work is done on the world.
+	if _, err := export.Atlas(nil, o); err != nil && !errors.Is(err, export.ErrNoWorld) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, need, ok := s.exported(w, r)
+	if !ok {
+		return
+	}
+	er, _ := need("erosion").(*world.Erosion)
+	hy, _ := need("hydrology").(*world.Hydrology)
+	bi, _ := need("biomes").(*world.Biomes)
+	co, _ := need("countries").(*world.Countries)
+	if er == nil || hy == nil || bi == nil || co == nil {
+		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
+		return
+	}
+	svg, err := export.Atlas(export.NewAtlasWorld(p.Seed, er, hy, bi, co), o)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	style, paper := q.Get("style"), strings.ToLower(q.Get("paper"))
+	if style == "" {
+		style = export.StyleParchment
+	}
+	if paper == "" {
+		paper = "a3"
+	}
+	attach(w, "image/svg+xml", fmt.Sprintf("%s-%s-%s.svg", fileStem(p.Seed), style, paper), svg)
 }
 
 // importFile accepts a .planet save or a .planet.json recipe. A full save

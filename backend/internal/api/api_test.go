@@ -573,11 +573,29 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	if r, svg := get(t, ts.URL+"/api/export/vector?format=svg&key="+keys["countries"]); r.StatusCode != 200 || !bytes.Contains(svg, []byte("<svg")) || !bytes.Contains(svg, []byte("<textPath")) || !bytes.Contains(svg, []byte(`id="sea-routes"`)) || !strings.Contains(r.Header.Get("Content-Disposition"), "terra-map.svg") {
 		t.Fatalf("svg: status %d, %q", r.StatusCode, r.Header.Get("Content-Disposition"))
 	}
+	// Atlas pages: sized in mm for the paper, named after the style and paper.
+	for _, c := range []struct{ query, file, size string }{
+		{"", "terra-parchment-a3.svg", `width="420mm" height="297mm"`},
+		{"&style=ink&paper=a1&orient=portrait", "terra-ink-a1.svg", `width="594mm" height="841mm"`},
+		{"&style=hex&paper=letter&hexes=24&bbox=170,-40,-150,10&title=Isles", "terra-hex-letter.svg", `<title>Isles</title>`},
+	} {
+		r, svg := get(t, ts.URL+"/api/export/atlas?key="+keys["countries"]+c.query)
+		if r.StatusCode != 200 || r.Header.Get("Content-Type") != "image/svg+xml" || !strings.Contains(r.Header.Get("Content-Disposition"), c.file) || !bytes.Contains(svg, []byte(c.size)) {
+			t.Fatalf("atlas %q: status %d, %q, %s", c.query, r.StatusCode, r.Header.Get("Content-Disposition"), svg[:min(300, len(svg))])
+		}
+	}
 	for url, want := range map[string]int{
-		"/api/export/vector?format=pdf&key=" + keys["countries"]: 400,
-		"/api/export/vector?format=svg&key=nope":                 404,
-		"/api/export/heightmap?size=1000&key=" + keys["erosion"]: 400,
-		"/api/export/heightmap?key=nope":                         404,
+		"/api/export/vector?format=pdf&key=" + keys["countries"]:    400,
+		"/api/export/vector?format=svg&key=nope":                    404,
+		"/api/export/heightmap?size=1000&key=" + keys["erosion"]:    400,
+		"/api/export/heightmap?key=nope":                            404,
+		"/api/export/atlas?style=oil&key=" + keys["countries"]:      400,
+		"/api/export/atlas?paper=b5&key=" + keys["countries"]:       400,
+		"/api/export/atlas?hexes=2&key=" + keys["countries"]:        400,
+		"/api/export/atlas?hexes=lots&key=" + keys["countries"]:     400,
+		"/api/export/atlas?bbox=1,2,3&key=" + keys["countries"]:     400,
+		"/api/export/atlas?bbox=0,10,20,5&key=" + keys["countries"]: 400,
+		"/api/export/atlas?key=nope":                                404,
 	} {
 		if r, _ := get(t, ts.URL+url); r.StatusCode != want {
 			t.Fatalf("%s: status %d, want %d", url, r.StatusCode, want)

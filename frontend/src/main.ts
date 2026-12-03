@@ -3,6 +3,8 @@ import './style.css';
 
 import * as THREE from 'three';
 import { api, type JobEvent, type Manifest, type Params, type Plan, type River, type Road, type Schema } from './api/client';
+import { atlasFileName, atlasURL, rasterize, visibleBounds } from './atlas';
+import { createAtlasDialog } from './ui/atlasdialog';
 import { capturePicture } from './capture';
 import { addCapital, cleanName, describeEdits, moveCapital, parseEdits, rename, serialiseEdits, type EditLine, type Edits } from './edits';
 import { Globe } from './globe/globe';
@@ -2100,6 +2102,40 @@ async function boot(): Promise<void> {
   const saveMenu = el<HTMLDivElement>('save-menu');
   const saveItems = [...saveMenu.querySelectorAll<HTMLButtonElement>('[data-save]')];
   const saving = attachMenu(el<HTMLButtonElement>('save'), saveMenu);
+  // Atlas print: a page drawn on the server, saved as it is or drawn into a PNG here.
+  const atlasDialog = createAtlasDialog(async ({ options, format }) => {
+    const stage = [...schema.stages].reverse().find((s) => manifest(s));
+    if (!stage || !manifest('countries')) {
+      setStatus('There is no finished world to print yet. Press Generate first.');
+      return;
+    }
+    const url = atlasURL(world.keys[stage], options);
+    if (format === 'svg') {
+      download(url);
+      setStatus('Drawing the atlas page…', 'info', 6);
+      return;
+    }
+    setStatus(`Drawing the atlas page at ${format} dpi…`);
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        let message = `the server answered ${resp.status}`;
+        try {
+          message = ((await resp.json()) as { error?: string }).error ?? message;
+        } catch {
+          // not JSON: keep the status
+        }
+        throw new Error(message);
+      }
+      const png = await rasterize(await resp.text(), format);
+      const href = URL.createObjectURL(png);
+      download(href, atlasFileName(String(params.seed), options, format));
+      window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+      setStatus('Atlas page saved.', 'info', 5);
+    } catch (err) {
+      setStatus(`Could not make the atlas page: ${(err as Error).message}.`, 'error');
+    }
+  });
   for (const item of saveItems) {
     item.addEventListener('click', () => {
       saving.close();
@@ -2107,6 +2143,14 @@ async function boot(): Promise<void> {
       const stage = [...schema.stages].reverse().find((s) => manifest(s));
       if (what === 'picture') {
         void savePicture();
+        return;
+      }
+      if (what === 'atlas') {
+        if (!stage || !manifest('countries')) {
+          setStatus('There is no finished world to print yet. Press Generate first.');
+          return;
+        }
+        atlasDialog.open({ bounds: visibleBounds(pick, canvas.clientWidth, canvas.clientHeight), seed: String(params.seed) });
         return;
       }
       if (what === 'heightmap' || what === 'svg' || what === 'geojson') {
