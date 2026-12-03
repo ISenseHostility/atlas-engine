@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"math"
+	"sort"
 	"testing"
 	"time"
 
@@ -440,5 +441,163 @@ func TestIslandHeightRaisesVolcanicIslands(t *testing.T) {
 	}
 	if topMany > 4500 {
 		t.Fatalf("an island reached %v m, above the cap", topMany)
+	}
+}
+
+// Continental crust settles at the height its thickness holds up: relief
+// above it wears away, a shortfall floats back up, and a mountain root
+// wears thinner.
+func TestCrustSettlesToItsThickness(t *testing.T) {
+	p := params()
+	pl := upstream(t, p)
+	s := newSim(pl, p, rng.ForStage(p.MasterSeed(), "drift", 0))
+	var high, low, root int32 = -1, -1, -1
+	for i := range s.crust {
+		if s.crust[i] != world.Continental {
+			continue
+		}
+		switch {
+		case high < 0:
+			high = int32(i)
+		case low < 0:
+			low = int32(i)
+		case root < 0:
+			root = int32(i)
+		}
+	}
+	if root < 0 {
+		t.Fatal("not enough continental crust")
+	}
+	s.thick[high], s.elev[high] = 35, 4000
+	s.thick[low], s.elev[low] = 35, -500
+	s.thick[root], s.elev[root] = 60, 3000
+	for k := 0; k < 600; k++ {
+		s.ageAndErode(1)
+	}
+	iso := float32(world.CrustElevation(35))
+	if d := s.elev[high] - iso; d < 0 || d > 100 {
+		t.Errorf("a range on 35 km of crust is %v m above what the crust holds up after 600 Myr", d)
+	}
+	if d := iso - s.elev[low]; d < 0 || d > 1 {
+		t.Errorf("sunken crust is %v m short of what it holds up after 600 Myr", d)
+	}
+	if s.thick[root] > rootKm+1 || s.thick[root] < rootKm {
+		t.Errorf("a 60 km root is %v km thick after 600 Myr, want about %v", s.thick[root], rootKm)
+	}
+}
+
+// New ocean floor next to a continent stretches its edge thin and sinks it;
+// stretching the same margin again changes nothing.
+func TestNewOceanStretchesTheMargin(t *testing.T) {
+	p := params()
+	pl := upstream(t, p)
+	s := newSim(pl, p, rng.ForStage(p.MasterSeed(), "drift", 0))
+	g := s.g
+	// An ocean cell beside thick continental crust.
+	born := int32(-1)
+	for c := 0; c < g.N && born < 0; c++ {
+		if s.crust[c] != world.Oceanic {
+			continue
+		}
+		for _, j := range g.Neighbors(c) {
+			if s.crust[j] == world.Continental {
+				born = int32(c)
+				break
+			}
+		}
+	}
+	if born < 0 {
+		t.Fatal("no coast")
+	}
+	for i := range s.thick {
+		if s.crust[i] == world.Continental {
+			s.thick[i] = 40
+			s.elev[i] = float32(world.CrustElevation(40))
+		}
+	}
+	s.stretch([]int32{born})
+	thinned := 0
+	for _, j := range g.Neighbors(int(born)) {
+		if s.crust[j] != world.Continental {
+			continue
+		}
+		if s.thick[j] > 30 {
+			t.Errorf("the continental cell next to new ocean floor is still %v km thick", s.thick[j])
+		}
+		if d := float64(s.elev[j]) - world.CrustElevation(float64(s.thick[j])); math.Abs(d) > 1 {
+			t.Errorf("the stretched edge stands %v m off what its crust holds up", d)
+		}
+		thinned++
+	}
+	if thinned == 0 {
+		t.Fatal("nothing next to the new ocean floor")
+	}
+	far := 0
+	for c := 0; c < g.N; c++ {
+		if s.crust[c] == world.Continental && geo.Dist(g.Pos[c], g.Pos[born])*s.radiusKm > 3*world.MarginWidthKm {
+			if s.thick[c] != 40 {
+				t.Fatalf("cell %d far inland was thinned to %v km", c, s.thick[c])
+			}
+			far++
+		}
+	}
+	if far == 0 {
+		t.Fatal("no crust far inland to check")
+	}
+	before := append([]float32(nil), s.thick...)
+	elev := append([]float32(nil), s.elev...)
+	s.stretch([]int32{born})
+	for i := range before {
+		if s.thick[i] != before[i] || s.elev[i] != elev[i] {
+			t.Fatalf("stretching twice changed cell %d", i)
+		}
+	}
+}
+
+// Continents are not bowls: the crust far from any ocean floor stands higher
+// than the crust at the margins.
+func TestInteriorsStandAboveMargins(t *testing.T) {
+	_, d := defaultRun(t)
+	g := grid.Get(d.Level)
+	radiusKm := params().RadiusKm()
+	dist := make([]float64, g.N)
+	var queue []int32
+	for i := range dist {
+		dist[i] = math.Inf(1)
+		if d.Crust[i] == world.Oceanic {
+			dist[i] = 0
+			queue = append(queue, int32(i))
+		}
+	}
+	for k := 0; k < len(queue); k++ {
+		i := queue[k]
+		o := int(g.NbrOff[i])
+		for n, j := range g.Neighbors(int(i)) {
+			if nd := dist[i] + float64(g.Dist[o+n])*radiusKm; nd < dist[j] {
+				dist[j] = nd
+				queue = append(queue, j)
+			}
+		}
+	}
+	median := func(lo, hi float64) (float32, int) {
+		var v []float32
+		for i := range dist {
+			if d.Crust[i] == world.Continental && dist[i] >= lo && dist[i] < hi {
+				v = append(v, d.Elevation[i])
+			}
+		}
+		if len(v) == 0 {
+			return 0, 0
+		}
+		sort.Slice(v, func(a, b int) bool { return v[a] < v[b] })
+		return v[len(v)/2], len(v)
+	}
+	margin, nm := median(0, 300)
+	inland, ni := median(800, math.Inf(1))
+	if nm == 0 || ni == 0 {
+		t.Fatalf("no margins (%d cells) or interiors (%d cells) to compare", nm, ni)
+	}
+	if inland < margin+150 {
+		t.Fatalf("interiors stand at %v m, margins at %v m: the interiors should be higher", inland, margin)
 	}
 }

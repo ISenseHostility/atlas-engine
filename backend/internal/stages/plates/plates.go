@@ -20,7 +20,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "plates" }
-func (Stage) Version() int   { return 2 }
+func (Stage) Version() int   { return 3 }
 func (Stage) Deps() []string { return []string{"supercontinent"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "continentalPlates", "oceanicPlates", "riftWiggle", "speedMin", "speedMax"}
@@ -225,7 +225,9 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		Orogeny:   make([]uint8, g.N),
 	}
 
-	// 5. Thin the continental crust along rifts inside the supercontinent.
+	// 5. Thin the continental crust along rifts inside the supercontinent:
+	// each side becomes a rifted margin, stretched thin and sunk by as much
+	// as it lost in thickness.
 	distFrom := func(sources []int32, crust uint8) []float64 {
 		d := make([]float64, g.N)
 		for i := range d {
@@ -273,13 +275,14 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 	riftDist := distFrom(boundaryCells(world.Continental), world.Continental)
 	for i := 0; i < g.N; i++ {
 		km := riftDist[i] * radiusKm
-		if sc.Crust[i] != world.Continental || km >= riftWidthKm {
+		if sc.Crust[i] != world.Continental || math.IsInf(km, 1) {
 			continue
 		}
-		f := float32(1 - km/riftWidthKm)
-		out.Thickness[i] *= 1 - 0.4*f
-		out.Elevation[i] -= 900 * f
-		if f > 0.5 {
+		if t := world.MarginThickness(km); t < float64(out.Thickness[i]) {
+			out.Elevation[i] -= float32(world.CrustElevPerKm * (float64(out.Thickness[i]) - t))
+			out.Thickness[i] = float32(t)
+		}
+		if km < riftWidthKm/2 {
 			out.Orogeny[i] = world.OroRift
 		}
 	}

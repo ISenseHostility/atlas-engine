@@ -29,7 +29,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "erosion" }
-func (Stage) Version() int   { return 3 }
+func (Stage) Version() int   { return 4 }
 func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "erosionIterations", "erodibility", "erosionM", "talusAngle", "seaLevelShift"}
@@ -127,9 +127,11 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	was := make([]float64, n)   // the surface as the iteration found it
 	lenKm := make([]float64, n) // distance to the receiver
 	flooder := hydro.NewFlooder(g, ocean)
+	// Nothing is cut below the sea, or below the floor of a basin that
+	// already lies under sea level without the ocean reaching it.
 	floor := make([]float64, n)
 	for i := range floor {
-		floor[i] = sea - glacial[i]*fjordDepth
+		floor[i] = min(sea-glacial[i]*fjordDepth, h[i])
 	}
 
 	// settleAt builds a delta: the load fills the river-mouth cell to just

@@ -67,8 +67,8 @@ func TestSeaLevelHitsLandPercent(t *testing.T) {
 		g := grid.Get(sf.Level)
 		area := 0.0
 		for i, e := range sf.Elevation {
-			if (e < sl.SeaLevel) != (sl.Ocean[i] == 1) {
-				t.Fatalf("ocean mask disagrees with sea level at %d", i)
+			if msg := oceanMaskWrong(g, sf.Elevation, sl.SeaLevel, sl.Ocean, i); msg != "" {
+				t.Fatalf("ocean mask disagrees with sea level at %d (%v m, sea %v): %s", i, e, sl.SeaLevel, msg)
 			}
 			if sl.Ocean[i] == 0 {
 				area += float64(g.Area[i])
@@ -133,8 +133,8 @@ func TestErosionCarvesValleysAndKeepsLandPercent(t *testing.T) {
 				filled++
 			}
 		}
-		if (er.Elevation[i] < er.SeaLevel) != (er.Ocean[i] == 1) {
-			t.Fatalf("eroded ocean mask disagrees with the re-fitted sea level at %d", i)
+		if msg := oceanMaskWrong(g, er.Elevation, er.SeaLevel, er.Ocean, i); msg != "" {
+			t.Fatalf("eroded ocean mask disagrees with the re-fitted sea level at %d: %s", i, msg)
 		}
 	}
 	if changed == 0 || lowered <= 0 {
@@ -340,4 +340,24 @@ func TestCoastlineDetailRoughensTheCoast(t *testing.T) {
 	if !found {
 		t.Fatal("coastDetail is missing from the settings schema")
 	}
+}
+
+// oceanMaskWrong says what is wrong with cell i of an ocean mask, or "": the
+// ocean lies below sea level, and ground below sea level that stays land is
+// a basin the ocean does not reach, so it has no ocean next to it.
+func oceanMaskWrong(g *grid.Grid, elev []float32, sea float32, ocean []uint8, i int) string {
+	if ocean[i] != 0 {
+		if elev[i] >= sea {
+			return "ocean above sea level"
+		}
+		return ""
+	}
+	if elev[i] < sea {
+		for _, j := range g.Neighbors(i) {
+			if ocean[j] != 0 {
+				return "land below sea level next to the ocean"
+			}
+		}
+	}
+	return ""
 }

@@ -181,10 +181,13 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	// ---- the world, read at every pixel ------------------------------------
 	s := newSampler(g)
 	lin := s.scalar(er.Level, er.Elevation)
+	// How much of each pixel the world has as ocean, and as lake: a basin
+	// below sea level the ocean does not reach is land on the world's map.
+	worldSea, worldLake := s.scalar(er.Level, cover(er.Ocean)), s.scalar(hy.Level, cover(hy.Lake))
 	worldLand := 0
 	for i := range lin {
 		lin[i] -= sea
-		if lin[i] >= 0 {
+		if worldSea[i] < 0.5 {
 			worldLand++
 		}
 	}
@@ -225,7 +228,7 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	h0 := append([]float64(nil), h...)
 
 	// ---- the sea -------------------------------------------------------------
-	ocean := seaMask(h, lin, wd)
+	ocean := seaMask(h, lin, worldSea, wd)
 	edge := make([]uint8, n)
 	for i := 0; i < n; i++ {
 		x, y := i%wd, i/wd
@@ -259,8 +262,10 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	flats := rng.Derive(w.MasterSeed, "region-flats")
 	cf := newFlooder(g, edge, flats).flood(cs)
 	basin := make([]float64, n)
+	dry := make([]bool, n) // in a basin of the world's that holds no lake
 	for i := range basin {
 		basin[i] = cf.Filled[i] - cs[i]
+		dry[i] = basin[i] > 0.5 && worldLake[i] == 0
 		// Some slack: a lake in the world's basin keeps a ragged shore, and
 		// ground with cold summers, which the ice scoured, keeps its tarns.
 		slack := 0.0
@@ -277,7 +282,7 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	progress(0.75, "finding the lakes and rivers")
 
 	// ---- water ---------------------------------------------------------------
-	ocean = seaMask(h, lin, wd)
+	ocean = seaMask(h, lin, worldSea, wd)
 	for i := 0; i < n; i++ {
 		x, y := i%wd, i/wd
 		edge[i] = 0
@@ -292,7 +297,8 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	lake := make([]uint8, n)
 	wet := make([]bool, n)
 	for i := range wet {
-		wet[i] = edge[i] == 0 && fl.Filled[i]-h[i] > lakeDepth && r.Ice[i] < iceCover
+		// A dry basin of the world's stays dry: its climate cannot fill it.
+		wet[i] = edge[i] == 0 && fl.Filled[i]-h[i] > lakeDepth && r.Ice[i] < iceCover && !dry[i]
 	}
 	label, sizes := parts(wet, wd)
 	for i, l := range label {
@@ -503,9 +509,22 @@ func detail(g *grid.Grid, w World, r *Region, coarse []float32, h []float64) {
 	})
 }
 
+// cover turns a 0/1 mask into weights the sampler can interpolate.
+func cover(mask []uint8) []float32 {
+	out := make([]float32, len(mask))
+	for i, v := range mask {
+		if v != 0 {
+			out[i] = 1
+		}
+	}
+	return out
+}
+
 // seaMask is the sea: ground below sea level joined to water the world's map
-// also has as sea. A hollow inland is land, and fills into a lake.
-func seaMask(h []float64, world []float32, w int) []uint8 {
+// also has as sea. A hollow inland is land, and fills into a lake or stays a
+// dry basin, as the world has it. worldSea is how much of each pixel the
+// world has as ocean.
+func seaMask(h []float64, world, worldSea []float32, w int) []uint8 {
 	low := make([]bool, len(h))
 	for i := range h {
 		low[i] = h[i] < 0
@@ -513,15 +532,22 @@ func seaMask(h []float64, world []float32, w int) []uint8 {
 	label, sizes := parts(low, w)
 	isSea := make([]bool, len(sizes))
 	for i, l := range label {
-		if l != 0 && world[i] < 0 {
+		if l != 0 && world[i] < 0 && worldSea[i] >= 0.5 {
 			isSea[l] = true
 		}
 	}
 	// A low hollow the size of a world cell or more that the world's map
-	// does not reach is still sea if it touches the edge: the sea beyond.
+	// does not reach is still sea if it touches the edge near the world's
+	// ocean: the sea beyond.
+	near := make([]bool, len(sizes))
+	for i, l := range label {
+		if l != 0 && worldSea[i] > 0 {
+			near[l] = true
+		}
+	}
 	for i, l := range label {
 		x, y := i%w, i/w
-		if l != 0 && (x == 0 || y == 0 || x == w-1 || y == w-1) {
+		if l != 0 && near[l] && (x == 0 || y == 0 || x == w-1 || y == w-1) {
 			isSea[l] = true
 		}
 	}

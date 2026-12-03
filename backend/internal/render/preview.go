@@ -75,17 +75,18 @@ func shade(g *grid.Grid, radiusKm float64, elev []float32) []float32 {
 }
 
 // Preview renders a coloured thumbnail: hypsometric tints, or biome colours
-// when a biome layer is given. Lake and biome slices may be nil. radiusKm is
-// the planet's radius, for the hillshade.
-func Preview(width, level int, radiusKm float64, elev []float32, sea float32, biome []uint8, table []world.BiomeDef, lake []uint8) []byte {
-	img, _ := paint(width, level, radiusKm, elev, sea, biome, table, lake)
+// when a biome layer is given. Ocean, lake and biome slices may be nil; with
+// no ocean mask all ground below sea level is sea. radiusKm is the planet's
+// radius, for the hillshade.
+func Preview(width, level int, radiusKm float64, elev []float32, sea float32, ocean, biome []uint8, table []world.BiomeDef, lake []uint8) []byte {
+	img, _ := paint(width, level, radiusKm, elev, sea, ocean, biome, table, lake)
 	b, _ := encode(img)
 	return b
 }
 
 // paint draws the world flat, as Preview shows it, and also says which
 // pixels are open water or lake.
-func paint(width, level int, radiusKm float64, elev []float32, sea float32, biome []uint8, table []world.BiomeDef, lake []uint8) (*image.NRGBA, []bool) {
+func paint(width, level int, radiusKm float64, elev []float32, sea float32, ocean, biome []uint8, table []world.BiomeDef, lake []uint8) (*image.NRGBA, []bool) {
 	g := grid.Get(level)
 	h := width / 2
 	lk := g.PixelLookup(width, h)
@@ -112,6 +113,11 @@ func paint(width, level int, radiusKm float64, elev []float32, sea float32, biom
 			s := float64(sh[v[0]]*wt[0] + sh[v[1]]*wt[1] + sh[v[2]]*wt[2])
 			c := lk.Vert[px][nearest(wt)]
 			var col rgb
+			// Ground below sea level is sea next to the ocean; a basin the
+			// ocean does not reach is land.
+			if e < 0 && ocean != nil && ocean[v[0]] == 0 && ocean[v[1]] == 0 && ocean[v[2]] == 0 {
+				e = 0
+			}
 			switch {
 			case e < 0:
 				col = ramp(seaRamp, -e)
@@ -153,7 +159,7 @@ func DebugPNG(out pipeline.Output, radiusKm float64, layer string, width int, se
 		return nil, fmt.Errorf("layer %q is not available from this stage", layer)
 	}
 	if layer == "elevation" {
-		return Preview(width, src.info.Level, radiusKm, src.f, sea, nil, nil, nil), nil
+		return Preview(width, src.info.Level, radiusKm, src.f, sea, nil, nil, nil, nil), nil
 	}
 	g := grid.Get(src.info.Level)
 	h := width / 2

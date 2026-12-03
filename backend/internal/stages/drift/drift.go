@@ -26,7 +26,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "drift" }
-func (Stage) Version() int   { return 3 }
+func (Stage) Version() int   { return 4 }
 func (Stage) Deps() []string { return []string{"plates"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "driftSteps", "myrPerStep", "subductionStrength", "collisionStrength",
@@ -58,8 +58,9 @@ const (
 	zMaxHotspot   = 1000.0 // the "island height" setting scales both
 	oceanFloor    = 6500.0
 
-	baseElev      = 900.0 // relief above this level wears down; old belts end as uplands
-	erosionPerMyr = 0.008
+	erosionPerMyr = 0.008 // share of the relief above what the crust's thickness holds up that wears away per Myr
+	rootKm        = 45.0  // a mountain root thicker than this wears thinner, so old belts end as uplands
+	settlePerMyr  = 0.05  // share of a shortfall below that height the crust floats back up per Myr
 	seamountDecay = 0.01
 	isostasy      = 180.0 // m of uplift per km of added crust (Airy)
 	mergeSpeedKm  = 5.0   // plates suture below this relative speed, km/Myr…
@@ -369,6 +370,44 @@ func (s *sim) spawn() {
 		s.cells[pl]++
 		s.stats.Spawned++
 	}
+	s.stretch(queue)
+}
+
+// stretch thins the continental crust next to new ocean floor: a continent
+// rifting apart leaves a margin that was stretched thin and sank, which the
+// sea floods as a shelf. born are the cells that were just given ocean floor.
+func (s *sim) stretch(born []int32) {
+	var edge []int32
+	for _, c := range born {
+		for _, j := range s.g.Neighbors(int(c)) {
+			if o := s.owner[j]; o >= 0 && !s.dead[o] && s.crust[o] == world.Continental {
+				edge = append(edge, c)
+				break
+			}
+		}
+	}
+	if len(edge) == 0 {
+		return
+	}
+	continental := func(cell, _ int32) bool {
+		o := s.owner[cell]
+		return o >= 0 && !s.dead[o] && s.crust[o] == world.Continental
+	}
+	// Beyond twice the margin's width the cap is thicker than any crust that
+	// is not a mountain root.
+	reach := (2*world.MarginWidthKm + s.spacingKm) / s.radiusKm
+	s.flood(edge, reach, continental, func(cell, _ int32, d float64) {
+		i := s.owner[cell]
+		if i < 0 || s.dead[i] || s.crust[i] != world.Continental {
+			return
+		}
+		// d runs from the new ocean floor; the margin starts one cell in.
+		most := world.MarginThickness(d*s.radiusKm - s.spacingKm)
+		if t := float64(s.thick[i]); t > most+1e-3 { // a margin already stretched stays as it is
+			s.elev[i] -= float32(world.CrustElevPerKm * (t - most))
+			s.thick[i] = float32(most)
+		}
+	})
 }
 
 // flood is a multi-source Dijkstra over the grid out to maxDist radians.
@@ -686,6 +725,11 @@ func (s *sim) uplift(dt float64) {
 			})
 		for _, i := range s.touched {
 			s.elev[i] += s.upl[i]
+			if s.crust[i] == world.Continental {
+				// The range is squeezed crust: it thickens as a collision
+				// does, so a third of its height outlasts the erosion.
+				s.thick[i] += s.upl[i] / isostasy
+			}
 			s.upl[i] = 0
 			if s.crust[i] == world.Continental {
 				if s.oro[i] != world.OroCollision {
@@ -732,14 +776,26 @@ func (s *sim) ageAndErode(dt float64) {
 		e = 1
 	}
 	sd := float32(1 - math.Min(1, seamountDecay*dt))
+	settle := float32(math.Min(1, settlePerMyr*dt))
 	fdt := float32(dt)
 	par.For(len(s.local), func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			if s.crust[i] == world.Oceanic {
 				s.age[i] += fdt
 				s.elev[i] *= sd
-			} else if s.elev[i] > baseElev {
-				s.elev[i] -= e * (s.elev[i] - baseElev)
+				continue
+			}
+			// Relief above what the crust's thickness holds up wears away; a
+			// thick root wears thinner with it; and crust standing lower than
+			// its thickness holds up floats back up.
+			if s.thick[i] > rootKm {
+				s.thick[i] -= e * (s.thick[i] - rootKm)
+			}
+			iso := float32(world.CrustElevation(float64(s.thick[i])))
+			if s.elev[i] > iso {
+				s.elev[i] -= e * (s.elev[i] - iso)
+			} else {
+				s.elev[i] += settle * (iso - s.elev[i])
 			}
 		}
 	})

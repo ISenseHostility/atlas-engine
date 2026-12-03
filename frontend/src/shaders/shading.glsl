@@ -149,6 +149,13 @@ float lakeCover(vec2 uv) {
   return dot(w, vec4(greaterThan(ids, vec4(1.5))));
 }
 
+// How much of a point is ocean (mask id 1), 0 to 1.
+float oceanCover(vec2 uv) {
+  vec4 ids, w;
+  categoryTaps(uMask, uv, ids, w);
+  return dot(w, vec4(equal(ids, vec4(1.0))));
+}
+
 // A line around every area with one id in a category texture. Eight points
 // on a ring two pixels out are tested: on a border about half of them fall
 // inside. x is the bright line, y the dark edge that keeps it readable on
@@ -210,8 +217,11 @@ vec4 shade(vec2 ll, vec3 dir) {
   float h = texture2D(uElev, uv).r - uSeaLevel;
   bool water = h < 0.0;
   bool lake = false;
-  if (uHasMask > 0.5 && !water) {
-    lake = lakeCover(uv) > 0.5;
+  if (uHasMask > 0.5) {
+    // A basin below sea level that the ocean does not reach is land: only
+    // ground next to the ocean mask is sea.
+    if (water) water = oceanCover(uv) > 0.0;
+    if (!water) lake = lakeCover(uv) > 0.5;
   }
 
   vec3 terrain = water ? seaColor(-h) : (lake ? vec3(0.27, 0.54, 0.79) : landColor(h));

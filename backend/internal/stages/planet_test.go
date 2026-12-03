@@ -128,8 +128,8 @@ func TestSeaLevelChangeMovesTheCoast(t *testing.T) {
 			if e != base.Elevation[i] {
 				t.Fatalf("%s m: the terrain itself changed at cell %d", name, i)
 			}
-			if sea := e < er.SeaLevel; sea != (er.Ocean[i] != 0) {
-				t.Fatalf("%s m: cell %d at %v m, sea level %v, ocean = %d", name, i, e, er.SeaLevel, er.Ocean[i])
+			if msg := oceanMaskWrong(g, er.Elevation, er.SeaLevel, er.Ocean, i); msg != "" {
+				t.Fatalf("%s m: cell %d at %v m, sea level %v: %s", name, i, e, er.SeaLevel, msg)
 			}
 			if er.Ocean[i] == 0 {
 				land += float64(g.Area[i])
