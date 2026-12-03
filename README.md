@@ -60,7 +60,7 @@ from there down — tilt the axis and the drift is left alone. The top bar says
 how many stages the next run covers.
 
 The strip over the planet switches between globe and flat map, picks the layer
-and season, and toggles rivers, country borders, roads, sea routes, place names, sights, deposits, wind streaks, ocean current streaks and grid lines.
+and season, and toggles rivers, country borders, roads, sea routes, place names, sights, deposits, trade routes, wind streaks, ocean current streaks, grid lines, clouds and the night side.
 The month slider beside the seasons steps through the year: month 1 starts at
 the northern spring equinox, and months 2 to 7 are the north's summer. On a
 month the Terrain layer shows that month's snow and sea ice, and Temperature
@@ -199,9 +199,9 @@ frontend/src/
 | 1 | supercontinent | seed, land % (unless the crust lock is set), cratons, roughness, tectonic level, planet radius |
 | 2 | plates | plate counts, rift wiggle, speed range |
 | 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab pull, hotspots, island height |
-| 4 | surface | surface level, detail noise, coastline detail |
-| 5 | sealevel | land % |
-| 6 | climate1 | axial tilt, star strength, monsoon, day length |
+| 4 | surface | surface level, detail noise, coastline detail, the sketch and brush strokes |
+| 5 | sealevel | land % (or the sketch's) |
+| 6 | climate1 | axial tilt, star strength, monsoon, day length, eccentricity, perihelion |
 | 7 | erosion | iterations, K, m, talus angle, sea level change |
 | 8 | climate | same as stage 6 |
 | 9 | hydrology | river threshold, lake evaporation |
@@ -209,7 +209,14 @@ frontend/src/
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
 | 12 | resources | abundance |
 | 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits |
-| 14 | history | centuries, turmoil |
+| 14 | nature | (nothing of its own: hazards and ecosystems from the terrain, climate and rivers) |
+| 15 | trade | (nothing of its own: the countries' goods and the road and sea network) |
+| 16 | history | centuries, turmoil |
+| 17 | faiths | first faiths, turmoil |
+
+Nature and trade are side stages: nothing after them reads them, so a job
+runs every stage up to the one it is asked for, not only that stage's
+ancestors.
 
 The planet radius is in every stage's key but those of surface and sealevel,
 so changing it reruns nearly everything.
@@ -226,7 +233,7 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | --- | --- | --- |
 | GET | `/api/schema` | every setting with its range and default, and the presets |
 | POST | `/api/plan` | stage keys for a recipe, and which are cached |
-| POST | `/api/jobs` | start a run (`through` defaults to `history`) |
+| POST | `/api/jobs` | start a run (`through` defaults to `faiths`) |
 | WS | `/api/jobs/{id}/events` | started, progress, frame, done, error, cancelled, finished |
 | DELETE | `/api/jobs/{id}` | cancel |
 | GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, planet radius, plate table, country and culture tables, place names, sights, ports, deposits, the resource table, Köppen classes, the number of months, the history (provinces, states that ever held land, and each era's states and events), stats |
@@ -235,11 +242,15 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | GET | `/api/stages/{key}/rivers` | river polylines |
 | GET | `/api/stages/{key}/roads` | road and sea lane polylines: `{roads, lanes}` |
 | GET | `/api/stages/{key}/route?from=3&to=57` | the shortest way by road and sea between two towns of a countries stage: `found`, `km`, `roadKm`, `seaKm`, the line, its `legs` (each `road` or `sea`, with its km and line) and the towns passed. A town's number is its place among the capitals (in table order) followed by the cities |
+| GET | `/api/stages/{key}/climate?lon=…&lat=…` | a climate chart: the twelve months' temperature and rain at the cell nearest a point of a final climate, its Köppen class, and its height when the terrain is cached |
+| GET | `/api/stages/{key}/flags/{id}.svg?w=120` | the flag of a country (countries key) or of a state of the past (history key) |
+| POST | `/api/explore` | the seed explorer: a recipe worked out coarsely through its sea level; answers a 320 × 160 thumbnail and the count of continents, islands and inland seas, the land share and the share of upland |
 | GET | `/api/preview.png?seed=…&landPct=…` | the planet of a recipe seen from space, 1200×630, for link previews. Generates the world if it has to |
 | GET | `/api/export?key=…&kind=full\|recipe&frames=1` | download |
 | GET | `/api/export/heightmap?key=…&size=4096` | 16-bit PNG heightmap; size is 2048, 4096 or 8192 |
 | GET | `/api/export/vector?key=…&format=svg\|geojson` | the map as a drawing or as map data |
-| GET | `/api/export/atlas?key=…&style=parchment\|ink\|hex&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40&title=…` | a printable page as an SVG sized in mm; see [Atlas print](#atlas-print). Every argument but the key is optional |
+| GET | `/api/export/atlas?key=…&style=parchment\|ink\|hex&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40&title=…&flags=1` | a printable page as an SVG sized in mm; see [Atlas print](#atlas-print). Every argument but the key is optional |
+| GET | `/api/export/gazetteer?key=…&format=html\|md` | the world as a book of its countries; see [Gazetteer](#gazetteer) |
 | POST | `/api/import` | multipart upload of a `.planet` or recipe |
 | GET | `/api/biomes/default` | the biome table in use |
 | GET | `/api/habitability/default` | the habitability curves file in use |
@@ -688,7 +699,7 @@ that era's states.
 
 ## Taking the world elsewhere
 
-The Save menu has five exports besides the `.planet` file:
+The Save menu has seven exports besides the `.planet` file:
 
 | Export | What you get |
 | --- | --- |
@@ -697,6 +708,7 @@ The Save menu has five exports besides the `.planet` file:
 | Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, sea routes, roads, borders, towns, ports, sights, deposits and names. River and range names follow their line on a `textPath` |
 | Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `land`, `lake`, `country`, `coast`, `lakeshore`, `border`, `river`, `road`, `sealane`, `capital`, `city`, `port`, `place` (a named piece of geography, with its `type`), `nameline` (the line a river's or range's name follows), `sight` (with its `type` and `note`) or `deposit` (with its `type`, ore, coal or salt, and its `note`) |
 | Atlas print | A page to print or hang up: a parchment, ink or hex-grid map on a sheet from A4 to A0, as SVG or PNG. See [Atlas print](#atlas-print) |
+| Gazetteer | One HTML page, or Markdown, describing every country. See [Gazetteer](#gazetteer) |
 
 In the GeoJSON, land, lakes and countries are `MultiPolygon`s, ready to fill
 in a GIS: outer rings anticlockwise and holes clockwise, as RFC 7946 asks.
@@ -739,6 +751,22 @@ software that ignores filters prints it with clean lines and plain paper.
 Mountains are land at least 1,700 m above the sea, or 800 m where it drops
 20 m a km to a neighbour; hills are 950 m, or 300 m and 8 m a km.
 
+With *Flags over the country names* ticked (the default) each country's flag
+stands above its name, where there is room.
+
+### Gazetteer
+
+**Gazetteer** in the Save menu writes the world up as a book: a summary of
+the world, then a section for each country, the most populous first, with its
+flag, capital and people, land, language, neighbours, highest point and
+longest river, the climate of its capital (Köppen zone, a chart of the twelve
+months), what it exports and imports and with whom it trades most, its faith,
+the natural hazards over a twentieth or more of its land, and its share of
+the world's resources; and at the end the faiths with when they began. The
+HTML page is self-contained (flags and charts are drawn inline) and prints on
+plain paper; **Gazetteer as text** is the same in Markdown, without the
+flags.
+
 ## Shared links
 
 The recipe is the query string of the address (`/?seed=vesper&landPct=40`),
@@ -757,6 +785,99 @@ Chat apps fetch the picture from their own servers, so the site must be
 reachable from the internet, and the tags must carry its public address.
 Behind a proxy that sets `X-Forwarded-Proto` and passes `Host` this works by
 itself; otherwise start the server with `-public-url`.
+
+## Seeing more of a world
+
+**Climate charts.** With a final climate, the readout under the pointer or the
+pin draws the twelve months there: rain as bars, temperature as a line, with
+the Köppen zone. A country's card shows the chart of its capital.
+
+**Flags.** Every country has a flag, drawn from the world's seed and the
+country's key (so renaming it keeps the flag): its colours, a layout and
+perhaps a charge (a star, a sun, a tree, a mountain, waves…) chosen by what
+its land is like. Countries of one culture share a family of layouts. The
+states of the past fly flags too, and a state that lasts to today flies its
+country's. Flags are on the card, in the Countries and History keys and,
+optionally, on atlas pages.
+
+**Colours and patterns.** Under Display, *Colours* switches to a palette safe
+for every kind of colour vision (Okabe–Ito for categories, blue to orange
+ramps for temperature and rain), and *Patterns* lays small glyphs over the
+category layers (pines on taiga, palms on rainforest, tufts on grassland, dots
+on desert, snowflakes on ice, waves on wetland, hatching and the like), so a
+class can be told by its shape as well as its colour. The key shows them.
+
+**Orbit.** *Eccentricity* (0 to 0.4, default 0) and *Perihelion* (the
+season of the closest approach, advanced) are Climate settings. The year is
+timed by Kepler's law: the planet moves faster near the star, so the seasons
+differ in length, and the light at perihelion is stronger. At 0 nothing
+changes.
+
+**Hazards and ecosystems** (the nature stage). The *Natural hazards* layer
+shows volcanoes (along active arcs beside trenches, over hotspots and in
+rifts), earthquakes (along converging and sliding plate edges), tropical
+cyclones (spreading from warm seas between 5° and 30°, fading inland) and
+floods (beside big rivers on low ground and on low coasts, more where the rain
+is seasonal). A place is drawn by its greatest risk from 0.4 up; the readout
+gives each risk. *Reefs, kelp and permafrost* shows coral reefs (shallow seas
+whose coldest month is 19 °C or more, away from muddy river mouths), kelp
+forests (shallow cool seas), mangroves (warm wet shores) and permafrost (mean
+year −2 °C or colder, without ice).
+
+**Trade** (the trade stage). Each country makes grain (from its habitable land
+and soil), timber (its forests), fish (its shallow coastal seas), ore, coal
+and salt (its deposits), and needs some of each for its people. Surpluses go
+to needs by a gravity model over the roads between capitals and the sea lanes,
+sea legs costing about a third of land ones. The *Trade* switch draws the
+busiest legs, coloured by the good they carry most of and wider for more; the
+card lists a country's exports, imports and main partners.
+
+**Faiths** (the faiths stage, after the history). *First faiths* (1 to 8,
+default 3) are founded in the most populous seats of the first era, of
+different peoples where it can. Each era they spread from province to
+province, pulled by the faith of the state that holds a province and of its
+neighbours; with turmoil, states convert and faiths split in schisms
+("Reformed …", "Northern …", "… of Kel"). The *Religion* layer follows the
+history timeline; faith events join the era's events; the card gives a
+country's faith and its share.
+
+**Sculpt.** The brush button beside the measure tool opens the Sculpt panel.
+Drag on the planet to draw (hold Shift to turn it instead):
+
+- *Land* and *Sea* paint a sketch of where the continents go, on a 2° grid.
+  With a sketch, land is what was painted: the terrain is raised or lowered
+  to match it, the drawn coast eased over a few degrees and then roughened by
+  the usual detail, and the sea level fitted to the sketch's own land share
+  instead of land %. *Start from this world* copies the land on screen into
+  the sketch, to edit rather than draw from nothing; islands smaller than a
+  few cells blur away.
+- *Raise*, *Lower* and *Peaks* are strokes that lift or sink the ground along
+  their path by the height set (Peaks a broken crest of mountains), before
+  erosion wears them into real valleys and ridges.
+
+Both go into the recipe (the sketch as runs of a 180 × 90 grid, the strokes
+as JSON), so a sculpted world is still one link. Press Generate to grow the
+world from them; *Undo stroke* and the clear buttons take them back. The
+seed explorer sets the sketch aside, and picking a seed there drops it.
+
+**Seed explorer.** The grid button beside the dice looks at eight random
+seeds at a time with your other settings: the plates and drift at their own
+detail, so the continents are the ones Generate makes, and the surface at the
+coarsest level (about 55 km). Each comes as a small map with its land share,
+continents (a landmass of 1% of the globe or more), islands, inland seas and
+the share of its land 1,500 m or more above the sea before erosion. Filters
+narrow them (one continent, 2–3, 4 or more; few or many islands; with or
+without inland seas; gentle or rugged), and looking goes on until eight match
+or 48 were tried. *Generate this one* takes the seed; its drift is already
+cached.
+
+**Clouds.** The *Clouds* switch draws clouds over the globe and the map. The
+cover follows the rain of the month picked (or of the year): mostly cloud
+where much rain falls, a few wisps over deserts. The clouds are fractal noise
+carried along by the wind of the half-year, so they drift as you watch (held
+still with reduced motion), cast shadows offset away from the star, and hide
+the town lights on the night side. With Night on, the edge of the day glows
+warm, on the ground and in the air at the limb.
 
 ## Tests
 
@@ -797,8 +918,10 @@ region's towns are the world's, not new ones); plates keep their
 speed in cm a year whatever the planet's size, so very small planets are not
 offered; a month's rain is fitted from three states of the moisture model
 rather than run twelve times, so it rises and falls once a half-year and
-cannot show a monsoon that arrives late; resources are only where they
-lie: nothing is mined, traded or used up; and the history moves borders, not
+cannot show a monsoon that arrives late; resources are traded but not mined
+or used up, and trade does not feed back into the history or the countries;
+clouds are drawn, not simulated, and do not change the climate; and the
+history moves borders, not
 people: each era's towns are those of today, the people are counted as they
 live today, and land no country holds today was never held by a state of the
 past.

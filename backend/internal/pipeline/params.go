@@ -8,6 +8,7 @@ import (
 
 	"planet/internal/geo"
 	"planet/internal/rng"
+	"planet/internal/sculpt"
 )
 
 // Params is the full recipe of a world. Same seed + same params = same world.
@@ -48,12 +49,18 @@ type Params struct {
 	DetailAmplitude float64 `json:"detailAmplitude"`
 	DetailOctaves   int     `json:"detailOctaves"`
 	CoastDetail     float64 `json:"coastDetail"`
+	// Sketch is a land mask drawn by hand and Brushes the terrain strokes,
+	// as the sculpt package writes them; "" for none.
+	Sketch  string `json:"sketch"`
+	Brushes string `json:"brushes"`
 
 	// climate
 	AxialTilt    float64 `json:"axialTilt"`
 	StarStrength float64 `json:"starStrength"`
 	Monsoon      float64 `json:"monsoon"`
 	DayLength    float64 `json:"dayLength"`
+	Eccentricity float64 `json:"eccentricity"`
+	Perihelion   float64 `json:"perihelion"`
 
 	// erosion
 	ErosionIterations int     `json:"erosionIterations"`
@@ -116,6 +123,9 @@ type Params struct {
 	HistoryCenturies int     `json:"historyCenturies"`
 	HistoryTurmoil   float64 `json:"historyTurmoil"`
 
+	// faiths
+	FaithCount int `json:"faithCount"`
+
 	// ImportID ties a recipe to one uploaded .planet file (a hash of its
 	// content). It is part of every stage key, so uploaded data can never be
 	// served to someone generating the same seed and settings.
@@ -170,9 +180,14 @@ var specs = []ParamSpec{
 	{Key: "detailOctaves", Label: "Detail noise octaves", Stage: "surface", Kind: "int", Min: 1, Max: 10, Step: 1, Default: 6},
 	{Key: "coastDetail", Label: "Coastline detail", Stage: "surface", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.6, Hint: "0 follows the tectonic cells; higher values break their edges into bays, capes and islands"},
 
+	{Key: "sketch", Label: "Sketch", Stage: "surface", Kind: "text", Default: "", Hidden: true},
+	{Key: "brushes", Label: "Brushes", Stage: "surface", Kind: "text", Default: "", Hidden: true},
+
 	{Key: "axialTilt", Label: "Axial tilt (°)", Stage: "climate", Kind: "number", Min: 0, Max: 60, Step: 0.5, Default: 23.5},
 	{Key: "starStrength", Label: "Star strength", Stage: "climate", Kind: "number", Min: 0.7, Max: 1.3, Step: 0.01, Default: 1.0, Hint: "1 % is worth about 1.2 °C; below about 0.9 the planet freezes over"},
 	{Key: "dayLength", Label: "Day length (hours)", Stage: "climate", Kind: "number", Min: 6, Max: 240, Step: 1, Default: 24.0, Hint: "a faster spin gives more and narrower wind belts and colder poles; a slow one evens the heat out"},
+	{Key: "eccentricity", Label: "Orbit eccentricity", Stage: "climate", Kind: "number", Min: 0, Max: 0.4, Step: 0.005, Default: 0, Hint: "0 is a circle; Earth 0.017, Mars 0.093. The planet is nearer its star for part of the year, and the season there is shorter and stronger"},
+	{Key: "perihelion", Label: "Perihelion (°)", Stage: "climate", Kind: "number", Min: 0, Max: 360, Step: 1, Default: 283, Advanced: true, Hint: "where in the year the planet is nearest its star, from the northern spring equinox: 90 at the northern summer solstice, 270 at the northern winter one (Earth 283)"},
 	{Key: "monsoon", Label: "Monsoon pull", Stage: "climate", Kind: "number", Min: 0, Max: 2, Step: 0.05, Default: 1.0, Advanced: true, Hint: "summer winds drawn toward hot continents"},
 
 	{Key: "erosionIterations", Label: "Iterations", Stage: "erosion", Kind: "int", Min: 0, Max: 60, Step: 1, Default: 20},
@@ -223,6 +238,7 @@ var specs = []ParamSpec{
 	{Key: "edits", Label: "Edits", Stage: "countries", Kind: "text", Default: "", Hidden: true},
 
 	{Key: "historyCenturies", Label: "Centuries", Stage: "history", Kind: "int", Min: 0, Max: 50, Step: 1, Default: 20, Hint: "how far back the history reaches, in half-century steps; 0 writes none"},
+	{Key: "faithCount", Label: "First faiths", Stage: "faiths", Kind: "int", Min: 1, Max: 8, Step: 1, Default: 3, Hint: "the faiths preached at the dawn of the history; more begin later, and some break apart"},
 	{Key: "historyTurmoil", Label: "Turmoil", Stage: "history", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often states conquer each other, break apart and gather into empires; 0 only lets them grow"},
 }
 
@@ -291,7 +307,18 @@ func Normalize(p Params) Params {
 		out.Seed = out.Seed[:200]
 	}
 	out.Edits = CanonicalEdits(p.Edits)
+	out.Sketch = sculpt.Canonical(p.Sketch)
+	out.Brushes = sculpt.CanonicalBrushes(p.Brushes)
 	return out
+}
+
+// LandTarget is the land share in percent the sea level is fitted to: the
+// sketch's own where one is drawn, else the land % setting.
+func (p Params) LandTarget() float64 {
+	if s, err := sculpt.ParseSketch(p.Sketch); err == nil && s != nil {
+		return 100 * s.LandFrac()
+	}
+	return p.LandPct
 }
 
 // MasterSeed hashes the seed text to the uint64 every stream derives from.

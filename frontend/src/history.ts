@@ -116,6 +116,12 @@ export function eraLegend(history: HistoryData, era: number): string[] {
   return lines;
 }
 
+/** The polities whose flags the key shows for an era: its largest states, at most n of them. */
+export function eraFlags(history: HistoryData, era: number, n = 8): { id: number; name: string }[] {
+  const states = [...(history.eras[era]?.states ?? [])].sort((a, b) => b.areaKm2 - a.areaKm2).slice(0, n);
+  return states.map((s) => ({ id: s.polity, name: history.polities[s.polity - 1]?.name ?? '' }));
+}
+
 /** What the timeline needs: years ago of each past era, a note per stop (the present last), and what happened at each. */
 export function timelineEras(history: HistoryData | undefined): { years: number[]; notes: string[]; events: TimelineEvent[][] } {
   if (!history || history.eras.length < 2) return { years: [], notes: [], events: [] };

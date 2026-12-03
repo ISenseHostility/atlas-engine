@@ -20,6 +20,7 @@
           <input id="seed" type="text" spellcheck="false" autocomplete="off" autocapitalize="off">
         </label>
         <button id="random-seed" class="btn icon" type="button" aria-label="Pick a random seed" title="Pick a random seed" data-icon="dice"></button>
+        <button id="explore-seeds" class="btn icon" type="button" aria-label="Explore seeds: many worlds side by side" title="Explore seeds: many worlds side by side" data-icon="grid"></button>
         <button id="copy-link" class="btn icon" type="button" aria-label="Copy a link to this planet" title="Copy a link to this planet" data-icon="link"></button>
         <p id="pill" class="pill" data-state="idle"><i></i><span id="pill-text"></span></p>
         <div class="topbar-actions">
@@ -45,6 +46,8 @@
               <button type="button" role="menuitem" data-save="svg"><b>Map drawing</b><small>.svg with coast, countries, rivers, roads, towns and names.</small></button>
               <button type="button" role="menuitem" data-save="geojson"><b>Map data</b><small>.geojson of the same, for QGIS and other map software.</small></button>
               <button type="button" role="menuitem" data-save="atlas"><b>Atlas print…</b><small>Parchment, ink or hex map on a sheet from A4 to A0, as SVG or PNG.</small></button>
+              <button type="button" role="menuitem" data-save="gazetteer"><b>Gazetteer</b><small>.html book of every country: flag, people, climate, trade, faith, dangers. Prints well.</small></button>
+              <button type="button" role="menuitem" data-save="gazetteer-md"><b>Gazetteer as text</b><small>.md of the same, for wikis and notes.</small></button>
             </div>
           </div>
           <button id="cancel" class="btn" type="button" disabled>Cancel</button>
@@ -65,6 +68,7 @@
             <section id="ruler" aria-label="Measure between two towns" aria-live="polite" hidden></section>
             <section id="editor" aria-label="Edit names and capitals" hidden></section>
             <section id="region-tool" aria-label="Regional zoom" aria-live="polite" hidden></section>
+            <section id="sculpt-tool" aria-label="Sculpt the planet" hidden></section>
             <section id="probe" aria-label="Under the cursor" hidden></section>
           </div>
         </div>
@@ -77,6 +81,7 @@
               <button id="key-toggle" class="btn icon" type="button" aria-label="Map key" title="Map key" aria-pressed="false" aria-controls="legend" data-icon="key"></button>
               <button id="measure-toggle" class="btn icon" type="button" aria-label="Measure between two towns" title="Measure between two towns" aria-pressed="false" aria-controls="ruler" data-icon="ruler"></button>
               <button id="region-toggle" class="btn icon" type="button" aria-label="Zoom in on a region at finer detail" title="Zoom in on a region at finer detail" aria-pressed="false" aria-controls="region-tool" data-icon="region"></button>
+              <button id="sculpt-toggle" class="btn icon" type="button" aria-label="Sculpt: sketch the land and paint the terrain" title="Sculpt: sketch the land and paint the terrain" aria-pressed="false" aria-controls="sculpt-tool" data-icon="brush"></button>
               <button id="edit-toggle" class="btn icon" type="button" aria-label="Edit names and capitals" title="Edit names and capitals" aria-pressed="false" aria-controls="editor" data-icon="pencil" hidden></button>
               <div id="zoom" role="group" aria-label="Zoom">
                 <button id="zoom-in" class="btn icon" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>

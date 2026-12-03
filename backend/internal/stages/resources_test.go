@@ -267,8 +267,9 @@ func TestAbundanceDrawsMoreLand(t *testing.T) {
 	pipe := stages.New()
 	k0, k1 := pipe.Keys(base), pipe.Keys(plenty)
 	for stage := range k0 {
-		// The countries will read the resources, and the history the countries; nothing else does.
-		if changed := k0[stage] != k1[stage]; stage != "countries" && stage != "history" && changed != (stage == "resources") {
+		// The countries and the trade read the resources, and the history and the faiths the countries; nothing else does.
+		downstream := stage == "countries" || stage == "trade" || stage == "history" || stage == "faiths"
+		if changed := k0[stage] != k1[stage]; !downstream && changed != (stage == "resources") {
 			t.Fatalf("stage %s: key changed = %v after a change of abundance", stage, changed)
 		}
 	}

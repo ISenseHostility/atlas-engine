@@ -6,6 +6,7 @@ import { api, type JobEvent, type Manifest, type Params, type Plan, type River, 
 import { atlasFileName, atlasURL, rasterize, visibleBounds } from './atlas';
 import { createAtlasDialog } from './ui/atlasdialog';
 import { capturePicture } from './capture';
+import { chartCaption, chartSpot, climateChartSVG, type ClimateChart } from './climatechart';
 import { addCapital, cleanName, describeEdits, moveCapital, parseEdits, rename, serialiseEdits, type EditLine, type Edits } from './edits';
 import { Globe } from './globe/globe';
 import { Map2D } from './map2d/map2d';
@@ -30,18 +31,26 @@ import {
   withPortFlags,
   type MapLabel,
 } from './countries';
-import { eraAt, eraLayer, eraLegend, eraPalette, eraReadout, eraRows, presentPalette, timelineEras } from './history';
+import { eraAt, eraFlags, eraLayer, eraLegend, eraPalette, eraReadout, eraRows, presentPalette, timelineEras } from './history';
 import { lightsTexture } from './lights';
 import { greatCircle, listTowns, nearestTown, RADIUS_KM, routeLegs, worldRadiusKm, type Town } from './measure';
-import { MONTH_RAIN_SCALE, monthDeclination, monthLayer, monthRainLabels, MONTHS, monthShown } from './months';
+import { MONTH_RAIN_SCALE, monthDeclination, monthLayer, monthRainLabels, MONTHS, monthSeason, monthShown } from './months';
 import { LabelOverlay } from './overlays/labels';
 import { MeasureOverlay } from './overlays/measure';
 import { RegionOverlay } from './overlays/region';
+import { SculptOverlay } from './overlays/sculpt';
+import { arcDeg, extend, parseStrokes, Sketch, STRENGTH, strokesText, type Stroke, type Tool as SculptTool } from './sculpt';
+import { TradeOverlay } from './overlays/trade';
+import { tradeRows } from './trade';
+import { countryFaithText, faithColor, faithLayer, faithLegend, faithStep, withFaithEvents } from './faiths';
 import { CapitalOverlay, LaneOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overlays/rivers';
 import { DEFAULT_REGION, regionOutline, regionSizes, worldCellKm } from './region';
 import { namedNear, namedThings, thingsByKey, type Named } from './renames';
+import { CVD_ECOSYSTEMS, CVD_HAZARDS, ECO_PATTERNS, HAZARD_KEYS, HAZARD_PATTERNS, hazardReadout, natureLegend } from './nature';
 import { depositNear, RESOURCE_KEYS, resourceLegend, resourceReadout } from './resources';
-import { createUniforms, hexToRGB, Mode, paletteTexture, plateColor } from './shading';
+import { createUniforms, hexToRGB, Mode, paletteTexture, patternMapTexture, plateColor } from './shading';
+import { biomePattern, cyclePattern, drawAtlas, koppenPattern, LIMIT_PATTERNS, RESOURCE_PATTERNS } from './patterns';
+import { CVD_CATEGORY, CVD_LIMITS, CVD_RESOURCES, cvdBiome, cvdKoppen, RAMPS } from './palettes';
 import { buildIndex, scaleFor, search, type Found } from './search';
 import { applyPreset, decodeRecipe, presetOf, readRecipe, recipeURL, type ParamValues } from './state';
 import { sampleCategory, sampleScalar, TextureStore, type Layer } from './textures';
@@ -55,6 +64,8 @@ import { attachMenu } from './ui/menu';
 import { Pipeline } from './ui/pipeline';
 import { formatWhole, Probe } from './ui/probe';
 import { RegionPanel } from './ui/regionpanel';
+import { SculptPanel } from './ui/sculptpanel';
+import { createSeedExplorer } from './ui/explorer';
 import { RegionView } from './ui/regionview';
 import { Ruler, type RoadAnswer } from './ui/ruler';
 import { Settings } from './ui/settings';
@@ -76,8 +87,11 @@ const STAGE_TEXT: Record<string, string> = {
   biomes: 'Classifying biomes',
   habitability: 'Scoring habitability',
   resources: 'Finding resources',
+  nature: 'Mapping hazards and ecosystems',
+  trade: 'Working out the trade',
   countries: 'Drawing countries',
   history: 'Writing the history',
+  faiths: 'Spreading the faiths',
 };
 
 const ELEVATION = { min: -12000, max: 12000 };
@@ -185,17 +199,24 @@ async function boot(): Promise<void> {
     borders: false,
     roads: false,
     lanes: false,
+    trade: false,
     names: true,
     sights: true,
     deposits: false,
     night: false,
+    clouds: false,
     // Off until picked: choosing the Wind or Ocean currents layer switches its streaks on.
     flow: false,
     currents: false,
     flowStyle: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'arrows' : 'particles',
     textureSize: 2048,
+    palette: 'standard',
+    patterns: false,
   };
   const viewDefaults: ViewState = { ...view };
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Whether the cloud textures for the picture on screen have loaded.
+  let cloudsReady = false;
   const world = { keys: {} as Record<string, string>, manifests: new Map<string, Manifest>(), liveMyr: [] as number[], liveSea: [] as number[] };
   let plan: Plan | null = null;
   let job: { id: string; stop: () => void; started: number } | null = null;
@@ -231,6 +252,16 @@ async function boot(): Promise<void> {
   // The edit tool: whether it is out, what was picked, the names things had before they were renamed here, and the list of edits in words.
   const edit = { on: false, target: null as EditTarget | null, before: {} as Record<string, string>, lines: [] as EditLine[], linesFor: null as string | null };
   // The regional zoom: whether its tool is out, the middle of the square picked (degrees), how big and how fine, and the request on its way.
+  // The Sculpt tool: the brush, and what is drawn but not yet in the recipe.
+  const sculpt = {
+    on: false,
+    tool: 'land' as SculptTool,
+    size: 6,
+    strength: STRENGTH.mountains,
+    sketch: Sketch.parse(String(params.sketch ?? '')),
+    strokes: parseStrokes(String(params.brushes ?? '')),
+    drawing: null as { id: number; stroke: Stroke | null; last: [number, number] | null } | null,
+  };
   const regionTool = { on: false, centre: null as [number, number] | null, sizeKm: DEFAULT_REGION.sizeKm, size: DEFAULT_REGION.size, busy: null as AbortController | null, error: '' };
   const RAD = Math.PI / 180;
 
@@ -259,6 +290,15 @@ async function boot(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const uniforms = createUniforms();
+  // The glyphs laid over category layers, drawn once.
+  {
+    const atlas = document.createElement('canvas');
+    drawAtlas(atlas);
+    const texture = new THREE.CanvasTexture(atlas);
+    texture.generateMipmaps = false;
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    uniforms.uPatternAtlas.value = texture;
+  }
   const globe = new Globe(canvas, uniforms);
   const map = new Map2D(canvas, uniforms);
   const store = new TextureStore(renderer.extensions.has('OES_texture_float_linear'));
@@ -267,8 +307,10 @@ async function boot(): Promise<void> {
   const capitalOverlay = new CapitalOverlay();
   const roadOverlay = new RoadOverlay();
   const laneOverlay = new LaneOverlay();
+  const tradeOverlay = new TradeOverlay();
   const measureOverlay = new MeasureOverlay();
   const regionOverlay = new RegionOverlay();
+  const sculptOverlay = new SculptOverlay();
   // Names sit in their own layer between the picture and the controls.
   const labelRoot = document.createElement('div');
   labelRoot.className = 'map-labels';
@@ -292,7 +334,7 @@ async function boot(): Promise<void> {
 
   function rebuildOverlays(): void {
     const parent = view.view === 'globe' ? globe.overlays : map.overlays;
-    parent.add(riverOverlay.group, laneOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, regionOverlay.group, windOverlay.group, currentOverlay.group);
+    parent.add(riverOverlay.group, laneOverlay.group, tradeOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, regionOverlay.group, sculptOverlay.group, windOverlay.group, currentOverlay.group);
     const proj = projector();
     const final = frameIndex === null;
 
@@ -326,6 +368,9 @@ async function boot(): Promise<void> {
     } else {
       laneOverlay.clear();
     }
+    const trade = world.manifests.get('trade');
+    if (view.trade && finished && !past && trade?.trade && trade.goods) tradeOverlay.build(trade.trade.links, trade.goods, proj, resolution);
+    else tradeOverlay.clear();
     if (measuring && measure.ends.length) {
       const [a, b] = measure.ends;
       const legs = typeof measure.road === 'object' && measure.road ? routeLegs(measure.road) : [];
@@ -338,6 +383,12 @@ async function boot(): Promise<void> {
       regionOverlay.build(regionOutline(lon, lat, regionSizeKm(), radiusKm()), proj, resolution);
     } else {
       regionOverlay.clear();
+    }
+    if (sculpt.on) {
+      const live = sculpt.drawing?.stroke;
+      sculptOverlay.build(sculpt.sketch, live ? [...sculpt.strokes, live] : sculpt.strokes, proj, resolution);
+    } else {
+      sculptOverlay.clear();
     }
     // Countries and towns are named with their borders; the geography by its own switch.
     const withBorders = !!political?.countries && final && (shown.borders || measuring || editing);
@@ -399,6 +450,9 @@ async function boot(): Promise<void> {
     uniforms.uSunAmount.value = view.sunlight;
     uniforms.uGraticule.value = view.graticule ? 1 : 0;
     uniforms.uNight.value = view.night ? 1 : 0;
+    uniforms.uCvd.value = view.palette === 'cvd' ? 1 : 0;
+    uniforms.uPatterns.value = view.patterns ? 1 : 0;
+    uniforms.uClouds.value = view.clouds && cloudsReady ? 1 : 0;
     applySun();
     globe.night = map.night = view.night;
     globe.controls.enabled = view.view === 'globe';
@@ -410,7 +464,9 @@ async function boot(): Promise<void> {
   function applySun(): void {
     const tilt = (Number(params.axialTilt) * Math.PI) / 180;
     const month = monthNow();
-    globe.declination = month !== null ? monthDeclination(tilt, month) : view.season === 'A' ? tilt : view.season === 'B' ? -tilt : 0;
+    const e = Number(params.eccentricity) || 0;
+    const peri = ((Number(params.perihelion) || 0) * Math.PI) / 180;
+    globe.declination = month !== null ? monthDeclination(tilt, month, e, peri) : view.season === 'A' ? tilt : view.season === 'B' ? -tilt : 0;
     map.declination = globe.declination;
   }
 
@@ -427,8 +483,10 @@ async function boot(): Promise<void> {
     capitalOverlay.setResolution(resolution);
     roadOverlay.setResolution(resolution);
     laneOverlay.setResolution(resolution);
+    tradeOverlay.setResolution(resolution);
     measureOverlay.setResolution(resolution);
     regionOverlay.setResolution(resolution);
+    sculptOverlay.setResolution(resolution);
   }
   new ResizeObserver(resize).observe(canvas.parentElement!);
   resize();
@@ -454,6 +512,12 @@ async function boot(): Promise<void> {
     coal: Layer | null;
     salt: Layer | null;
     soil: Layer | null;
+    faith: Layer | null;
+    volcano: Layer | null;
+    earthquake: Layer | null;
+    cyclone: Layer | null;
+    flood: Layer | null;
+    eco: Layer | null;
     country: Layer | null;
     plate: Layer | null;
     plateStage: string;
@@ -475,6 +539,12 @@ async function boot(): Promise<void> {
     coal: null,
     salt: null,
     soil: null,
+    faith: null,
+    volcano: null,
+    earthquake: null,
+    cyclone: null,
+    flood: null,
+    eco: null,
     country: null,
     plate: null,
     plateStage: '',
@@ -500,6 +570,49 @@ async function boot(): Promise<void> {
     if (!pin || !shown.elevation) return null;
     return view.view === 'globe' ? globe.screen(pin[0], pin[1], lift(pin[0], pin[1]) + 0.012) : map.screen(pin[0], pin[1]);
   };
+
+  // ---- climate charts: the year at a place, asked of the server one place at a time ----
+  const charts = new Map<string, ClimateChart | null>();
+  const chartLoads = new Map<string, Promise<ClimateChart | null>>();
+  /** The chart of the final climate at a place, degrees; null where there is none (no months, or the server could not say). */
+  function loadChart(lonDeg: number, latDeg: number): Promise<ClimateChart | null> {
+    const key = world.keys.climate;
+    if (!key || manifest('climate')?.months !== MONTHS) return Promise.resolve(null);
+    const spot = `${key}/${chartSpot(lonDeg, latDeg)}`;
+    if (charts.has(spot)) return Promise.resolve(charts.get(spot)!);
+    let load = chartLoads.get(spot);
+    if (!load) {
+      load = api.climate(key, lonDeg, latDeg).then(
+        (c) => c,
+        () => null,
+      );
+      chartLoads.set(spot, load);
+      void load.then((c) => {
+        chartLoads.delete(spot);
+        // A few hundred charts are plenty to keep: the oldest go first.
+        if (charts.size > 500) charts.delete(charts.keys().next().value!);
+        charts.set(spot, c);
+      });
+    }
+    return load;
+  }
+  let chartTimer: number | undefined;
+  let chartWanted = '';
+  /** The chart for the readout: at once when it is known, else asked for once the pointer rests (undefined meanwhile). */
+  function probeChart(lonDeg: number, latDeg: number): ClimateChart | null | undefined {
+    const key = world.keys.climate;
+    if (!key || manifest('climate')?.months !== MONTHS) return null;
+    const spot = `${key}/${chartSpot(lonDeg, latDeg)}`;
+    if (charts.has(spot)) return charts.get(spot)!;
+    if (chartWanted !== spot) {
+      chartWanted = spot;
+      window.clearTimeout(chartTimer);
+      chartTimer = window.setTimeout(() => {
+        if (chartWanted === spot) void loadChart(lonDeg, latDeg).then(() => queueProbe());
+      }, 140);
+    }
+    return undefined;
+  }
 
   function readProbe(): void {
     const { elevation, sea } = shown;
@@ -540,6 +653,20 @@ async function boot(): Promise<void> {
       const amounts = Object.fromEntries(RESOURCE_KEYS.map((key) => [key, sampleScalar(probeData[key]!, lon, lat)]));
       rows.push(['Resources', resourceReadout(amounts)]);
     }
+    if (HAZARD_KEYS.every((key) => probeData[key])) {
+      const risk = Object.fromEntries(HAZARD_KEYS.map((key) => [key, sampleScalar(probeData[key]!, lon, lat)]));
+      rows.push(['Hazards', hazardReadout(risk)]);
+    }
+    if (probeData.faith && height >= 0) {
+      const id = sampleCategory(probeData.faith, lon, lat);
+      const faith = world.manifests.get('faiths')?.faiths?.faiths[id - 1];
+      if (faith && id > 0 && id < 255) rows.push(['Faith', faith.name]);
+    }
+    if (probeData.eco) {
+      const id = sampleCategory(probeData.eco, lon, lat);
+      const eco = world.manifests.get('nature')?.ecosystems?.find((d) => d.id === id);
+      if (eco) rows.push(['Ecosystem', eco.name]);
+    }
     const era = eraShown();
     const past = era !== null ? historyNow() : undefined;
     if (probeData.country && height >= 0 && past) {
@@ -579,6 +706,10 @@ async function boot(): Promise<void> {
       rows.push(['Plate', plate ? `${id} · ${plate.continental ? 'continental' : 'oceanic'}` : String(id)]);
     }
     probe.show(lon, lat, rows, !hovered);
+    // The year at this place, while the world on screen is the finished one.
+    const chart = frameIndex === null ? probeChart(lon / RAD, lat / RAD) : null;
+    if (chart === null) probe.setChart('', null);
+    else if (chart) probe.setChart(`${chart.lon},${chart.lat}`, climateChartSVG(chart), chartCaption(chart));
   }
 
   let probeQueued = false;
@@ -655,6 +786,10 @@ async function boot(): Promise<void> {
   });
 
   function renderFrame(): void {
+    // A glyph tile is about 22 pixels across wherever the view stands.
+    uniforms.uPatternScale.value = Math.max(scaleNow(), 0.01) / 22;
+    // The clouds drift on; with reduced motion they hold still.
+    if (view.clouds && !reducedMotion) uniforms.uCloudTime.value = performance.now() / 1000;
     windOverlay.update();
     currentOverlay.update();
     setDashes();
@@ -736,7 +871,23 @@ async function boot(): Promise<void> {
     const facts = political?.countries ? countryFacts(id, political.countries, political.cities, political.cultures, 5, cardExtras(political)) : null;
     if (!facts) return closeCard();
     const row = political!.countries!.find((r) => r.id === id);
-    card.show(facts, { country: canEdit && !!row?.key, capital: canEdit && !!row?.capitalKey });
+    card.show(facts, { country: canEdit && !!row?.key, capital: canEdit && !!row?.capitalKey }, api.flagURL(world.keys.countries, id, 72));
+    // The faith most of its people hold.
+    const faiths = manifest('faiths')?.faiths;
+    const faith = faiths ? countryFaithText(faiths.countries[id - 1], faiths.faiths) : null;
+    if (faith) card.addFacts([['Faith', faith[0], faith[1]]]);
+    // What it sells and buys, where the trade is worked out.
+    const trade = manifest('trade');
+    if (trade?.trade && trade.goods) {
+      const names = new Map(political!.countries!.map((r) => [r.id, r.name]));
+      card.addFacts(tradeRows(trade.trade.countries[id - 1], trade.goods, (c) => names.get(c) ?? ''));
+    }
+    // The climate of its capital, once the server has read it.
+    if (row) {
+      void loadChart(row.lon, row.lat).then((chart) => {
+        if (chart && card.country === id) card.setClimate(climateChartSVG(chart, 240, 104, `Climate at ${row.capital}`), chartCaption(chart), row.capital);
+      });
+    }
     // The outline is drawn from the country layer; when the shader does not hold it yet, the next redraw loads it.
     if (shown.countryLayer) uniforms.uSelected.value = id;
     else queueDisplay();
@@ -796,6 +947,7 @@ async function boot(): Promise<void> {
     if (on) {
       setEditing(false);
       setRegioning(false);
+      setSculpting(false);
     }
     measure.on = on;
     measure.ends = [];
@@ -931,6 +1083,7 @@ async function boot(): Promise<void> {
     if (on) {
       setMeasuring(false);
       setRegioning(false);
+      setSculpting(false);
     }
     if (edit.target) dropPin();
     edit.on = on;
@@ -1081,6 +1234,7 @@ async function boot(): Promise<void> {
     if (on) {
       setMeasuring(false);
       setEditing(false);
+      setSculpting(false);
       closeCard();
       dropPin();
     } else {
@@ -1132,6 +1286,155 @@ async function boot(): Promise<void> {
   }
 
   /** A click or a tap on the planet, in canvas pixels: a town for the measure tool, a name or a spot for the edit tool, else the country under it. */
+  // ---- the Sculpt tool: a sketch of the land, and strokes that shape the ground ----
+  const sculptButton = el<HTMLButtonElement>('sculpt-toggle');
+  const sculptPanel = new SculptPanel(el('sculpt-tool'), {
+    close: () => setSculpting(false),
+    tool: (tool) => {
+      sculpt.tool = tool;
+      if (tool !== 'land' && tool !== 'sea') sculpt.strength = STRENGTH[tool];
+      paintSculptTool();
+    },
+    size: (deg) => {
+      sculpt.size = deg;
+    },
+    strength: (m) => {
+      sculpt.strength = m;
+    },
+    copyWorld: () => {
+      const height = shown.elevation;
+      if (!height) return;
+      const sea = shown.sea;
+      sculpt.sketch.copy((lon, lat) => sampleScalar(height, lon * RAD, lat * RAD) > sea);
+      commitSculpt();
+    },
+    clearSketch: () => {
+      sculpt.sketch = new Sketch();
+      commitSculpt();
+    },
+    undoStroke: () => {
+      sculpt.strokes.pop();
+      commitSculpt();
+    },
+    clearStrokes: () => {
+      sculpt.strokes = [];
+      commitSculpt();
+    },
+  });
+
+  function paintSculptTool(): void {
+    if (!sculpt.on) sculptPanel.hide();
+    else
+      sculptPanel.show({
+        tool: sculpt.tool,
+        size: sculpt.size,
+        strength: sculpt.strength,
+        landFrac: sculpt.sketch.empty ? null : sculpt.sketch.landFrac(),
+        strokes: sculpt.strokes.length,
+        canCopy: !!shown.elevation,
+        pending: pipeline.groupStatus('surface') === 'changed',
+      });
+    queueOverlays();
+  }
+
+  function setSculpting(on: boolean): void {
+    if (on === sculpt.on) return;
+    if (on) {
+      setMeasuring(false);
+      setEditing(false);
+      setRegioning(false);
+      closeCard();
+      dropPin();
+      // What the recipe holds now: a reset or a new world may have changed it.
+      sculpt.sketch = Sketch.parse(String(params.sketch ?? ''));
+      sculpt.strokes = parseStrokes(String(params.brushes ?? ''));
+    }
+    sculpt.on = on;
+    sculpt.drawing = null;
+    sculptButton.setAttribute('aria-pressed', String(on));
+    stageEl.toggleAttribute('data-sculpt', on);
+    paintSculptTool();
+  }
+  sculptButton.addEventListener('click', () => setSculpting(!sculpt.on));
+
+  /** Writes what is drawn into the recipe and the address; Generate grows the world from it. */
+  function commitSculpt(): void {
+    const sketch = sculpt.sketch.text();
+    const brushes = strokesText(sculpt.strokes);
+    if (sketch !== params.sketch || brushes !== params.brushes) {
+      params.sketch = sketch;
+      params.brushes = brushes;
+      importId = null;
+      history.replaceState(null, '', recipeURL(location.pathname, params, defaults));
+      syncChrome();
+      queuePlan();
+    }
+    paintSculptTool();
+  }
+
+  /** One step of a drag with the Sculpt tool, at canvas pixels. */
+  function sculptAt(x: number, y: number): void {
+    const d = sculpt.drawing;
+    const at = pick(x, y);
+    if (!d || !at) return;
+    const lon = at[0] / RAD;
+    const lat = at[1] / RAD;
+    if (sculpt.tool === 'land' || sculpt.tool === 'sea') {
+      // Paint along the way from the last point, so a fast drag leaves no gaps.
+      const from = d.last ?? [lon, lat];
+      const steps = Math.max(1, Math.ceil(arcDeg(from[0], from[1], lon, lat) / Math.max(1, sculpt.size / 2)));
+      let changed = false;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
+        changed = sculpt.sketch.paint(from[0] + (lon - from[0]) * t, from[1] + (lat - from[1]) * t, sculpt.size, sculpt.tool === 'land') || changed;
+      }
+      d.last = [lon, lat];
+      if (changed) queueOverlays();
+      return;
+    }
+    d.stroke ??= { k: sculpt.tool, r: sculpt.size / 2, s: sculpt.strength, p: [] };
+    if (d.stroke.p.length < 400 && extend(d.stroke, lon, lat)) queueOverlays();
+  }
+
+  // A drag with the Sculpt tool out draws, rather than turning the planet:
+  // caught on the way down, before the globe or the map hear of it. Hold
+  // Shift (or use two fingers) to turn the planet as usual.
+  canvas.parentElement!.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!sculpt.on || e.target !== canvas || e.shiftKey || e.button !== 0 || sculpt.drawing) return;
+      if (job || starting) {
+        setStatus('Wait for the planet to finish before sculpting it.', 'info', 5);
+        return;
+      }
+      e.stopPropagation();
+      e.preventDefault();
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // A pointer the browser no longer tracks: the drag still draws while it stays over the planet.
+      }
+      sculpt.drawing = { id: e.pointerId, stroke: null, last: null };
+      const box = canvas.getBoundingClientRect();
+      sculptAt(e.clientX - box.left, e.clientY - box.top);
+    },
+    { capture: true },
+  );
+  canvas.addEventListener('pointermove', (e) => {
+    if (sculpt.drawing?.id !== e.pointerId) return;
+    const box = canvas.getBoundingClientRect();
+    sculptAt(e.clientX - box.left, e.clientY - box.top);
+  });
+  const endSculpt = (e: PointerEvent) => {
+    const d = sculpt.drawing;
+    if (d?.id !== e.pointerId) return;
+    sculpt.drawing = null;
+    if (d.stroke) sculpt.strokes.push(d.stroke);
+    commitSculpt();
+  };
+  canvas.addEventListener('pointerup', endSculpt);
+  canvas.addEventListener('pointercancel', endSculpt);
+
   function clickAt(x: number, y: number): void {
     const at = pick(x, y);
     if (regionTool.on) {
@@ -1256,6 +1559,11 @@ async function boot(): Promise<void> {
     let windURL: string | null = null;
     let currentURL: string | null = null;
     let palette: Map<number, RGBA> | null = null;
+    // The glyph laid over each category id, with Patterns on.
+    let glyphs: Map<number, number> | null = null;
+    const safe = view.palette === 'cvd';
+    /** The key's glyph for an entry: only shown with Patterns on. */
+    const keyGlyph = (g: number | undefined) => (view.patterns && g !== undefined && g >= 0 ? g : undefined);
     let missing = '';
     let landOnly = false;
     const frameOnly = 'Drift frames only show terrain, plates and crust type. Move the timeline to “Finished world” to see this layer.';
@@ -1287,12 +1595,16 @@ async function boot(): Promise<void> {
         }
         mode = Mode.biome;
         catURL = layerURL('biomes', 'biome');
-        palette = new Map(biomes.map((b) => [b.id, [...hexToRGB(b.color), /ocean|shelf/i.test(b.name) ? 0 : 255] as RGBA]));
+        const biomeColour = (b: { name: string; color: string }) => (safe ? cvdBiome(b.name, b.color) : b.color);
+        palette = new Map(biomes.map((b) => [b.id, [...hexToRGB(biomeColour(b)), /ocean|shelf/i.test(b.name) ? 0 : 255] as RGBA]));
+        glyphs = new Map(biomes.map((b) => [b.id, biomePattern(b.name)]));
         const share = (manifest('biomes')?.stats?.sharePct ?? {}) as Record<string, number>;
         drawLegend = () =>
           legend.swatches(
             'Biomes',
-            biomes.filter((b) => share[b.name] !== undefined).map((b) => ({ id: b.id, name: b.name, color: b.color, note: `${share[b.name].toFixed(1)}%` })),
+            biomes
+              .filter((b) => share[b.name] !== undefined)
+              .map((b) => ({ id: b.id, name: b.name, color: biomeColour(b), note: `${share[b.name].toFixed(1)}%`, pattern: keyGlyph(biomePattern(b.name)) })),
           );
         break;
       }
@@ -1313,11 +1625,19 @@ async function boot(): Promise<void> {
           drawLegend = () => legend.ramp('Habitability · grey has no score', ['#1c1714', '#4a2b17', '#8c4f1c', '#d68a2b', '#ffd67a'], ['0 · poor', '0.5', '1 · good']);
         } else {
           mode = Mode.category;
-          palette = new Map([...LIMITS, UNSCORED].map((l) => [l.id, opaque(l.color)]));
+          const limitColour = (l: (typeof LIMITS)[number]) => (safe ? CVD_LIMITS[l.key] : l.color);
+          palette = new Map([...LIMITS.map((l) => [l.id, opaque(limitColour(l))] as [number, RGBA]), [UNSCORED.id, opaque(UNSCORED.color)]]);
+          glyphs = new Map(LIMITS.map((l) => [l.id, LIMIT_PATTERNS[l.key]]));
           const share = (habitability.stats?.limitedByPct ?? {}) as Record<string, number>;
           drawLegend = () =>
             legend.swatches('What holds each place back', [
-              ...LIMITS.map((l) => ({ id: l.id, name: l.name, color: l.color, note: share[l.key] === undefined ? undefined : `${share[l.key].toFixed(1)}%` })),
+              ...LIMITS.map((l) => ({
+                id: l.id,
+                name: l.name,
+                color: limitColour(l),
+                note: share[l.key] === undefined ? undefined : `${share[l.key].toFixed(1)}%`,
+                pattern: keyGlyph(LIMIT_PATTERNS[l.key]),
+              })),
               UNSCORED,
             ]);
         }
@@ -1335,7 +1655,8 @@ async function boot(): Promise<void> {
           catURL = eraURL;
           palette = new Map([...eraPalette(history, era)].map(([id, rgb]) => [id, [...rgb, 255] as RGBA]));
           const when = yearsAgo(history.eras[era].yearsAgo);
-          drawLegend = () => legend.summary(`States · ${when}`, eraLegend(history, era));
+          const flags = eraFlags(history, era).map((f) => ({ name: f.name, url: api.flagURL(world.keys.history, f.id, 54) }));
+          drawLegend = () => legend.summary(`States · ${when}`, eraLegend(history, era), flags);
           break;
         }
         catURL = layerURL('countries', 'country');
@@ -1344,7 +1665,32 @@ async function boot(): Promise<void> {
         const colours = history ? presentPalette(history) : null;
         palette = new Map(countries.countries.map((c) => [c.id, [...(colours?.get(c.id) ?? countryColor(c.color)), 255] as RGBA]));
         const stats = (countries.stats ?? {}) as Parameters<typeof countriesLegend>[0];
-        drawLegend = () => legend.summary('Countries', countriesLegend(stats));
+        // The flags of the most populous countries.
+        const flags = [...countries.countries]
+          .sort((a, b) => b.population - a.population)
+          .slice(0, 8)
+          .map((c) => ({ name: c.name, url: api.flagURL(world.keys.countries, c.id, 54) }));
+        drawLegend = () => legend.summary('Countries', countriesLegend(stats), flags);
+        break;
+      }
+      case 'religion': {
+        const data = manifest('faiths')?.faiths;
+        if (!data?.steps.length || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Faiths appear once generation has finished.';
+          break;
+        }
+        mode = Mode.category;
+        const step = faithStep(data, era);
+        catURL = layerURL('faiths', faithLayer(step));
+        // Water and land no faith has reached stay out of the palette, so they draw as muted terrain.
+        palette = new Map(data.faiths.map((f) => [f.id, [...faithColor(f.id, data.faiths), 255] as RGBA]));
+        glyphs = new Map(data.faiths.map((f) => [f.id, cyclePattern(f.root)]));
+        const when = yearsAgo(data.steps[step].yearsAgo);
+        drawLegend = () =>
+          legend.swatches(
+            `Faiths · ${when}`,
+            faithLegend(data, step).map((item) => ({ ...item, pattern: keyGlyph(glyphs!.get(item.id)) })),
+          );
         break;
       }
       case 'culture': {
@@ -1357,11 +1703,12 @@ async function boot(): Promise<void> {
         catURL = layerURL('countries', 'culture');
         // Water and land no people lives on stay out of the palette, so they draw as muted terrain.
         palette = new Map(cultures.map((c) => [c.id, [...cultureColor(c.id), 255] as RGBA]));
+        glyphs = new Map(cultures.map((c) => [c.id, cyclePattern(c.id)]));
         const all = cultures.reduce((sum, c) => sum + c.speakers, 0) || 1;
         drawLegend = () =>
           legend.swatches(
             'Cultures and their languages · share of the people',
-            cultures.map((c) => ({ id: c.id, name: c.name, color: toHex(cultureColor(c.id)), note: `${((100 * c.speakers) / all).toFixed(1)}%` })),
+            cultures.map((c) => ({ id: c.id, name: c.name, color: toHex(cultureColor(c.id)), note: `${((100 * c.speakers) / all).toFixed(1)}%`, pattern: keyGlyph(cyclePattern(c.id)) })),
           );
         break;
       }
@@ -1394,9 +1741,38 @@ async function boot(): Promise<void> {
         mode = Mode.category;
         catURL = layerURL('resources', 'resource');
         // Water and land with nothing to speak of (id 0) stay out of the palette, so they draw as muted terrain.
-        palette = new Map(kinds.filter((k) => k.id > 0).map((k) => [k.id, opaque(k.color)]));
+        const shown = safe ? kinds.map((k) => ({ ...k, color: CVD_RESOURCES[k.key] ?? k.color })) : kinds;
+        palette = new Map(shown.filter((k) => k.id > 0).map((k) => [k.id, opaque(k.color)]));
+        glyphs = new Map(shown.map((k) => [k.id, RESOURCE_PATTERNS[k.key] ?? -1]));
         const share = (resources.stats?.sharePct ?? {}) as Record<string, number>;
-        drawLegend = () => legend.swatches('Resources · share of the land', resourceLegend(kinds, share));
+        drawLegend = () =>
+          legend.swatches(
+            'Resources · share of the land',
+            resourceLegend(shown, share).map((item) => ({ ...item, pattern: keyGlyph(glyphs!.get(item.id)) })),
+          );
+        break;
+      }
+      case 'hazards':
+      case 'ecosystems': {
+        const nature = manifest('nature');
+        const hazards = view.layer === 'hazards';
+        const defs = hazards ? nature?.hazards : nature?.ecosystems;
+        if (!defs || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Hazards and ecosystems appear once generation has finished.';
+          break;
+        }
+        mode = Mode.category;
+        catURL = layerURL('nature', hazards ? 'hazard' : 'ecosystem');
+        const safeColours = safe ? (hazards ? CVD_HAZARDS : CVD_ECOSYSTEMS) : null;
+        const patterns = hazards ? HAZARD_PATTERNS : ECO_PATTERNS;
+        const items = natureLegend(defs, ((nature!.stats?.[hazards ? 'hazardPct' : 'ecoPct'] ?? {}) as Record<string, number>), safeColours);
+        palette = new Map(items.map((d) => [d.id, opaque(d.color)]));
+        glyphs = new Map(defs.map((d) => [d.id, patterns[d.key] ?? -1]));
+        drawLegend = () =>
+          legend.swatches(
+            hazards ? 'Natural hazards · share of the land' : 'Ecosystems · share of the globe',
+            items.map((item) => ({ ...item, pattern: keyGlyph(glyphs!.get(item.id)) })),
+          );
         break;
       }
       case 'koppen': {
@@ -1408,13 +1784,17 @@ async function boot(): Promise<void> {
         mode = Mode.biome;
         landOnly = true;
         catURL = layerURL(climate, 'koppen');
-        palette = new Map(zones.map((z) => [z.id, opaque(z.color)]));
+        const zoneColour = (z: { code: string; color: string }) => (safe ? cvdKoppen(z.code, z.color) : z.color);
+        palette = new Map(zones.map((z) => [z.id, opaque(zoneColour(z))]));
+        glyphs = new Map(zones.map((z) => [z.id, koppenPattern(z.code)]));
         drawLegend = (cat, elevation, sea) => {
           // Only the zones that cover at least half a percent of this world's land, with their share.
           const share = cat ? landShares(cat, elevation, sea) : new Map<number, number>();
           legend.swatches(
             'Climate zones (Köppen)',
-            zones.filter((z) => (share.get(z.id) ?? 0) >= 0.5).map((z) => ({ id: z.id, name: `${z.code} · ${z.name}`, color: z.color, note: `${share.get(z.id)!.toFixed(1)}%` })),
+            zones
+              .filter((z) => (share.get(z.id) ?? 0) >= 0.5)
+              .map((z) => ({ id: z.id, name: `${z.code} · ${z.name}`, color: zoneColour(z), note: `${share.get(z.id)!.toFixed(1)}%`, pattern: keyGlyph(koppenPattern(z.code)) })),
           );
         };
         break;
@@ -1453,11 +1833,11 @@ async function boot(): Promise<void> {
         }
         const inMonth = month === null ? '' : ` in month ${month + 1}`;
         drawLegend = temp
-          ? () => legend.ramp(`Temperature${inMonth}`, ['#451f85', '#3d78d1', '#ccebe0', '#f7d45c', '#b8211a'], ['−40 °C', '0 °C', '40 °C'])
+          ? () => legend.ramp(`Temperature${inMonth}`, RAMPS.temperature[view.palette], ['−40 °C', '0 °C', '40 °C'])
           : () =>
               legend.ramp(
                 month === null ? 'Rain and snow, per year' : `Rain and snow${inMonth}`,
-                ['#debd85', '#dbd68f', '#73b873', '#217a99', '#331f80'],
+                RAMPS.precipitation[view.palette],
                 month === null ? ['none', '1,000 mm', '4,000 mm'] : monthRainLabels(),
               );
         break;
@@ -1500,8 +1880,10 @@ async function boot(): Promise<void> {
           palette = new Map(Array.from({ length: 256 }, (_, id) => [id, [...plateColor(id), 255] as RGBA]));
         } else {
           const def = CATEGORY[layer];
-          palette = new Map(def.items.map((i) => [i.id, opaque(i.color)]));
-          drawLegend = () => legend.swatches(def.title, def.items);
+          const items = def.items.map((i) => ({ ...i, color: safe ? (CVD_CATEGORY[layer]?.[i.id] ?? i.color) : i.color, pattern: keyGlyph(cyclePattern(i.id)) }));
+          palette = new Map(items.map((i) => [i.id, opaque(i.color)]));
+          glyphs = new Map(items.map((i) => [i.id, cyclePattern(i.id)]));
+          drawLegend = () => legend.swatches(def.title, items);
         }
       }
     }
@@ -1531,6 +1913,16 @@ async function boot(): Promise<void> {
       // The night side is lit from where the people live, which is where they live today.
       const lit = view.night && !scrubbing && !eraURL && !!political?.layers.some((l) => l.name === 'population');
       const peopleURL = lit ? api.layerURL(world.keys.countries, 'population', 2048) : null;
+      // Clouds: the rain of the month picked (or the year's), and the wind of its half-year.
+      const cloudy = view.clouds && !!climate && !scrubbing;
+      const cloudMonth = month;
+      const cloudHalf = cloudMonth !== null ? monthSeason(cloudMonth) : season === 'B' ? 'B' : 'A';
+      const cloudRainURL = cloudy ? api.layerURL(world.keys[climate], cloudMonth !== null ? monthLayer('precipitation', cloudMonth) : 'precipitationAnnual', 1024) : null;
+      const cloudWindURL = cloudy ? api.layerURL(world.keys[climate], `wind${cloudHalf}`, 1024) : null;
+      const [cloudRain, cloudWind] = await Promise.all([
+        cloudRainURL ? store.load(cloudRainURL, { min: 0, max: cloudMonth !== null ? 2000 : 8000 }).catch(() => null) : null,
+        cloudWindURL ? store.load(cloudWindURL, { min: -1, max: 1 }).catch(() => null) : null,
+      ]);
       const [elevation, normal, mask, data, cat, wind, current, border, people] = await Promise.all([
         store.load(elevationURL, ELEVATION),
         normalURL ? store.load(normalURL, { min: -1, max: 1 }) : null,
@@ -1561,6 +1953,8 @@ async function boot(): Promise<void> {
         (uniforms.uPalette.value as THREE.Texture).dispose();
         uniforms.uPalette.value = paletteTexture(palette);
       }
+      (uniforms.uPatternMap.value as THREE.Texture).dispose();
+      uniforms.uPatternMap.value = patternMapTexture(glyphs ?? new Map());
       uniforms.uMode.value = mode;
       uniforms.uSnow.value = snow && data ? 1 : 0;
       uniforms.uLandOnly.value = landOnly ? 1 : 0;
@@ -1568,6 +1962,15 @@ async function boot(): Promise<void> {
       uniforms.uBorders.value = border && borders ? 1 : 0;
       uniforms.uSelected.value = border && outlined ? card.country : -1;
       uniforms.uLights.value = people && political ? lamplight(political, people) : noLights;
+      cloudsReady = !!cloudRain;
+      if (cloudRain) {
+        uniforms.uCloudRain.value = cloudRain.texture;
+        // A month's rain is per month: ×12 reads it on the yearly scale.
+        uniforms.uCloudRainScale.value = cloudMonth !== null ? 12 : 1;
+      }
+      uniforms.uCloudHasWind.value = cloudWind ? 1 : 0;
+      if (cloudWind) uniforms.uCloudWind.value = cloudWind.texture;
+      uniforms.uClouds.value = view.clouds && cloudsReady ? 1 : 0;
       Object.assign(shown, { elevation, sea, radiusKm: radius, wind, current, source, borders: borders && border !== null, countryLayer: border !== null });
       if (missing) {
         legend.hide();
@@ -1596,13 +1999,40 @@ async function boot(): Promise<void> {
         coal: null,
         salt: null,
         soil: null,
+        faith: null,
+        volcano: null,
+        earthquake: null,
+        cyclone: null,
+        flood: null,
+        eco: null,
         country: null,
         plate: null,
         plateStage: tectonic,
         climateStage: climate,
       };
       probeData = next;
-      type Slot = 'temp' | 'rain' | 'biome' | 'zone' | 'ice' | 'people' | 'culture' | 'score' | 'limit' | 'ore' | 'coal' | 'salt' | 'soil' | 'country' | 'plate';
+      type Slot =
+        | 'temp'
+        | 'rain'
+        | 'biome'
+        | 'zone'
+        | 'ice'
+        | 'people'
+        | 'culture'
+        | 'score'
+        | 'limit'
+        | 'ore'
+        | 'coal'
+        | 'salt'
+        | 'soil'
+        | 'faith'
+        | 'volcano'
+        | 'earthquake'
+        | 'cyclone'
+        | 'flood'
+        | 'eco'
+        | 'country'
+        | 'plate';
       const want = (slot: Slot, stage: string, layer: string, info: { min: number; max: number; log?: boolean }) => {
         store.load(api.layerURL(world.keys[stage], layer, PROBE_SIZE), info).then(
           (loadedLayer) => {
@@ -1633,6 +2063,13 @@ async function boot(): Promise<void> {
         // What lies under the pointer is only read out on the Resources layer.
         if (view.layer === 'resources' && manifest('resources')?.resources) {
           for (const key of RESOURCE_KEYS) want(key, 'resources', key, { min: 0, max: 1 });
+        }
+        const faiths = manifest('faiths')?.faiths;
+        if (faiths?.steps.length) want('faith', 'faiths', faithLayer(faithStep(faiths, era)), { min: 0, max: 255 });
+        // The dangers are read out on the Hazards layer; a reef, kelp, mangroves or permafrost everywhere.
+        if (manifest('nature')?.hazards) {
+          if (view.layer === 'hazards') for (const key of HAZARD_KEYS) want(key, 'nature', key, { min: 0, max: 1 });
+          want('eco', 'nature', 'ecosystem', { min: 0, max: 255 });
         }
         if (era !== null) want('country', 'history', eraLayer(era), { min: 0, max: 255 });
         else if (manifest('countries')?.countries) want('country', 'countries', 'country', { min: 0, max: 255 });
@@ -1671,9 +2108,10 @@ async function boot(): Promise<void> {
       paintEditor();
     }
     if (stage === 'drift' && m.frames) timeline.setFrames(m.frames.myr, false);
-    if (stage === 'history') {
-      const t = timelineEras(m.history);
-      timeline.setEras(t.years, t.notes, t.events);
+    // The faiths' foundings, schisms and conversions join the history's events.
+    if (stage === 'history' || (stage === 'faiths' && world.manifests.get('history'))) {
+      const t = timelineEras(world.manifests.get('history')?.history);
+      timeline.setEras(t.years, t.notes, withFaithEvents(t.events, world.manifests.get('faiths')?.faiths));
       timelineMode = timeline.mode;
     }
     if (stage === 'hydrology') {
@@ -1721,6 +2159,12 @@ async function boot(): Promise<void> {
   /** Brings the top bar, the step summaries and the notes in line with the current state. */
   function syncChrome(): void {
     document.title = `${String(params.seed) || 'unnamed'} · Planet generator`;
+    // The Sculpt tool shows what the recipe holds: a reset or another world may have replaced it.
+    if (sculpt.on && !sculpt.drawing) {
+      sculpt.sketch = Sketch.parse(String(params.sketch ?? ''));
+      sculpt.strokes = parseStrokes(String(params.brushes ?? ''));
+      paintSculptTool();
+    }
     syncEditButton();
     for (const group of GROUPS) pipeline.setSummary(group.id, summarize(group.id, params, biomeTable !== null));
     settings.setStatus(pipeline.groupStatus(selected));
@@ -1966,7 +2410,7 @@ async function boot(): Promise<void> {
     }
     applyView();
     toolbar.refresh();
-    if (key === 'layer' || key === 'season' || key === 'month' || key === 'textureSize' || key === 'flow' || key === 'currents' || key === 'borders' || key === 'night') queueDisplay();
+    if (['layer', 'season', 'month', 'textureSize', 'flow', 'currents', 'borders', 'night', 'clouds', 'palette', 'patterns'].includes(key)) queueDisplay();
     else queueOverlays();
     queueProbe();
   }
@@ -2083,6 +2527,19 @@ async function boot(): Promise<void> {
   seedInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void generate();
   });
+  const explorer = createSeedExplorer(randomSeed, (seed) => {
+    importId = null;
+    params.seed = seed;
+    // A sketch would put the same land on every seed: the one picked is shown as it is.
+    params.sketch = '';
+    params.brushes = '';
+    dropEdits();
+    refreshInputs();
+    history.replaceState(null, '', recipeURL(location.pathname, params, defaults));
+    syncChrome();
+    void generate();
+  });
+  el('explore-seeds').addEventListener('click', () => explorer.open(requestParams()));
   el('random-seed').addEventListener('click', () => {
     importId = null;
     params.seed = randomSeed();
@@ -2160,6 +2617,15 @@ async function boot(): Promise<void> {
         atlasDialog.open({ bounds: visibleBounds(pick, canvas.clientWidth, canvas.clientHeight), seed: String(params.seed) });
         return;
       }
+      if (what === 'gazetteer' || what === 'gazetteer-md') {
+        if (!stage || !manifest('countries')) {
+          setStatus('The gazetteer describes the countries. Generate the world through its countries first.');
+          return;
+        }
+        download(api.gazetteerURL(world.keys[stage], what === 'gazetteer' ? 'html' : 'md'));
+        setStatus('Writing the gazetteer…', 'info', 6);
+        return;
+      }
       if (what === 'heightmap' || what === 'svg' || what === 'geojson') {
         // These need the finished terrain; the map also the countries on it.
         if (!stage || !manifest('erosion') || (what !== 'heightmap' && !manifest('countries'))) {
@@ -2229,6 +2695,7 @@ async function boot(): Promise<void> {
     if (e.key !== 'Escape' || e.defaultPrevented || typing) return;
     if (pinLabel) dropPin();
     else if (regionTool.on) setRegioning(false);
+    else if (sculpt.on) setSculpting(false);
     else if (measure.on) setMeasuring(false);
     else if (edit.on) setEditing(false);
     else closeCard();

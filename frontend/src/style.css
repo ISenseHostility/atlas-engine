@@ -770,6 +770,33 @@ input[type='range']::-moz-range-thumb {
   color: var(--ink-soft);
 }
 
+#probe .probe-chart {
+  margin: 10px 0 0;
+}
+
+.probe-chart-svg svg,
+.card-climate-svg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+#probe figcaption,
+.card-climate figcaption {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-climate {
+  margin: 12px 0 0;
+}
+
+.card-climate h3 {
+  margin-bottom: 6px;
+}
+
 #probe dd {
   margin: 0;
   font-weight: 550;
@@ -845,6 +872,13 @@ input[type='range']::-moz-range-thumb {
   width: 11px;
   height: 11px;
   border-radius: 3px;
+}
+
+#legend li i.patterned {
+  width: 16px;
+  height: 16px;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
 }
 
 #legend li em {
@@ -1044,6 +1078,11 @@ input[type='range']::-moz-range-thumb {
 
 .events li[data-kind='unite'] {
   --dot: #7aa8e0;
+}
+
+.events li[data-kind='faith'],
+.events li[data-kind='schism'] {
+  --dot: #c58fd6;
 }
 
 .events li[data-kind]::before {
@@ -2057,7 +2096,8 @@ input[type='range']::-moz-range-thumb {
 #card,
 #ruler,
 #editor,
-#region-tool {
+#region-tool,
+#sculpt-tool {
   flex: none;
   align-self: stretch;
   width: 272px;
@@ -2072,13 +2112,56 @@ input[type='range']::-moz-range-thumb {
 
 #ruler,
 #editor,
-#region-tool {
+#region-tool,
+#sculpt-tool {
   width: 252px;
+}
+
+.sculpt-tools {
+  flex-wrap: wrap;
+  margin: 8px 0 6px;
+}
+
+.sculpt-range {
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.sculpt-range input {
+  width: 100%;
+}
+
+.sculpt-value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink-soft);
+}
+
+.sculpt-facts {
+  margin: 8px 0 6px;
+}
+
+.sculpt-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sculpt-buttons .btn {
+  flex: 1;
+  font-size: 12px;
+}
+
+#stage[data-sculpt] canvas {
+  cursor: crosshair;
 }
 
 /* The map key steps aside while a card is open, where the stage is wide enough to hold both. */
 @container stage (min-width: 701px) {
-  #stage:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden])) #legend {
+  #stage:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden]), #sculpt-tool:not([hidden])) #legend {
     margin-left: 280px;
   }
 }
@@ -2104,6 +2187,28 @@ input[type='range']::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border-radius: 3px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+
+.card-flag {
+  flex: none;
+  width: 36px;
+  height: 24px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+
+.legend-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.legend-flags img {
+  width: 27px;
+  height: 18px;
+  border-radius: 2px;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
 }
 
@@ -2526,11 +2631,12 @@ input[type='range']::-moz-range-thumb {
   #card,
   #ruler,
   #editor,
-  #region-tool {
+  #region-tool,
+  #sculpt-tool {
     width: min(272px, 100%);
   }
 
-  .stage-panels:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden])) #probe {
+  .stage-panels:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden]), #sculpt-tool:not([hidden])) #probe {
     display: none;
   }
 }
@@ -3124,4 +3230,84 @@ input[type='range']::-moz-range-thumb {
   .atlas-swatch {
     display: none;
   }
+}
+
+.atlas-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+/* The seed explorer: small worlds in a grid, with their sums. */
+.explorer-dialog {
+  width: min(1040px, calc(100vw - 24px));
+}
+
+.explorer-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.explorer-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.explorer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  min-height: 120px;
+}
+
+.explorer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 9px;
+}
+
+.explorer-card img {
+  width: 100%;
+  height: auto;
+  margin-bottom: 4px;
+  border-radius: 5px;
+  image-rendering: auto;
+}
+
+.explorer-card b {
+  font-weight: 620;
+}
+
+.explorer-card small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.explorer-card .btn {
+  margin-top: 6px;
+}
+
+.explorer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.explorer-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
 }

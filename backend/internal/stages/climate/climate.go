@@ -271,7 +271,7 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 
 	// A first energy balance, without winds or currents, gives the land–sea
 	// contrast the pressure field needs.
-	in := ebmInput{level: gm.Level, land: landM, height: m.height, sun: newSunTable(p.AxialTilt, p.StarStrength),
+	in := ebmInput{level: gm.Level, land: landM, height: m.height, sun: newSunTable(p.AxialTilt, p.StarStrength, OrbitOf(p)),
 		radiusKm: pl.radiusKm, spread: pl.spread}
 	first := solveEBM(in)
 	base := make([]float32, gm.N)
@@ -501,7 +501,7 @@ func (s Stage) Deps() []string {
 	return []string{"erosion"}
 }
 func (Stage) ParamKeys() []string {
-	return []string{"planetRadius", "dayLength", "axialTilt", "starStrength", "monsoon"}
+	return []string{"planetRadius", "dayLength", "axialTilt", "starStrength", "monsoon", "eccentricity", "perihelion"}
 }
 
 func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,

@@ -122,18 +122,19 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	resp, err := http.Get(ts.URL + "/api/schema")
 	getJSON(t, resp, err, &schema)
-	if len(schema.Params) < 20 || schema.Final != "history" || len(schema.Stages) != 14 {
+	if len(schema.Params) < 20 || schema.Final != "faiths" || len(schema.Stages) != 17 {
 		t.Fatalf("schema: %d params, stages %v", len(schema.Params), schema.Stages)
 	}
 
 	var plan pipeline.PlanResult
 	resp, err = http.Post(ts.URL+"/api/plan", "application/json", body(p, nil))
 	getJSON(t, resp, err, &plan)
-	if len(plan.Keys) != 14 || plan.Cached["drift"] {
+	if len(plan.Keys) != 17 || plan.Cached["drift"] {
 		t.Fatalf("fresh plan: %+v", plan.Cached)
 	}
 
-	keys, events := runJob(t, ts, p, "history")
+	// The final stage: every stage runs, the side stages (nature, trade) too.
+	keys, events := runJob(t, ts, p, "faiths")
 	last := events[len(events)-1]
 	if last.Type != "finished" {
 		t.Fatalf("job ended with %+v", last)
@@ -177,7 +178,7 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	q.RiverThreshold = 900
 	_, events = runJob(t, ts, q, "countries")
 	for _, e := range events {
-		if e.Type == "started" && e.Stage != "hydrology" && e.Stage != "biomes" && e.Stage != "habitability" && e.Stage != "resources" && e.Stage != "countries" {
+		if e.Type == "started" && e.Stage != "hydrology" && e.Stage != "biomes" && e.Stage != "habitability" && e.Stage != "resources" && e.Stage != "nature" && e.Stage != "countries" {
 			t.Fatalf("stage %s reran after a river-threshold tweak", e.Stage)
 		}
 	}

@@ -32,6 +32,8 @@ export interface ViewState {
   roads: boolean;
   /** Draw the sea lanes between ports on top of the layer. */
   lanes: boolean;
+  /** Draw the trade network: who sells what to whom, by land and by sea. */
+  trade: boolean;
   /** Write the names of seas, ranges, rivers and other geography on the planet. */
   names: boolean;
   /** Pin the notable natural places: summits, volcanoes, trenches, falls and the like. */
@@ -40,12 +42,18 @@ export interface ViewState {
   deposits: boolean;
   /** A dark night side with a sharp edge to the day, and the lights of the towns on it. */
   night: boolean;
+  /** Clouds from the rainfall, drifting with the wind, with their shadows. */
+  clouds: boolean;
   /** Draw moving air on top of the layer. */
   flow: boolean;
   /** Draw the ocean currents on top of the layer. */
   currents: boolean;
   flowStyle: 'particles' | 'arrows';
   textureSize: number;
+  /** The colours: the usual ones, or a palette safe for colour-blind eyes. */
+  palette: 'standard' | 'cvd';
+  /** Lay glyphs (trees, tufts, dots, waves…) over category layers, so classes differ in shape as well as colour. */
+  patterns: boolean;
 }
 
 /** value → label, in menu order. */
@@ -56,8 +64,11 @@ export const LAYERS: [string, string][] = [
   ['limit', 'Limiting factor'],
   ['countries', 'Countries'],
   ['culture', 'Cultures'],
+  ['religion', 'Religion'],
   ['population', 'Population'],
   ['resources', 'Resources'],
+  ['hazards', 'Natural hazards'],
+  ['ecosystems', 'Reefs, kelp and permafrost'],
   ['temperature', 'Temperature'],
   ['precipitation', 'Precipitation'],
   ['koppen', 'Climate zones'],
@@ -112,11 +123,32 @@ export const GROUPS: Group[] = [
       'Divides the land into countries: each grows from the best land around its capital until it meets a neighbour, a mountain range, a great river or the sea. Peoples with their own languages spread first, and a country keeps to its own. Then the stage counts the people, lays roads between the towns, names the seas, ranges and rivers, and pins the sights.',
   },
   {
+    id: 'nature',
+    title: 'Hazards and ecosystems',
+    stages: ['nature'],
+    about:
+      'Finds the dangers of each place, volcanoes behind the trenches, earthquakes along the plate edges, cyclones off warm tropical seas, floods on the plains of great rivers, and the living shores: coral reefs, kelp forests, mangroves, and the permafrost of the cold lands. Nothing later depends on it.',
+  },
+  {
+    id: 'trade',
+    title: 'Trade',
+    stages: ['trade'],
+    about:
+      'Works out what the countries sell each other: grain, timber, fish, ore, coal and salt go from where the land yields more than its people need to where it yields less, the more between near partners, and over the sea more cheaply than over land. The Trade switch draws the routes.',
+  },
+  {
     id: 'history',
     title: 'History',
     stages: ['history'],
     about:
       'Writes how the countries of today came to be: the first states rise in the cradles of the cultures, spread over the land, conquer each other, break apart and gather into empires that fall again, until the map is the one of today. The timeline replays it.',
+  },
+  {
+    id: 'faiths',
+    title: 'Faiths',
+    stages: ['faiths'],
+    about:
+      'Tells how religions rose and spread through the history: the first faiths are preached in the seats of the first great states, others begin when a ruler takes up a new teaching, a state draws its land to its own faith, and now and then the followers in one state break away. The Religion layer follows the timeline.',
   },
 ];
 
@@ -126,7 +158,8 @@ export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => 
 export const groupsFor = (stages: string[], all: Group[] = GROUPS): Group[] => all.filter((g) => g.stages.some((s) => stages.includes(s)));
 
 /** The layers a server with these stages can fill: the Resources layer needs the resources stage. */
-export const layersFor = (stages: string[]): [string, string][] => LAYERS.filter(([id]) => id !== 'resources' || stages.includes('resources'));
+const LAYER_STAGE: Record<string, string> = { resources: 'resources', hazards: 'nature', ecosystems: 'nature', religion: 'faiths' };
+export const layersFor = (stages: string[]): [string, string][] => LAYERS.filter(([id]) => !LAYER_STAGE[id] || stages.includes(LAYER_STAGE[id]));
 
 const n = (v: string | number | undefined, digits = 0): string => (typeof v === 'number' ? v.toFixed(digits) : '–');
 /** Like n(), without a trailing ".0". */
@@ -142,9 +175,13 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
     case 'drift':
       return `${n(p.driftSteps)} steps · ${trim(Number(p.driftSteps) * Number(p.myrPerStep), 1)} Myr`;
     case 'surface':
-      return Number(p.holdSeaLevel) ? `Level ${n(p.surfaceLevel)} · sea level held from the start` : `Level ${n(p.surfaceLevel)} · sea level for ${trim(p.landPct, 1)}% land`;
+      if (p.sketch) return `Level ${n(p.surfaceLevel)} · land as sketched${p.brushes ? ' · with brush strokes' : ''}`;
+      return (
+        (Number(p.holdSeaLevel) ? `Level ${n(p.surfaceLevel)} · sea level held from the start` : `Level ${n(p.surfaceLevel)} · sea level for ${trim(p.landPct, 1)}% land`) +
+        (p.brushes ? ' · with brush strokes' : '')
+      );
     case 'climate':
-      return `${trim(p.axialTilt, 1)}° tilt · star ${n(p.starStrength, 2)}×`;
+      return `${trim(p.axialTilt, 1)}° tilt · star ${n(p.starStrength, 2)}×${Number(p.eccentricity) > 0 ? ` · orbit e ${trim(p.eccentricity, 3)}` : ''}`;
     case 'erosion':
       return `${n(p.erosionIterations)} passes · talus ${trim(p.talusAngle, 1)}°`;
     case 'hydrology':
@@ -155,8 +192,14 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
       return `Coast +${n(Number(p.coastBonus) * 100)}% · plate hazard −${n(Number(p.hazardPenalty) * 100)}%`;
     case 'resources':
       return `Abundance ${trim(p.resourceAbundance, 1)}×`;
+    case 'trade':
+      return 'Grain, timber, fish, ore, coal, salt';
+    case 'nature':
+      return 'Volcanoes, quakes, cyclones, floods';
     case 'countries':
       return `${n(p.countryCount)} countries · ${n(p.worldPopulation)} million people`;
+    case 'faiths':
+      return `${n(p.faithCount)} first faiths`;
     case 'history':
       return Number(p.historyCenturies) > 0 ? `${n(p.historyCenturies)} centuries · turmoil ${n(p.historyTurmoil, 2)}` : 'No history';
     default:

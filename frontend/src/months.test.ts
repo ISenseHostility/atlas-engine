@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { monthCaption, monthDeclination, monthLayer, monthRainLabels, MONTHS, monthSeason, monthShown, monthStop, stopMonth } from './months';
+import { orbitLongitude, monthCaption, monthDeclination, monthLayer, monthRainLabels, MONTHS, monthSeason, monthShown, monthStop, stopMonth } from './months';
 
 const all = Array.from({ length: MONTHS }, (_, m) => m);
 
@@ -82,5 +82,26 @@ describe('the scrubber', () => {
 
   it('labels a month\'s rain at a twelfth of the yearly scale', () => {
     expect(monthRainLabels()).toEqual(['none', '83 mm', '333 mm']);
+  });
+});
+
+describe('the orbit', () => {
+  it('is the even year on a circle', () => {
+    for (const y of [0, 0.25, 0.6]) expect(orbitLongitude(y)).toBe(2 * Math.PI * y);
+  });
+
+  it('starts at the equinox and runs fastest at perihelion', () => {
+    const peri = (283 * Math.PI) / 180;
+    expect(orbitLongitude(0, 0.1, peri) % (2 * Math.PI)).toBeCloseTo(0, 9);
+    // Perihelion in the northern winter: the planet takes longer than half a year from equinox to equinox through the northern summer.
+    expect(orbitLongitude(0.5, 0.1, peri)).toBeLessThan(Math.PI);
+    // A month near perihelion covers more longitude than one at aphelion.
+    const step = (y: number) => orbitLongitude(y + 0.01, 0.1, peri) - orbitLongitude(y, 0.1, peri);
+    expect(step(0.78)).toBeGreaterThan(step(0.28));
+  });
+
+  it("moves a month's star with it", () => {
+    const tilt = (23.5 * Math.PI) / 180;
+    expect(monthDeclination(tilt, 2, 0.2, Math.PI / 2)).not.toBeCloseTo(monthDeclination(tilt, 2), 3);
   });
 });

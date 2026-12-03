@@ -58,6 +58,17 @@ export function createUniforms(): Uniforms {
     uLights: { value: blank },
     uNight: { value: 0 },
     uSun: { value: new THREE.Vector3(1, 0, 0) },
+    uCvd: { value: 0 },
+    uPatternAtlas: { value: blank },
+    uPatternMap: { value: blank },
+    uPatterns: { value: 0 },
+    uPatternScale: { value: 0.5 },
+    uClouds: { value: 0 },
+    uCloudRain: { value: blank },
+    uCloudRainScale: { value: 1 },
+    uCloudWind: { value: blank },
+    uCloudHasWind: { value: 0 },
+    uCloudTime: { value: 0 },
     // globe only
     uExaggeration: { value: 30 },
     uSunAmount: { value: 0.35 },
@@ -106,6 +117,20 @@ export function paletteTexture(colors: Map<number, [number, number, number, numb
 export function hexToRGB(hex: string): [number, number, number] {
   const n = parseInt(hex.replace('#', ''), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Builds the 256×1 glyph map: glyph index + 1 per category id, 0 for none. */
+export function patternMapTexture(glyphs: Map<number, number>): THREE.DataTexture {
+  const data = new Uint8Array(256 * 4);
+  for (const [id, glyph] of glyphs) {
+    if (id < 0 || id > 255 || glyph < 0) continue;
+    data[id * 4] = glyph + 1;
+    data[id * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, 256, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** Well-separated colours for plate ids. */

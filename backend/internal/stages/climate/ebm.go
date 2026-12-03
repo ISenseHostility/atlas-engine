@@ -92,7 +92,7 @@ func init() {
 // sunTable is monthly-mean insolation by latitude, W/m².
 type sunTable struct{ q [latSteps + 1][months]float64 }
 
-func newSunTable(tiltDeg, star float64) *sunTable {
+func newSunTable(tiltDeg, star float64, orbit Orbit) *sunTable {
 	t := &sunTable{}
 	sinTilt, s0 := math.Sin(tiltDeg*math.Pi/180), solarConstant*star
 	const sub = 4
@@ -102,7 +102,8 @@ func newSunTable(tiltDeg, star float64) *sunTable {
 			sum := 0.0
 			for j := 0; j < sub; j++ {
 				year := (float64(m) + (float64(j)+0.5)/sub) / months
-				sum += Insolation(lat, math.Asin(sinTilt*math.Sin(2*math.Pi*year)), s0)
+				lon, light := orbit.At(year)
+				sum += Insolation(lat, math.Asin(sinTilt*math.Sin(lon)), s0*light)
 			}
 			t.q[k][m] = sum / sub
 		}

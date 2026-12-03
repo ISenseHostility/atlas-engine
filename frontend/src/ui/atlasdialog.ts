@@ -48,6 +48,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
     bbox: null,
     hexes: 40,
     title: '',
+    flags: true,
     format: 'svg',
     area: 'world',
   };
@@ -147,6 +148,11 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
   titleInput.autocomplete = 'off';
   titleLabel.append(h('span', '', 'Title'), titleInput);
 
+  const flagsLabel = h('label', 'atlas-check');
+  const flagsInput = h('input');
+  flagsInput.type = 'checkbox';
+  flagsLabel.append(flagsInput, h('span', '', 'Flags over the country names'));
+
   const format = select('File', FORMATS);
   const sizeNote = h('p', 'hint atlas-size');
   sizeNote.setAttribute('aria-live', 'polite');
@@ -158,7 +164,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
   const go = h('button', 'btn primary', 'Download');
   go.type = 'submit';
   foot.append(cancel, go);
-  form.append(looks, area, row, hexLabel, titleLabel, format.label, sizeNote, foot);
+  form.append(looks, area, row, hexLabel, titleLabel, flagsLabel, format.label, sizeNote, foot);
   document.body.append(dialog);
 
   /** Reads the form into the state and shows what the choices mean. */
@@ -170,6 +176,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
     const n = Math.round(Number(hexInput.value));
     if (Number.isFinite(n) && n >= HEXES_MIN && n <= HEXES_MAX) state.hexes = n;
     state.title = titleInput.value;
+    state.flags = flagsInput.checked;
     state.format = format.sel.value === 'svg' ? 'svg' : (Number(format.sel.value) as 150 | 300);
     hexLabel.hidden = state.style !== 'hex';
     const mm = PAPERS[state.paper].mm;
@@ -210,6 +217,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
       hexInput.value = String(state.hexes);
       titleInput.value = state.title;
       titleInput.placeholder = seed;
+      flagsInput.checked = state.flags !== false;
       format.sel.value = String(state.format);
       sync();
       dialog.showModal();

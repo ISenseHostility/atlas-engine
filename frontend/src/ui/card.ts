@@ -57,11 +57,22 @@ export class Card {
   }
 
   /** edits says which names get a pencil; none when the server takes no hand edits. */
-  show(f: CountryFacts, edits: CardEdits = { country: false, capital: false }): void {
+  show(f: CountryFacts, edits: CardEdits = { country: false, capital: false }, flag = ''): void {
     this.shown = f.id;
     const head = h('header', 'card-head');
+    // Its flag where the server draws one, else a swatch of its map colour.
     const swatch = h('i', 'card-swatch');
     swatch.style.background = f.color;
+    let mark: HTMLElement = swatch;
+    if (flag) {
+      const img = h('img', 'card-flag');
+      img.src = flag;
+      img.alt = `Flag of ${f.name}`;
+      img.width = 36;
+      img.height = 24;
+      img.addEventListener('error', () => img.replaceWith(swatch), { once: true });
+      mark = img;
+    }
     const title = h('h2', '', f.name);
     const close = h('button', 'card-close');
     close.type = 'button';
@@ -69,7 +80,7 @@ export class Card {
     close.setAttribute('aria-label', `Close the card of ${f.name}`);
     close.title = 'Close';
     close.addEventListener('click', () => this.actions.close());
-    head.append(swatch, title);
+    head.append(mark, title);
     if (edits.country) head.append(pencil(f.name, () => this.actions.rename('country', f.id)));
     head.append(close);
 
@@ -171,6 +182,30 @@ export class Card {
     this.root.setAttribute('aria-label', `${f.name}, a country`);
     this.root.hidden = false;
     this.root.scrollTop = 0;
+  }
+
+  /** The climate chart of the capital, under the facts. */
+  /** Adds rows to the card's facts, as the trade and the faiths add theirs once they are known. */
+  addFacts(rows: [string, string, string][]): void {
+    const facts = this.root.querySelector('.card-facts');
+    if (!facts) return;
+    for (const [name, value, note] of rows) {
+      const dd = h('dd');
+      dd.append(value);
+      if (note) dd.append(h('small', '', note));
+      facts.append(h('dt', '', name), dd);
+    }
+  }
+
+  setClimate(svg: string, caption: string, capital: string): void {
+    this.root.querySelector('.card-climate')?.remove();
+    const figure = h('figure', 'card-climate');
+    const pic = h('div', 'card-climate-svg');
+    pic.innerHTML = svg;
+    figure.append(h('h3', 'eyebrow', `Climate at ${capital}`), pic, h('figcaption', '', caption));
+    const facts = this.root.querySelector('.card-facts');
+    if (facts) facts.after(figure);
+    else this.root.append(figure);
   }
 
   hide(): void {

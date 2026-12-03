@@ -192,6 +192,12 @@ func sources(out pipeline.Output) []source {
 		return []source{category("resource", o.Level, o.Kind),
 			scalar("ore", o.Level, o.Ore, 0, 1, ""), scalar("coal", o.Level, o.Coal, 0, 1, ""),
 			scalar("salt", o.Level, o.Salt, 0, 1, ""), scalar("soil", o.Level, o.Soil, 0, 1, "")}
+	case *world.Nature:
+		// "hazard" is the greatest hazard drawn per cell and "ecosystem" the
+		// living shore or frozen ground; 0 is none in both.
+		return []source{category("hazard", o.Level, o.Hazard), category("ecosystem", o.Level, o.Eco),
+			scalar("volcano", o.Level, o.Volcano, 0, 1, ""), scalar("earthquake", o.Level, o.Earthquake, 0, 1, ""),
+			scalar("cyclone", o.Level, o.Cyclone, 0, 1, ""), scalar("flood", o.Level, o.Flood, 0, 1, "")}
 	case *world.Countries:
 		// Id 0 is water and 255 unclaimed land; everything between is a country.
 		s := []source{category("country", o.Level, o.Country)}
@@ -203,6 +209,14 @@ func sources(out pipeline.Output) []source {
 		// Id 0 is water and 255 land without a culture; everything between is a culture.
 		if len(o.Culture) == len(o.Country) {
 			s = append(s, category("culture", o.Level, o.Culture))
+		}
+		return s
+	case *world.Faiths:
+		// One layer per step, as the eras: 0 water, 255 land no faith holds,
+		// and between them the faith's id.
+		s := make([]source, len(o.Steps))
+		for e := range o.Steps {
+			s[e] = derived(FaithLayer(e), o.Level, func() []uint8 { return o.StepIDs(e) })
 		}
 		return s
 	case *world.History:
@@ -219,6 +233,9 @@ func sources(out pipeline.Output) []source {
 
 // EraLayer names the layer of one era of the history: "era00", "era01"…
 func EraLayer(e int) string { return fmt.Sprintf("era%02d", e) }
+
+// FaithLayer names the layer of a step of the faiths: "faith00", "faith01"…
+func FaithLayer(e int) string { return fmt.Sprintf("faith%02d", e) }
 
 // Layers lists what can be rendered from a stage output.
 func Layers(out pipeline.Output) []LayerInfo {

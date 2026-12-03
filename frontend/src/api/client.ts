@@ -1,6 +1,7 @@
 // REST + WebSocket client for the Go server. The browser never computes
 // simulation data: it asks for textures by stage key and shades them.
 
+import type { ClimateChart } from '../climatechart';
 import type { RegionProbe } from '../region';
 
 export interface ParamSpec {
@@ -227,6 +228,79 @@ export interface ResourceDef {
   color: string;
 }
 
+/** One religion of the faiths stage. */
+export interface FaithRow {
+  id: number;
+  name: string;
+  parent: number;
+  root: number;
+  step: number;
+  yearsAgo: number;
+  hearth: number;
+  lon: number;
+  lat: number;
+  provinces: number;
+  people: number;
+}
+
+export interface CountryFaith {
+  id: number;
+  faith: number;
+  pct: number;
+  others: number[];
+}
+
+export interface FaithsData {
+  faiths: FaithRow[];
+  steps: { yearsAgo: number; events: HistoryEvent[] | null }[];
+  countries: CountryFaith[];
+}
+
+/** One good that moves between countries. */
+export interface TradeGood {
+  key: string;
+  name: string;
+  color: string;
+}
+
+/** One leg of the trade network; volume is in percent of a good's world output. */
+export interface TradeLink {
+  ends: [number, number];
+  sea: boolean;
+  points: [number, number][];
+  volume: number;
+  good: string;
+}
+
+export interface GoodAmount {
+  good: string;
+  amount: number;
+}
+
+/** What one country sells and buys. */
+export interface CountryTrade {
+  id: number;
+  exports: GoodAmount[];
+  imports: GoodAmount[];
+  partners: number[];
+  balance: number;
+}
+
+export interface TradeData {
+  flows: { from: number; to: number; good: string; amount: number }[];
+  links: TradeLink[];
+  countries: CountryTrade[];
+}
+
+/** One class on the Hazards or the Ecosystems layer. */
+export interface NatureDef {
+  id: number;
+  key: string;
+  name: string;
+  color: string;
+  about: string;
+}
+
 export type PlaceKind = 'ocean' | 'sea' | 'lake' | 'river' | 'range' | 'desert' | 'island' | 'continent';
 
 /** A named piece of geography. */
@@ -306,7 +380,7 @@ export interface EraState {
   provinces: number;
 }
 
-export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite';
+export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite' | 'faith' | 'schism';
 
 /** Something that happened between the era before and this one. */
 export interface HistoryEvent {
@@ -355,6 +429,14 @@ export interface Manifest {
   deposits?: DepositRow[];
   /** The resources stage: the kinds its "resource" layer draws, ids 1 and up. */
   resources?: ResourceDef[];
+  /** The nature stage: the classes of its "hazard" and "ecosystem" layers, ids 1 and up. */
+  hazards?: NatureDef[];
+  /** The trade stage: its goods, and who sells what to whom. */
+  goods?: TradeGood[];
+  /** The faiths stage: one layer per era ("faith00"…), the last the present. */
+  faiths?: FaithsData;
+  trade?: TradeData;
+  ecosystems?: NatureDef[];
   koppen?: KoppenClass[];
   /** The history stage: its eras, one layer each ("era00", "era01"…). */
   history?: HistoryData;
@@ -452,18 +534,47 @@ function post<T>(path: string, body: unknown): Promise<T> {
   }).then((r) => unwrap<T>(r));
 }
 
+/** What the seed explorer learns of a seed (see backend/internal/explore). */
+export interface ExploreStats {
+  landPct: number;
+  continents: number;
+  islands: number;
+  largestPct: number;
+  inlandSeas: number;
+  mountainPct: number;
+}
+
+export interface Explored {
+  seed: string;
+  stats: ExploreStats;
+  /** A 320 × 160 picture, as a data: URL. */
+  thumb: string;
+}
+
 export const api = {
   schema: () => fetch('/api/schema').then((r) => unwrap<Schema>(r)),
   plan: (params: Params) => post<Plan>('/api/plan', params),
+  /** A seed looked over cheaply: a small picture of the world it makes, and its sums. */
+  explore: (params: Params, signal?: AbortSignal) =>
+    fetch('/api/explore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal }).then((r) =>
+      unwrap<Explored>(r),
+    ),
   startJob: (params: Params, through: string) =>
     post<{ jobId: string; keys: Record<string, string>; params: Params }>('/api/jobs', { ...params, through }),
   cancel: (jobId: string) => fetch(`/api/jobs/${jobId}`, { method: 'DELETE' }),
   manifest: (key: string) => fetch(`/api/stages/${key}/manifest`).then((r) => unwrap<Manifest>(r)),
   rivers: (key: string) => fetch(`/api/stages/${key}/rivers`).then((r) => unwrap<{ rivers: River[] }>(r)),
   roads: (key: string) => fetch(`/api/stages/${key}/roads`).then((r) => unwrap<RoadNet>(r)),
+  /** The twelve months at the cell nearest a point of a final climate, degrees. */
+  climate: (key: string, lon: number, lat: number, signal?: AbortSignal) =>
+    fetch(`/api/stages/${key}/climate?lon=${lon.toFixed(3)}&lat=${lat.toFixed(3)}`, { signal }).then((r) => unwrap<ClimateChart>(r)),
+  /** The flag of a country (countries stage key) or of a state of the history (history stage key), as SVG. */
+  flagURL: (key: string, id: number, width = 120) => `/api/stages/${key}/flags/${id}.svg?w=${width}`,
   route: (key: string, from: number, to: number) => fetch(`/api/stages/${key}/route?from=${from}&to=${to}`).then((r) => unwrap<Route>(r)),
   heightmapURL: (key: string, size: number) => `/api/export/heightmap?key=${key}&size=${size}`,
   vectorURL: (key: string, format: 'svg' | 'geojson') => `/api/export/vector?key=${key}&format=${format}`,
+  /** The world as a book of its countries. */
+  gazetteerURL: (key: string, format: 'html' | 'md') => `/api/export/gazetteer?key=${key}&format=${format}`,
   layerURL: (key: string, layer: string, size: number) => `/api/stages/${key}/layers/${layer}?size=${size}`,
   frameURL: (key: string, n: number, layer: string) => `/api/stages/${key}/frames/${n}?layer=${layer}`,
   exportURL: (key: string, kind: 'full' | 'recipe', frames: boolean) =>

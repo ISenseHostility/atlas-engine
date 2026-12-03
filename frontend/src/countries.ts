@@ -12,7 +12,7 @@ import { formatWhole } from './ui/probe';
 export const COUNTRY_WATER = 0;
 export const COUNTRY_UNCLAIMED = 255;
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 
 /** Soft atlas tints. The server hands neighbours different indices, so these never meet. */
 const TINTS: RGB[] = [
@@ -28,7 +28,7 @@ const TINTS: RGB[] = [
   [167, 169, 222],
 ];
 
-function hslToRGB(h: number, s: number, l: number): RGB {
+export function hslToRGB(h: number, s: number, l: number): RGB {
   const a = s * Math.min(l, 1 - l);
   const channel = (n: number) => {
     const k = (n + h * 12) % 12;

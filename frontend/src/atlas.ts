@@ -32,6 +32,8 @@ export interface AtlasOptions {
   hexes: number;
   /** '' for the seed. */
   title: string;
+  /** Each country's flag over its name. */
+  flags?: boolean;
 }
 
 export const HEXES_MIN = 8;
@@ -46,6 +48,7 @@ export function atlasURL(key: string, o: AtlasOptions): string {
   if (o.style === 'hex') q.set('hexes', String(Math.round(Math.min(HEXES_MAX, Math.max(HEXES_MIN, o.hexes)))));
   const title = o.title.trim();
   if (title) q.set('title', title);
+  if (o.flags) q.set('flags', '1');
   return `/api/export/atlas?${q}`;
 }
 

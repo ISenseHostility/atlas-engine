@@ -23,9 +23,30 @@ export function monthLayer(base: 'temperature' | 'precipitation', month: number)
   return `${base}${String(month + 1).padStart(2, '0')}`;
 }
 
-/** The star's declination in the middle of a month, in radians. tilt is the axial tilt in radians. */
-export function monthDeclination(tilt: number, month: number): number {
-  return Math.asin(Math.sin(tilt) * Math.sin((2 * Math.PI * (month + 0.5)) / MONTHS));
+/**
+ * The planet's longitude from the northern spring equinox at a time of year
+ * (0 at the equinox, 1 a year on), on an orbit of eccentricity e with
+ * perihelion at longitude peri (radians): Kepler's equation, as the climate
+ * stage solves it. A circle gives 2π·year.
+ */
+export function orbitLongitude(year: number, e = 0, peri = 0): number {
+  if (!(e > 0)) return 2 * Math.PI * year;
+  const e0 = 2 * Math.atan(Math.sqrt((1 - e) / (1 + e)) * Math.tan(-peri / 2));
+  const m = e0 - e * Math.sin(e0) + 2 * Math.PI * year;
+  let ea = e > 0.8 ? Math.PI : m;
+  for (let i = 0; i < 30; i++) {
+    const d = (ea - e * Math.sin(ea) - m) / (1 - e * Math.cos(ea));
+    ea -= d;
+    if (Math.abs(d) < 1e-12) break;
+  }
+  const nu = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(ea / 2), Math.sqrt(1 - e) * Math.cos(ea / 2));
+  const lon = (nu + peri) % (2 * Math.PI);
+  return lon < 0 ? lon + 2 * Math.PI : lon;
+}
+
+/** The star's declination in the middle of a month, in radians. tilt is the axial tilt in radians; e and peri the orbit's eccentricity and perihelion (radians). */
+export function monthDeclination(tilt: number, month: number, e = 0, peri = 0): number {
+  return Math.asin(Math.sin(tilt) * Math.sin(orbitLongitude((month + 0.5) / MONTHS, e, peri)));
 }
 
 /** What the scrubber says under its thumb: "Whole year", "Month 4 · north summer". */
