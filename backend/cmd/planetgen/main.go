@@ -2,6 +2,10 @@
 // every layer. It is the quickest way to eyeball a stage without the browser.
 //
 //	go run ./cmd/planetgen -seed terra -through biomes -out out
+//
+// With -atlas it also draws atlas pages (see the export package):
+//
+//	go run ./cmd/planetgen -seed terra -atlas parchment,hex -paper a2 -bbox -30,-10,40,50
 package main
 
 import (
@@ -21,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"planet/internal/export"
 	"planet/internal/pipeline"
 	"planet/internal/region"
 	"planet/internal/render"
@@ -39,6 +44,11 @@ func main() {
 	paramsJSON := flag.String("params", "", "JSON object of param overrides")
 	regionSpec := flag.String("region", "", "also work out the region lon,lat,km and write its pictures")
 	regionSize := flag.Int("region-size", region.DefaultSize, "the region's raster, pixels a side")
+	atlasStyles := flag.String("atlas", "", "also draw atlas pages in these styles: parchment, ink, hex (comma-separated)")
+	paper := flag.String("paper", "a3", "the atlas pages' paper: a4, a3, a2, a1, a0, letter, tabloid or poster")
+	orient := flag.String("orient", "auto", "the atlas pages' orientation: auto, landscape or portrait")
+	bbox := flag.String("bbox", "", "the atlas pages' window: west,south,east,north in degrees (default: the whole world)")
+	hexes := flag.Int("hexes", 40, "hex columns across a hex page")
 	flag.Parse()
 
 	p := pipeline.Defaults()
@@ -193,6 +203,9 @@ func main() {
 	if *regionSpec != "" {
 		writeRegion(runner, p, *regionSpec, *regionSize, *out)
 	}
+	if *atlasStyles != "" {
+		writeAtlas(runner, p, *out, *atlasStyles, export.AtlasOptions{Paper: *paper, Orient: *orient, Hexes: *hexes}, *bbox)
+	}
 	fmt.Println("wrote", *out)
 }
 
@@ -291,4 +304,37 @@ func withRivers(pic []byte, r *region.Region) []byte {
 	var buf bytes.Buffer
 	png.Encode(&buf, img)
 	return buf.Bytes()
+}
+
+// writeAtlas draws an atlas page in each style asked for, as atlas_<style>.svg.
+func writeAtlas(runner *pipeline.Runner, p pipeline.Params, out, styles string, o export.AtlasOptions, bbox string) {
+	need := func(stage string) pipeline.Output {
+		v, err := runner.Compute(context.Background(), p, stage)
+		if err != nil {
+			log.Fatal(err)
+		}
+		return v
+	}
+	if bbox != "" {
+		b, err := export.ParseBBox(bbox)
+		if err != nil {
+			log.Fatalf("bad -bbox: %v", err)
+		}
+		o.BBox = b
+	}
+	aw := export.NewAtlasWorld(p.Seed, need("erosion").(*world.Erosion), need("hydrology").(*world.Hydrology),
+		need("biomes").(*world.Biomes), need("countries").(*world.Countries))
+	for _, style := range strings.Split(styles, ",") {
+		o.Style = strings.TrimSpace(style)
+		t0 := time.Now()
+		svg, err := export.Atlas(aw, o)
+		if err != nil {
+			log.Fatalf("atlas %s: %v", o.Style, err)
+		}
+		path := filepath.Join(out, "atlas_"+o.Style+".svg")
+		if err := os.WriteFile(path, svg, 0o644); err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("atlas %s: %d KB in %s", o.Style, len(svg)>>10, time.Since(t0).Round(time.Millisecond))
+	}
 }

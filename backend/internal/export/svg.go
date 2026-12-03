@@ -38,13 +38,22 @@ func tint(index int) string {
 	return fmt.Sprintf("#%02x%02x%02x", ch(0), ch(8), ch(4))
 }
 
-type svgWriter struct{ bytes.Buffer }
+type svgWriter struct {
+	bytes.Buffer
+	digits int // decimals written; 0 means 1
+}
 
 func (w *svgWriter) num(v float64) {
-	b := strconv.AppendFloat(w.AvailableBuffer(), v, 'f', 1, 64)
-	// 12.0 → 12
-	if n := len(b); n > 2 && b[n-1] == '0' && b[n-2] == '.' {
-		b = b[:n-2]
+	digits := max(w.digits, 1)
+	b := strconv.AppendFloat(w.AvailableBuffer(), v, 'f', digits, 64)
+	// 12.0 → 12, 12.50 → 12.5
+	if bytes.IndexByte(b, '.') >= 0 {
+		for b[len(b)-1] == '0' {
+			b = b[:len(b)-1]
+		}
+		if b[len(b)-1] == '.' {
+			b = b[:len(b)-1]
+		}
 	}
 	w.Write(b)
 }

@@ -2896,3 +2896,232 @@ input[type='range']::-moz-range-thumb {
     max-width: none;
   }
 }
+
+/* ---- atlas print dialog ---------------------------------------------------- */
+
+.atlas-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px 18px 14px;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--rule-hi);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+}
+
+.atlas-dialog::backdrop {
+  background: rgb(5 8 13 / 0.6);
+}
+
+.atlas-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.atlas-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.atlas-dialog .about {
+  max-width: none;
+  margin: 6px 0 14px;
+  font-size: 13px;
+}
+
+.atlas-dialog fieldset {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.atlas-dialog legend,
+.atlas-field > span {
+  display: block;
+  margin-bottom: 7px;
+  font-weight: 600;
+}
+
+.atlas-looks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.atlas-looks legend {
+  grid-column: 1 / -1;
+}
+
+.atlas-look {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px 9px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.atlas-look:has(input:checked) {
+  border-color: var(--amber);
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+
+.atlas-look:has(input:focus-visible) {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.atlas-look input,
+.atlas-choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.atlas-look small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+/* A small picture of each look, drawn in CSS. */
+.atlas-swatch {
+  height: 46px;
+  margin-bottom: 4px;
+  border-radius: 5px;
+  border: 1px solid rgb(0 0 0 / 0.25);
+}
+
+[data-look='parchment'] .atlas-swatch {
+  background:
+    radial-gradient(ellipse 38% 34% at 40% 55%, #e6dfae 0 60%, #3b2b1d 61% 64%, transparent 65%),
+    repeating-radial-gradient(ellipse 38% 34% at 40% 55%, transparent 0 8px, rgb(61 93 112 / 0.35) 8px 9px),
+    radial-gradient(circle at 50% 50%, #efe2c2 40%, #cdb48c);
+}
+
+[data-look='ink'] .atlas-swatch {
+  background:
+    radial-gradient(ellipse 38% 34% at 40% 55%, #fff 0 60%, #1b1b1b 61% 64%, transparent 65%),
+    repeating-radial-gradient(ellipse 38% 34% at 40% 55%, transparent 0 8px, rgb(27 27 27 / 0.4) 8px 9px),
+    #fff;
+}
+
+[data-look='hex'] .atlas-swatch {
+  background:
+    conic-gradient(from 30deg at 50% 50%, #97c082 0 60deg, #d2c08e 60deg 120deg, #8fbcd6 120deg 240deg, #f0dda4 240deg 300deg, #ab9a86 300deg),
+    #8fbcd6;
+  background-size: 22px 19px;
+}
+
+.atlas-area {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.atlas-choice {
+  position: relative;
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 7px 10px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.atlas-choice::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border: 2px solid var(--ink-faint);
+  border-radius: 50%;
+}
+
+.atlas-choice:has(input:checked)::before {
+  border-color: var(--amber);
+  background: radial-gradient(circle, var(--amber) 0 3px, transparent 3.5px);
+}
+
+.atlas-choice:has(input:focus-visible) {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.atlas-choice:has(input:disabled) {
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+.atlas-choice small {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.atlas-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 10px;
+}
+
+.atlas-field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.atlas-field select,
+.atlas-field input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 7px;
+}
+
+.atlas-field input[type='number'] {
+  width: 110px;
+}
+
+.atlas-field .hint {
+  display: block;
+}
+
+.atlas-field select:focus-visible,
+.atlas-field input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.atlas-size {
+  margin: -6px 0 14px;
+}
+
+.atlas-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .atlas-looks,
+  .atlas-row {
+    grid-template-columns: 1fr;
+  }
+
+  .atlas-swatch {
+    display: none;
+  }
+}
