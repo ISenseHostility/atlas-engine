@@ -110,6 +110,10 @@ type Params struct {
 	// text; "" for none. See ParseEdits.
 	Edits string `json:"edits"`
 
+	// history
+	HistoryCenturies int     `json:"historyCenturies"`
+	HistoryTurmoil   float64 `json:"historyTurmoil"`
+
 	// ImportID ties a recipe to one uploaded .planet file (a hash of its
 	// content). It is part of every stage key, so uploaded data can never be
 	// served to someone generating the same seed and settings.
@@ -213,6 +217,9 @@ var specs = []ParamSpec{
 	{Key: "riverTravel", Label: "Travel along rivers", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "how much more easily a country spreads up and down a river than over open ground"},
 	{Key: "heartlandAdvantage", Label: "Heartland advantage", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "the head start a capital gets from rich land around it; 0 treats every capital alike"},
 	{Key: "edits", Label: "Edits", Stage: "countries", Kind: "text", Default: "", Hidden: true},
+
+	{Key: "historyCenturies", Label: "Centuries", Stage: "history", Kind: "int", Min: 0, Max: 50, Step: 1, Default: 20, Hint: "how far back the history reaches, in half-century steps; 0 writes none"},
+	{Key: "historyTurmoil", Label: "Turmoil", Stage: "history", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often states conquer each other, break apart and gather into empires; 0 only lets them grow"},
 }
 
 var importID = regexp.MustCompile(`^[0-9a-f]{8,64}$`)

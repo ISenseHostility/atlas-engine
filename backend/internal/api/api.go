@@ -322,6 +322,9 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		if o.Deposits == nil {
 			m["deposits"] = []world.Deposit{}
 		}
+	case *world.History:
+		m["level"], m["stats"] = o.Level, o.Stats
+		m["history"] = map[string]any{"stepYears": o.StepYears, "provinces": o.Provinces, "polities": o.Polities, "eras": o.Eras}
 	}
 	w.Header().Set("Cache-Control", immutable)
 	writeJSON(w, m)

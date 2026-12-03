@@ -205,9 +205,20 @@ func sources(out pipeline.Output) []source {
 			s = append(s, category("culture", o.Level, o.Culture))
 		}
 		return s
+	case *world.History:
+		// One layer per era, as the country layer: 0 water, 255 land no state
+		// holds, and between them each state's id in that era.
+		s := make([]source, len(o.Eras))
+		for e := range o.Eras {
+			s[e] = derived(EraLayer(e), o.Level, func() []uint8 { return o.EraIDs(e) })
+		}
+		return s
 	}
 	return nil
 }
+
+// EraLayer names the layer of one era of the history: "era00", "era01"…
+func EraLayer(e int) string { return fmt.Sprintf("era%02d", e) }
 
 // Layers lists what can be rendered from a stage output.
 func Layers(out pipeline.Output) []LayerInfo {

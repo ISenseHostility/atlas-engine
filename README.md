@@ -2,7 +2,7 @@
 
 Grows a planet from a seed. A supercontinent rifts apart under real plate
 advection; climate, erosion, rivers, biomes, a habitability score and a map of countries follow, with cultures and their languages, people, roads,
-names for the seas, ranges and rivers, and pins on the world's natural sights. A Go server does all the
+names for the seas, ranges and rivers, and pins on the world's natural sights, and a history of how those countries came to be. A Go server does all the
 computation. The web frontend only renders textures, on a 3D globe and a 2D map.
 
 - No accounts, no database. The server keeps an in-memory cache only.
@@ -64,7 +64,9 @@ and Precipitation show that month alone. Move
 the pointer over the planet to read the height, temperature, rain, biome,
 habitability, country and plate there. The **Display** tab holds relief, shading, the map projection
 (equirectangular, Mollweide, Robinson) and texture size. The timeline at the
-bottom replays the drift. The seed and settings live in the URL, so a link is
+bottom replays the drift, or, switched to **History**, the centuries in which
+the countries rose, conquered each other, broke apart and gathered into
+empires (see [History](#history)). The seed and settings live in the URL, so a link is
 a recipe; the link button copies it.
 
 **Presets** in the top bar are starting points: *Earth-like* (the defaults),
@@ -131,7 +133,7 @@ backend/
     vector          cells → lines: outlines, borders, chained paths, antimeridian cuts
     koppen          Köppen climate classes from the stored climate
     pipeline        Stage interface, keys, LRU cache, single-flight job runner, the presets, recipes in a query string
-    stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries
+    stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries history
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
     world           the data each stage produces
     render          fields → equirectangular PNG layers, normals, frames, preview, heightmap, the link picture
@@ -146,6 +148,7 @@ frontend/src/
   globe map2d       the two views
   overlays          rivers, roads, sea lanes, wind/current arrows and particles, plate arrows, capital and city rings, name labels, the measured lines
   countries.ts      country colours, readout, legend and card text, marker shape, which names show
+  history.ts        an era as rows for the names and rings, its colours, readout and key, the timeline's stops and events
   search.ts         every name in one list, and how a typed word ranks them
   measure.ts        which town a click means, the distance as the crow flies, the road and sea legs, the journey time
   months.ts         the month slider: which layer, season and sun a month means
@@ -177,6 +180,7 @@ frontend/src/
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
 | 12 | resources | abundance |
 | 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits |
+| 14 | history | centuries, turmoil |
 
 The planet radius is in every stage's key but those of surface and sealevel,
 so changing it reruns nearly everything.
@@ -193,10 +197,10 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | --- | --- | --- |
 | GET | `/api/schema` | every setting with its range and default, and the presets |
 | POST | `/api/plan` | stage keys for a recipe, and which are cached |
-| POST | `/api/jobs` | start a run (`through` defaults to `countries`) |
+| POST | `/api/jobs` | start a run (`through` defaults to `history`) |
 | WS | `/api/jobs/{id}/events` | started, progress, frame, done, error, cancelled, finished |
 | DELETE | `/api/jobs/{id}` | cancel |
-| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, planet radius, plate table, country and culture tables, place names, sights, ports, deposits, the resource table, Köppen classes, the number of months, stats |
+| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, planet radius, plate table, country and culture tables, place names, sights, ports, deposits, the resource table, Köppen classes, the number of months, the history (provinces, states that ever held land, and each era's states and events), stats |
 | GET | `/api/stages/{key}/layers/{layer}?size=2048` | PNG texture; size is 256, 512, 1024, 2048, 4096 or 8192 |
 | GET | `/api/stages/{key}/frames/{n}?layer=elevation` | drift frame PNG |
 | GET | `/api/stages/{key}/rivers` | river polylines |
@@ -585,6 +589,58 @@ kind shows from far out, the rest as you zoom in.
 | ● Deltas | The mouths of the six largest rivers that reach the sea |
 | ● Lakes | The largest lake, the highest large lake and the largest salt lake |
 
+## History
+
+The History stage writes how the countries of today came to be. Switch the
+timeline to **History**: its stops are eras half a century apart, from the
+first states to **Now**, the map as the Countries stage drew it. Each era
+shows the states of the time in their colours, with their names and a ring at
+each seat, and the key counts them and names the largest and the empires.
+Under the scrubber the era's events are listed: who rose, spread, conquered,
+broke away, joined another or fell apart. Click a line and the view turns to
+where it happened. Over a state the readout gives its name, size, seat and the
+years it lasted. Entering History turns the layer to Countries unless the
+Borders switch is on, in which case the era's borders are drawn over any
+layer. A card, the measure tool and the edit tool need the world of today:
+they close in the past and ask you to move the timeline to Now.
+
+| Setting | What it does |
+| --- | --- |
+| Centuries | How far back the history reaches, 0 to 50 (default 20). 0 writes no history |
+| Turmoil | How often states conquer each other, break apart and gather into empires, 0 to 1 (default 0.5). At 0 they only grow |
+
+**How it is written.** The land is cut into provinces: each town of today with
+the land of its country nearest to it. The history is written backwards from
+today, so it always ends on the map you see:
+
+- **Settling.** Land is settled outward from the cradle of each culture, along
+  the land and the sea routes, and is full after six-tenths of the eras.
+  Stepping back in time, the land settled last falls away. Read forwards, the
+  first states rise in the cradles and spread over the land.
+- **Breaking and joining.** Where taking away that land cuts a state in two,
+  the cut-off pieces become states of their own. Read forwards, they join it.
+- **Undoing.** Each era some changes are undone, more of them the higher the
+  turmoil: a far part of a state is made a state again (read forwards, it was
+  conquered), a state is merged into a neighbour (read forwards, it
+  broke away), or three to six neighbours are put together into an empire
+  (read forwards, the empire fell apart). A state may hold at most a quarter
+  of the land and an empire 22%, and a state takes part in one change an era.
+
+States that never reach today get names in their culture's language, unused
+by any country; an empire is "the Empire of" its seat. Colours are picked so
+that no two states that ever bordered each other share one, and today's
+countries keep theirs where they can; while History is on, today's map uses
+the history's colours, so a state keeps its colour to the end. The stage runs
+in a few tens of milliseconds.
+
+Through the API, the history stage's manifest carries `history`: the
+`provinces`, every state that ever held land (`polities`, with the eras it
+lasted), and `eras`, oldest first, each with its years ago, its states (id,
+polity, seat, label position, area, the people living on its land today) and
+its events. Each era has a layer, `era00`, `era01` and so on, drawn like the
+country layer: 0 is water, 255 land no state holds, and the rest the ids of
+that era's states.
+
 ## Taking the world elsewhere
 
 The Save menu has four exports besides the `.planet` file:
@@ -657,5 +713,8 @@ grid of about 30 km, so nothing smaller than that is found; plates keep their
 speed in cm a year whatever the planet's size, so very small planets are not
 offered; a month's rain is fitted from three states of the moisture model
 rather than run twelve times, so it rises and falls once a half-year and
-cannot show a monsoon that arrives late; and resources are only where they
-lie: nothing is mined, traded or used up.
+cannot show a monsoon that arrives late; resources are only where they
+lie: nothing is mined, traded or used up; and the history moves borders, not
+people: each era's towns are those of today, the people are counted as they
+live today, and land no country holds today was never held by a state of the
+past.

@@ -258,6 +258,76 @@ export interface RoadNet {
   lanes?: Road[];
 }
 
+/** A town and the land of its country nearest to it: what the history hands from state to state. */
+export interface ProvinceRow {
+  name: string;
+  lon: number;
+  lat: number;
+  /** The country it lies in today. */
+  country: number;
+  culture: number;
+  areaKm2: number;
+  /** People living on its land today. */
+  people: number;
+  /** The first era a state held it. */
+  settled: number;
+}
+
+/** A state that held land at some time in the history. Polity k is today's country k, for every country of today. */
+export interface PolityRow {
+  id: number;
+  name: string;
+  culture: number;
+  /** Colour index; no two polities that ever bordered each other share one. */
+  color: number;
+  /** The country of today it is, 0 for a state that is gone. */
+  country: number;
+  empire?: boolean;
+  /** The first and the last era it held land. */
+  from: number;
+  to: number;
+}
+
+/** One state in one era. */
+export interface EraState {
+  /** Its value in the era's layer. */
+  id: number;
+  polity: number;
+  /** The province it sat in. */
+  capital: number;
+  labelLon: number;
+  labelLat: number;
+  areaKm2: number;
+  /** People living on its land today: its weight, not a census of the time. */
+  people: number;
+  provinces: number;
+}
+
+export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite';
+
+/** Something that happened between the era before and this one. */
+export interface HistoryEvent {
+  kind: HistoryEventKind;
+  text: string;
+  lon: number;
+  lat: number;
+  polities: number[];
+}
+
+export interface EraRow {
+  yearsAgo: number;
+  states: EraState[];
+  events: HistoryEvent[] | null;
+}
+
+/** How the countries of today came to be: eras, oldest first; the last is the present. */
+export interface HistoryData {
+  stepYears: number;
+  provinces: ProvinceRow[];
+  polities: PolityRow[];
+  eras: EraRow[];
+}
+
 export interface Manifest {
   stage: string;
   key: string;
@@ -283,6 +353,8 @@ export interface Manifest {
   /** The resources stage: the kinds its "resource" layer draws, ids 1 and up. */
   resources?: ResourceDef[];
   koppen?: KoppenClass[];
+  /** The history stage: its eras, one layer each ("era00", "era01"…). */
+  history?: HistoryData;
 }
 
 export interface JobEvent {

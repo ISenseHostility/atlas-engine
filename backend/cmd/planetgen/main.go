@@ -138,6 +138,18 @@ func main() {
 				}
 				fmt.Printf("  %-10s %s%s\n", kind, strings.Join(names, ", "), more)
 			}
+		case *world.History:
+			fmt.Printf("history: %+v\n", o.Stats)
+			for _, era := range o.Eras {
+				largest := 0.0
+				for _, s := range era.States {
+					largest = max(largest, s.AreaKm2)
+				}
+				fmt.Printf("  %5d years ago  %3d states, largest %9.0f km²\n", era.YearsAgo, len(era.States), largest)
+				for _, ev := range era.Events {
+					fmt.Printf("      %-9s %s\n", ev.Kind, ev.Text)
+				}
+			}
 		}
 		for _, l := range render.Layers(e.Out) {
 			if len(want) > 0 && !want[l.Name] {

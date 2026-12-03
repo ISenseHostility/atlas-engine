@@ -268,5 +268,56 @@ func nameWorld(r *rand.Rand, l *land, out *world.Countries, added []bool) *tongu
 		lg := t.at(g, city.Cell)
 		city.Name = t.names.unique(t.names.of(streamCity, city.Cell), lg.place, lg)
 	}
+	out.Languages = make([]world.Language, len(t.langs))
+	for i, lg := range t.langs {
+		out.Languages[i] = world.Language{Onsets: lg.onsets, Vowels: lg.vowels, Codas: lg.codas, CountryEnds: lg.countryEnds, PlaceEnds: lg.placeEnds}
+	}
 	return t
+}
+
+// StateNamer names the states of a world's past in the languages of its
+// present, never with a name the present already uses.
+type StateNamer struct {
+	langs []language
+	names namer
+}
+
+// NewStateNamer reads the languages of a finished map. base seeds the names.
+func NewStateNamer(out *world.Countries, base uint64) *StateNamer {
+	sn := &StateNamer{names: namer{base: base, used: map[string]bool{}}}
+	for _, w := range out.Languages {
+		sn.langs = append(sn.langs, language{onsets: w.Onsets, vowels: w.Vowels, codas: w.Codas, countryEnds: w.CountryEnds, placeEnds: w.PlaceEnds})
+	}
+	if len(sn.langs) == 0 {
+		sn.langs = []language{newLanguage(rand.New(rand.NewPCG(base, 1)))}
+	}
+	taken := func(s string) {
+		for _, word := range strings.Fields(s) {
+			sn.names.used[word] = true
+		}
+		sn.names.used[s] = true
+	}
+	for _, c := range out.Table {
+		taken(c.Name)
+		taken(c.CapitalName)
+	}
+	for _, c := range out.Cities {
+		taken(c.Name)
+	}
+	for _, c := range out.Cultures {
+		taken(c.Name)
+	}
+	return sn
+}
+
+// Name draws a new state's name in a culture's language (0 or out of range:
+// the first), from a stream of its own: what the state is and the cell and
+// moment it rose at.
+func (sn *StateNamer) Name(culture int, cell int32, moment int) string {
+	lg := sn.langs[0]
+	if culture >= 1 && culture <= len(sn.langs) {
+		lg = sn.langs[culture-1]
+	}
+	r := sn.names.of(uint64(70+moment), cell)
+	return sn.names.unique(r, lg.country, lg)
 }
