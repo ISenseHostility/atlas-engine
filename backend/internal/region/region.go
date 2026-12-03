@@ -149,7 +149,8 @@ const (
 	minGrade     = 0.3 // m/km a river keeps falling
 	talusDeg     = 38.0
 	floodEps     = 1e-3
-	lakeDepth    = 1.0 // m of standing water that makes a lake
+	flatPx       = 40.0 // pixels across the widest corridors water winds along on a flat
+	lakeDepth    = 1.0  // m of standing water that makes a lake
 	lakeMinPx    = 4
 	tarnDepth    = 6     // m a tarn may lie deeper than the world's basin, where summers are cold
 	siltRate     = 0.5   // share of a hollow beyond the world's basin filled each iteration
@@ -259,8 +260,8 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	for i, v := range coarse {
 		cs[i] = float64(v)
 	}
-	flats := rng.Derive(w.MasterSeed, "region-flats")
-	cf := newFlooder(g, edge, flats).flood(cs)
+	flats := hydro.FlatSteps(g, rng.Derive(w.MasterSeed, "region-flats"), flatPx)
+	cf := hydro.NewFlooder(g, edge, flats).Flood(cs, floodEps)
 	basin := make([]float64, n)
 	dry := make([]bool, n) // in a basin of the world's that holds no lake
 	for i := range basin {
@@ -290,10 +291,10 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 			edge[i] = 1
 		}
 	}
-	flooder := newFlooder(g, edge, flats)
+	flooder := hydro.NewFlooder(g, edge, flats)
 	// What is left of every hollow past its slack fills in.
-	fillHollows(flooder.flood(h), h, basin, edge, 1)
-	fl := flooder.flood(h)
+	fillHollows(flooder.Flood(h, floodEps), h, basin, edge, 1)
+	fl := flooder.Flood(h, floodEps)
 	lake := make([]uint8, n)
 	wet := make([]bool, n)
 	for i := range wet {
@@ -598,10 +599,10 @@ func riversIn(f *Frame, gw *grid.Grid, hy *world.Hydrology, worldOcean []uint8, 
 // crust keeps the region's shape at the world's scale: whatever the low-passed
 // surface loses in an iteration it gets back, as uplift would.
 func erode(ctx context.Context, g *grid.Grid, f *Frame, h, h0 []float64, ocean, edge []uint8, basin, runoff, inflow []float64,
-	sigma, radiusKm float64, flats int64, progress func(float64, string)) {
+	sigma, radiusKm float64, flats []float64, progress func(float64, string)) {
 	n := g.N
 	wd := f.Size
-	fl := newFlooder(g, edge, flats)
+	fl := hydro.NewFlooder(g, edge, flats)
 	q := make([]float64, n)
 	lenKm := make([]float64, n)
 	delta := make([]float64, n)
@@ -616,7 +617,7 @@ func erode(ctx context.Context, g *grid.Grid, f *Frame, h, h0 []float64, ocean, 
 		if ctx.Err() != nil {
 			return
 		}
-		fd := fl.flood(h)
+		fd := fl.Flood(h, floodEps)
 		fillHollows(fd, h, basin, edge, siltRate)
 		rec := hydro.Receivers(g, fd, edge)
 		for i := range q {

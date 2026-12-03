@@ -21,6 +21,7 @@ import (
 	"planet/internal/hydro"
 	"planet/internal/par"
 	"planet/internal/pipeline"
+	"planet/internal/rng"
 	"planet/internal/stages/climate"
 	"planet/internal/stages/sealevel"
 	"planet/internal/world"
@@ -29,7 +30,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "erosion" }
-func (Stage) Version() int   { return 5 }
+func (Stage) Version() int   { return 6 }
 func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "erosionIterations", "erodibility", "erosionM", "talusAngle", "seaLevelShift",
@@ -38,6 +39,7 @@ func (Stage) ParamKeys() []string {
 
 const (
 	floodEps   = 1e-3  // m
+	flatCells  = 12.0  // cells across the widest corridors water winds along on a flat
 	baseK      = 0.005 // F per iteration for one cell of drainage at K = 1
 	siltRate   = 0.04  // share of a pit's depth filled per iteration
 	minGrade   = 0.1   // m/km: rivers keep at least this fall, so lowlands still slope to the sea
@@ -133,8 +135,9 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	room := make([]float64, n)  // highest a cell can be filled without damming what drains into it
 	was := make([]float64, n)   // the surface as the iteration found it
 	lenKm := make([]float64, n) // distance to the receiver
-	flooder := hydro.NewFlooder(g, ocean)
-	fillOpenBasins(g, h, ocean, coldRunoff, coldEvap)
+	steps := hydro.FlatSteps(g, FlatSeed(p), flatCells)
+	flooder := hydro.NewFlooder(g, ocean, steps)
+	fillOpenBasins(g, h, ocean, steps, coldRunoff, coldEvap)
 	// Nothing is cut below the sea, or below the floor of a basin that
 	// already lies under sea level without the ocean reaching it.
 	floor := make([]float64, n)
@@ -344,8 +347,8 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 // dry enough to stay closed through it keeps its hollow, for a salt lake or
 // a playa; and the glaciers still dig their lake basins in the iterations.
 // runoff and evap are per cell, in one unit of flow.
-func fillOpenBasins(g *grid.Grid, h []float64, ocean []uint8, runoff, evap []float64) {
-	bs := hydro.Balance(g, h, ocean, runoff, evap, floodEps, pitDepth)
+func fillOpenBasins(g *grid.Grid, h []float64, ocean []uint8, steps, runoff, evap []float64) {
+	bs := hydro.Balance(g, h, ocean, steps, runoff, evap, floodEps, pitDepth)
 	for _, d := range bs.List {
 		if !d.Closed {
 			for _, i := range d.Cells {
@@ -354,6 +357,11 @@ func fillOpenBasins(g *grid.Grid, h []float64, ocean []uint8, runoff, evap []flo
 		}
 	}
 }
+
+// FlatSeed seeds the flood steps (hydro.FlatSteps) of the world's grid.
+// Hydrology floods with the same ones, so its rivers keep to the channels
+// erosion cut across the plains.
+func FlatSeed(p pipeline.Params) int64 { return rng.Derive(p.MasterSeed(), "flats") }
 
 // shiftSea is the sea level change: it moves the sea by shift metres on the
 // finished terrain and redoes the ocean mask and the land fraction, which
