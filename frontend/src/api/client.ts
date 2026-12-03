@@ -1,6 +1,8 @@
 // REST + WebSocket client for the Go server. The browser never computes
 // simulation data: it asks for textures by stage key and shades them.
 
+import type { RegionProbe } from '../region';
+
 export interface ParamSpec {
   key: string;
   label: string;
@@ -258,6 +260,76 @@ export interface RoadNet {
   lanes?: Road[];
 }
 
+/** A town and the land of its country nearest to it: what the history hands from state to state. */
+export interface ProvinceRow {
+  name: string;
+  lon: number;
+  lat: number;
+  /** The country it lies in today. */
+  country: number;
+  culture: number;
+  areaKm2: number;
+  /** People living on its land today. */
+  people: number;
+  /** The first era a state held it. */
+  settled: number;
+}
+
+/** A state that held land at some time in the history. Polity k is today's country k, for every country of today. */
+export interface PolityRow {
+  id: number;
+  name: string;
+  culture: number;
+  /** Colour index; no two polities that ever bordered each other share one. */
+  color: number;
+  /** The country of today it is, 0 for a state that is gone. */
+  country: number;
+  empire?: boolean;
+  /** The first and the last era it held land. */
+  from: number;
+  to: number;
+}
+
+/** One state in one era. */
+export interface EraState {
+  /** Its value in the era's layer. */
+  id: number;
+  polity: number;
+  /** The province it sat in. */
+  capital: number;
+  labelLon: number;
+  labelLat: number;
+  areaKm2: number;
+  /** People living on its land today: its weight, not a census of the time. */
+  people: number;
+  provinces: number;
+}
+
+export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite';
+
+/** Something that happened between the era before and this one. */
+export interface HistoryEvent {
+  kind: HistoryEventKind;
+  text: string;
+  lon: number;
+  lat: number;
+  polities: number[];
+}
+
+export interface EraRow {
+  yearsAgo: number;
+  states: EraState[];
+  events: HistoryEvent[] | null;
+}
+
+/** How the countries of today came to be: eras, oldest first; the last is the present. */
+export interface HistoryData {
+  stepYears: number;
+  provinces: ProvinceRow[];
+  polities: PolityRow[];
+  eras: EraRow[];
+}
+
 export interface Manifest {
   stage: string;
   key: string;
@@ -283,6 +355,8 @@ export interface Manifest {
   /** The resources stage: the kinds its "resource" layer draws, ids 1 and up. */
   resources?: ResourceDef[];
   koppen?: KoppenClass[];
+  /** The history stage: its eras, one layer each ("era00", "era01"…). */
+  history?: HistoryData;
 }
 
 export interface JobEvent {
@@ -306,6 +380,51 @@ export interface ImportResult {
   params: Params;
   plan: Plan;
   warning?: string;
+}
+
+/** A thing placed on a region's raster: x, y in its pixels. */
+interface RegionPlace {
+  name: string;
+  x: number;
+  y: number;
+}
+
+/** A square of the planet worked out again on a fine raster. */
+export interface RegionData {
+  id: string;
+  lon: number;
+  lat: number;
+  sizeKm: number;
+  size: number;
+  kmPerPixel: number;
+  radiusKm: number;
+  /** The world's own cell spacing, km. */
+  worldKm: number;
+  corners: [number, number][];
+  layers: string[];
+  biomes: BiomeDef[];
+  countries: boolean;
+  /** Every vertex: x, y and the discharge in m³/s. */
+  rivers: { points: [number, number, number][] }[];
+  towns: (RegionPlace & { country?: string; capital?: boolean; port?: boolean; population: number })[];
+  roads: [number, number][][];
+  lanes: [number, number][][];
+  sights: (RegionPlace & { kind: string; note: string; fine?: boolean; major?: boolean })[];
+  labels: (RegionPlace & { kind: string })[];
+  stats: {
+    landPct: number;
+    worldLandPct: number;
+    highest: number;
+    highestX: number;
+    highestY: number;
+    deepest: number;
+    lakes: number;
+    islands: number;
+    riverKm: number;
+    fineSights: number;
+    finer: number;
+    biomePct: Record<string, number>;
+  };
 }
 
 async function unwrap<T>(resp: Response): Promise<T> {
@@ -348,6 +467,19 @@ export const api = {
     `/api/export?key=${key}&kind=${kind}${frames ? '&frames=1' : ''}`,
   defaultBiomeTable: () => fetch('/api/biomes/default').then((r) => r.text()),
   habitabilitySettings: () => fetch('/api/habitability/default').then((r) => r.text()),
+
+  /** Works out a region of the world a stage key names. lon, lat in degrees, sizeKm across, size pixels a side. */
+  region: (key: string, lon: number, lat: number, sizeKm: number, size: number, signal?: AbortSignal) =>
+    fetch('/api/regions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, lon, lat, sizeKm, size }),
+      signal,
+    }).then((r) => unwrap<RegionData>(r)),
+  regionLayerURL: (id: string, layer: string) => `/api/regions/${id}/layers/${layer}`,
+  regionHeightmapURL: (id: string) => `/api/regions/${id}/heightmap`,
+  regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>
+    fetch(`/api/regions/${id}/probe?x=${x}&y=${y}`, { signal }).then((r) => unwrap<RegionProbe>(r)),
 
   importFile(file: File): Promise<ImportResult> {
     const form = new FormData();

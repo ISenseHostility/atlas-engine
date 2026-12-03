@@ -63,6 +63,7 @@
             <section id="card" aria-label="Country" hidden></section>
             <section id="ruler" aria-label="Measure between two towns" aria-live="polite" hidden></section>
             <section id="editor" aria-label="Edit names and capitals" hidden></section>
+            <section id="region-tool" aria-label="Regional zoom" aria-live="polite" hidden></section>
             <section id="probe" aria-label="Under the cursor" hidden></section>
           </div>
         </div>
@@ -74,6 +75,7 @@
             <div id="tools">
               <button id="key-toggle" class="btn icon" type="button" aria-label="Map key" title="Map key" aria-pressed="false" aria-controls="legend" data-icon="key"></button>
               <button id="measure-toggle" class="btn icon" type="button" aria-label="Measure between two towns" title="Measure between two towns" aria-pressed="false" aria-controls="ruler" data-icon="ruler"></button>
+              <button id="region-toggle" class="btn icon" type="button" aria-label="Zoom in on a region at finer detail" title="Zoom in on a region at finer detail" aria-pressed="false" aria-controls="region-tool" data-icon="region"></button>
               <button id="edit-toggle" class="btn icon" type="button" aria-label="Edit names and capitals" title="Edit names and capitals" aria-pressed="false" aria-controls="editor" data-icon="pencil" hidden></button>
               <div id="zoom" role="group" aria-label="Zoom">
                 <button id="zoom-in" class="btn icon" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
@@ -84,6 +86,7 @@
           </div>
           <footer id="timeline" aria-label="Drift timeline"></footer>
         </div>
+        <section id="region-view" aria-label="A region at finer detail" hidden></section>
       </main>
 
       <aside id="settings" aria-label="Settings"></aside>

@@ -111,6 +111,13 @@ export const GROUPS: Group[] = [
     about:
       'Divides the land into countries: each grows from the best land around its capital until it meets a neighbour, a mountain range, a great river or the sea. Peoples with their own languages spread first, and a country keeps to its own. Then the stage counts the people, lays roads between the towns, names the seas, ranges and rivers, and pins the sights.',
   },
+  {
+    id: 'history',
+    title: 'History',
+    stages: ['history'],
+    about:
+      'Writes how the countries of today came to be: the first states rise in the cradles of the cultures, spread over the land, conquer each other, break apart and gather into empires that fall again, until the map is the one of today. The timeline replays it.',
+  },
 ];
 
 export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => g.stages.includes(stage));
@@ -150,6 +157,8 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
       return `Abundance ${trim(p.resourceAbundance, 1)}×`;
     case 'countries':
       return `${n(p.countryCount)} countries · ${n(p.worldPopulation)} million people`;
+    case 'history':
+      return Number(p.historyCenturies) > 0 ? `${n(p.historyCenturies)} centuries · turmoil ${n(p.historyTurmoil, 2)}` : 'No history';
     default:
       return '';
   }

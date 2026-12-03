@@ -548,6 +548,186 @@ type Countries struct {
 	LanePaths [][]int32
 	Deposits  []Deposit
 	Stats     CountryStats
+	// Languages are the made-up languages names are drawn in, one per culture
+	// (one in all without cultures), so the history can name its states in
+	// them. Not part of the hash: the names already are.
+	Languages []Language
+}
+
+// Language is one made-up language: the sounds and endings its words are
+// built from.
+type Language struct {
+	Onsets, Vowels, Codas  []string
+	CountryEnds, PlaceEnds []string
+}
+
+// ---- history -------------------------------------------------------------------
+
+// Province is one town and the land of its country nearest to it: the unit
+// the history hands from state to state.
+type Province struct {
+	Town    int32   `json:"-"`
+	Name    string  `json:"name"` // the town's
+	Lon     float64 `json:"lon"`  // the town, degrees
+	Lat     float64 `json:"lat"`
+	Country int     `json:"country"` // the present country it lies in
+	Culture int     `json:"culture"` // the culture of the town's ground, 0 for none
+	AreaKm2 float64 `json:"areaKm2"`
+	People  float64 `json:"people"` // living on its land today
+	// Settled is the first era the province belongs to any state.
+	Settled int `json:"settled"`
+}
+
+// Polity is one state that held land at some time in the history. The
+// present countries are polities too: polity k is country k+1.
+type Polity struct {
+	ID      int    `json:"id"` // index + 1
+	Name    string `json:"name"`
+	Culture int    `json:"culture"` // of its first capital, 0 for none
+	Color   int    `json:"color"`   // colour index; neighbours never share one in any era
+	// Country is the present country it is, 0 for a state that is gone.
+	Country int `json:"country"`
+	// Empire marks a state that rose by bringing others under it.
+	Empire bool `json:"empire,omitempty"`
+	// From and To are the first and the last era it held land; To is the
+	// number of eras for a state that lasts to the present.
+	From int `json:"from"`
+	To   int `json:"to"`
+}
+
+// EraState is one state's holdings in one era.
+type EraState struct {
+	ID        int     `json:"id"`       // its value in the era's layer, 1…254
+	Polity    int     `json:"polity"`   // polity id
+	Capital   int     `json:"capital"`  // province index of its seat
+	LabelLon  float64 `json:"labelLon"` // deep inside its land, for its name on a map
+	LabelLat  float64 `json:"labelLat"`
+	AreaKm2   float64 `json:"areaKm2"`
+	People    float64 `json:"people"` // living on its land today: a measure of its weight, not a census
+	Provinces int     `json:"provinces"`
+}
+
+// Kinds of event.
+const (
+	EventRise     = "rise"     // a state appears on unclaimed land
+	EventSettle   = "settle"   // a state takes unclaimed land
+	EventConquest = "conquest" // a state takes another whole
+	EventSplit    = "split"    // a state breaks away from another
+	EventCollapse = "collapse" // an empire falls apart into several states
+	EventUnite    = "unite"    // several states come under one empire
+)
+
+// Event is something that happened between the era before and this one.
+type Event struct {
+	Kind string  `json:"kind"`
+	Text string  `json:"text"`
+	Lon  float64 `json:"lon"` // where it happened, degrees
+	Lat  float64 `json:"lat"`
+	// Polities are the ids of the states it concerns, the main one first.
+	Polities []int `json:"polities"`
+}
+
+// Era is the political map at one moment.
+type Era struct {
+	YearsAgo int `json:"yearsAgo"`
+	// Owner is the polity id holding each province, 0 for none.
+	Owner  []int      `json:"-"`
+	States []EraState `json:"states"`
+	Events []Event    `json:"events"`
+}
+
+type HistoryStats struct {
+	Eras      int `json:"eras"`
+	Years     int `json:"years"`
+	Polities  int `json:"polities"`
+	Empires   int `json:"empires"`
+	Provinces int `json:"provinces"`
+	Events    int `json:"events"`
+	// The most states at once, and the largest share of the land one ever held.
+	MostStates  int     `json:"mostStates"`
+	LargestPct  float64 `json:"largestPct"`
+	LargestName string  `json:"largestName"`
+}
+
+// History is how the present countries came to be: a run of eras, oldest
+// first, each a map of who held which province. The present itself is the
+// countries stage's map and is not among the eras.
+type History struct {
+	Level int
+	// Province is the province of each cell: -1 for water, -2 for land in no
+	// province (land no country holds today).
+	Province  []int32
+	Provinces []Province
+	Polities  []Polity
+	Eras      []Era
+	// StepYears is the time between two eras.
+	StepYears int
+	Stats     HistoryStats
+}
+
+// Province ids that are not provinces.
+const (
+	ProvinceWater = -1
+	ProvinceNone  = -2
+)
+
+// EraIDs is the era's layer: per cell CountryWater, a state's id in the era,
+// or CountryUnclaimed.
+func (h *History) EraIDs(e int) []uint8 {
+	era := h.Eras[e]
+	local := make(map[int]uint8, len(era.States))
+	for _, s := range era.States {
+		local[s.Polity] = uint8(s.ID)
+	}
+	ids := make([]uint8, len(h.Province))
+	for i, p := range h.Province {
+		switch {
+		case p == ProvinceWater:
+			ids[i] = CountryWater
+		case p < 0:
+			ids[i] = CountryUnclaimed
+		default:
+			if id, ok := local[era.Owner[p]]; ok && era.Owner[p] > 0 {
+				ids[i] = id
+			} else {
+				ids[i] = CountryUnclaimed
+			}
+		}
+	}
+	return ids
+}
+
+func (o *History) SizeBytes() int64 {
+	n := int64(len(o.Province))*4 + 96*int64(len(o.Provinces)) + 96*int64(len(o.Polities))
+	for _, e := range o.Eras {
+		n += 8*int64(len(e.Owner)) + 96*int64(len(e.States)) + 160*int64(len(e.Events))
+	}
+	return n
+}
+
+func (o *History) HashTo(w io.Writer) {
+	w.Write(I32Bytes(o.Province))
+	for _, p := range o.Provinces {
+		binary.Write(w, binary.LittleEndian, []int32{p.Town, int32(p.Country), int32(p.Culture), int32(p.Settled)})
+		io.WriteString(w, p.Name+"\n")
+	}
+	for _, p := range o.Polities {
+		binary.Write(w, binary.LittleEndian, []int32{int32(p.Culture), int32(p.Color), int32(p.Country), int32(p.From), int32(p.To), int32(boolByte(p.Empire))})
+		io.WriteString(w, p.Name+"\n")
+	}
+	for _, e := range o.Eras {
+		binary.Write(w, binary.LittleEndian, int32(e.YearsAgo))
+		for _, v := range e.Owner {
+			binary.Write(w, binary.LittleEndian, int32(v))
+		}
+		for _, s := range e.States {
+			binary.Write(w, binary.LittleEndian, []int32{int32(s.ID), int32(s.Polity), int32(s.Capital)})
+			binary.Write(w, binary.LittleEndian, []float64{s.LabelLon, s.LabelLat})
+		}
+		for _, ev := range e.Events {
+			io.WriteString(w, ev.Kind+"\n"+ev.Text+"\n")
+		}
+	}
 }
 
 // ---- size + hashing ---------------------------------------------------------

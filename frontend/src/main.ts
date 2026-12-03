@@ -28,12 +28,15 @@ import {
   withPortFlags,
   type MapLabel,
 } from './countries';
+import { eraAt, eraLayer, eraLegend, eraPalette, eraReadout, eraRows, presentPalette, timelineEras } from './history';
 import { lightsTexture } from './lights';
 import { greatCircle, listTowns, nearestTown, RADIUS_KM, routeLegs, worldRadiusKm, type Town } from './measure';
 import { MONTH_RAIN_SCALE, monthDeclination, monthLayer, monthRainLabels, MONTHS, monthShown } from './months';
 import { LabelOverlay } from './overlays/labels';
 import { MeasureOverlay } from './overlays/measure';
+import { RegionOverlay } from './overlays/region';
 import { CapitalOverlay, LaneOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overlays/rivers';
+import { DEFAULT_REGION, regionOutline, regionSizes, worldCellKm } from './region';
 import { namedNear, namedThings, thingsByKey, type Named } from './renames';
 import { depositNear, RESOURCE_KEYS, resourceLegend, resourceReadout } from './resources';
 import { createUniforms, hexToRGB, Mode, paletteTexture, plateColor } from './shading';
@@ -49,10 +52,12 @@ import { Legend } from './ui/legend';
 import { attachMenu } from './ui/menu';
 import { Pipeline } from './ui/pipeline';
 import { formatWhole, Probe } from './ui/probe';
+import { RegionPanel } from './ui/regionpanel';
+import { RegionView } from './ui/regionview';
 import { Ruler, type RoadAnswer } from './ui/ruler';
 import { Settings } from './ui/settings';
 import { GROUPS, groupOf, groupsFor, layersFor, summarize, type Group, type Status, type ViewState } from './ui/stages';
-import { Timeline } from './ui/timeline';
+import { Timeline, yearsAgo, type TimelineMode } from './ui/timeline';
 import { Toolbar } from './ui/toolbar';
 import { landShares } from './zones';
 
@@ -70,6 +75,7 @@ const STAGE_TEXT: Record<string, string> = {
   habitability: 'Scoring habitability',
   resources: 'Finding resources',
   countries: 'Drawing countries',
+  history: 'Writing the history',
 };
 
 const ELEVATION = { min: -12000, max: 12000 };
@@ -192,6 +198,9 @@ async function boot(): Promise<void> {
   let plan: Plan | null = null;
   let job: { id: string; stop: () => void; started: number } | null = null;
   let frameIndex: number | null = null;
+  // What the timeline replays, and the stop it stands on in the history: an era, or null for the present.
+  let timelineMode: TimelineMode = 'drift';
+  let eraIndex: number | null = null;
   let rivers: { key: string; data: River[] } | null = null;
   // The roads between the towns, and the sea lanes between the ports where the server lays them.
   let roads: { key: string; data: Road[]; lanes: Road[] } | null = null;
@@ -219,7 +228,18 @@ async function boot(): Promise<void> {
   const canEdit = schema.params.some((s) => s.key === 'edits' && s.kind === 'text');
   // The edit tool: whether it is out, what was picked, the names things had before they were renamed here, and the list of edits in words.
   const edit = { on: false, target: null as EditTarget | null, before: {} as Record<string, string>, lines: [] as EditLine[], linesFor: null as string | null };
+  // The regional zoom: whether its tool is out, the middle of the square picked (degrees), how big and how fine, and the request on its way.
+  const regionTool = { on: false, centre: null as [number, number] | null, sizeKm: DEFAULT_REGION.sizeKm, size: DEFAULT_REGION.size, busy: null as AbortController | null, error: '' };
   const RAD = Math.PI / 180;
+
+  /** The history of the world on screen, once its stage has run. */
+  const historyNow = () => world.manifests.get('history')?.history;
+  /** The past era drawn, or null when the countries of today are. */
+  const eraShown = () => (timelineMode === 'history' ? eraAt(historyNow(), eraIndex) : null);
+  /** Whether the planet shows the finished world as it is today: no drift frame, no era of the past. */
+  const atPresent = () => frameIndex === null && eraShown() === null;
+  /** What to say when a tool needs the world of today: where to move the timeline. */
+  const toPresent = (what: string) => (frameIndex !== null ? `Move the timeline to “Finished world” to ${what}.` : `Move the history to “Now” to ${what}.`);
 
   /** The radius of the world on screen, in km. */
   const radiusKm = () => worldRadiusKm(world.manifests.values(), params.planetRadius);
@@ -246,6 +266,7 @@ async function boot(): Promise<void> {
   const roadOverlay = new RoadOverlay();
   const laneOverlay = new LaneOverlay();
   const measureOverlay = new MeasureOverlay();
+  const regionOverlay = new RegionOverlay();
   // Names sit in their own layer between the picture and the controls.
   const labelRoot = document.createElement('div');
   labelRoot.className = 'map-labels';
@@ -269,7 +290,7 @@ async function boot(): Promise<void> {
 
   function rebuildOverlays(): void {
     const parent = view.view === 'globe' ? globe.overlays : map.overlays;
-    parent.add(riverOverlay.group, laneOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, windOverlay.group, currentOverlay.group);
+    parent.add(riverOverlay.group, laneOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, regionOverlay.group, windOverlay.group, currentOverlay.group);
     const proj = projector();
     const final = frameIndex === null;
 
@@ -285,10 +306,15 @@ async function boot(): Promise<void> {
     else plateOverlay.clear();
     const political = world.manifests.get('countries');
     const finished = final && shown.source === 'erosion';
+    // In an era of the past its states are named and their seats ringed; the towns of today are not there yet.
+    const era = eraShown();
+    const past = era !== null ? historyNow() : undefined;
+    const states = past ? eraRows(past, era!) : (political?.countries ?? []);
+    const townsNow = past ? [] : (political?.cities ?? []);
     // The measure tool needs the towns, the roads and the sea routes in sight, whatever the switches say.
-    const measuring = measure.on && finished && !!political?.countries;
+    const measuring = measure.on && finished && !past && !!political?.countries;
     // The edit tool renames towns and countries, so those are in sight too.
-    const editing = edit.on && finished && !!political?.countries;
+    const editing = edit.on && finished && !past && !!political?.countries;
     const net = finished && roads && roads.key === world.keys.countries ? roads : null;
     if ((view.roads || measuring) && net) roadOverlay.build(net.data, proj, resolution);
     else roadOverlay.clear();
@@ -305,25 +331,33 @@ async function boot(): Promise<void> {
     } else {
       measureOverlay.clear();
     }
+    if (regionTool.on && regionTool.centre) {
+      const [lon, lat] = regionTool.centre;
+      regionOverlay.build(regionOutline(lon, lat, regionSizeKm(), radiusKm()), proj, resolution);
+    } else {
+      regionOverlay.clear();
+    }
     // Countries and towns are named with their borders; the geography by its own switch.
     const withBorders = !!political?.countries && final && (shown.borders || measuring || editing);
     const withPlaces = !!political?.features && finished && view.names;
     const withSights = !!political?.sights && finished && view.sights;
     const withDeposits = !!political?.deposits?.length && finished && view.deposits;
-    if (withBorders) capitalOverlay.build(political!.countries!, political!.cities ?? [], proj, resolution);
+    if (withBorders) capitalOverlay.build(states, townsNow, proj, resolution);
     else capitalOverlay.clear();
     if (political && (withBorders || withPlaces || withSights || withDeposits)) {
-      // The same list for the same world and switches, so the names are only rebuilt when one of those changes.
-      if (named?.key !== political.key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits) {
+      // The same list for the same world, era and switches, so the names are only rebuilt when one of those changes.
+      const key = `${political.key}/${era ?? 'now'}`;
+      if (named?.key !== key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits) {
         const labels = mapLabels(
-          withBorders ? political.countries! : [],
-          withBorders ? (political.cities ?? []) : [],
+          withBorders ? states : [],
+          withBorders ? townsNow : [],
           withPlaces ? political.features! : [],
           withSights ? political.sights! : [],
           political.radiusKm,
-          withDeposits ? political.deposits! : [],
+          // Deposits are named for the countries of today.
+          withDeposits && !past ? political.deposits! : [],
         );
-        named = { key: political.key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, labels };
+        named = { key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, labels };
       }
       labelOverlay.set(named.labels);
     } else {
@@ -392,6 +426,7 @@ async function boot(): Promise<void> {
     roadOverlay.setResolution(resolution);
     laneOverlay.setResolution(resolution);
     measureOverlay.setResolution(resolution);
+    regionOverlay.setResolution(resolution);
   }
   new ResizeObserver(resize).observe(canvas.parentElement!);
   resize();
@@ -503,7 +538,15 @@ async function boot(): Promise<void> {
       const amounts = Object.fromEntries(RESOURCE_KEYS.map((key) => [key, sampleScalar(probeData[key]!, lon, lat)]));
       rows.push(['Resources', resourceReadout(amounts)]);
     }
-    if (probeData.country && height >= 0) {
+    const era = eraShown();
+    const past = era !== null ? historyNow() : undefined;
+    if (probeData.country && height >= 0 && past) {
+      // The layer read is that of the era: its states, and their seats.
+      const text = eraReadout(past, era!, sampleCategory(probeData.country, lon, lat));
+      if (text) rows.push(['State', text]);
+      const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, eraRows(past, era!), []);
+      if (place) rows.push(['Seat', place.replace(/ · capital of /, ' · seat of ')]);
+    } else if (probeData.country && height >= 0) {
       const political = world.manifests.get('countries');
       const text = countryReadout(sampleCategory(probeData.country, lon, lat), political?.countries ?? []);
       if (text) rows.push(['Country', text]);
@@ -519,7 +562,7 @@ async function boot(): Promise<void> {
       const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
       if (sight) rows.push(['Sight', sight]);
     }
-    if (view.deposits && frameIndex === null) {
+    if (view.deposits && atPresent()) {
       const political = world.manifests.get('countries');
       const deposit = depositNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.deposits ?? [], political?.countries ?? []);
       if (deposit) rows.push(['Deposit', deposit]);
@@ -685,6 +728,8 @@ async function boot(): Promise<void> {
 
   /** Opens a country's card and outlines the country. fly also turns the view to it. */
   function openCountry(id: number, fly = false): void {
+    // A card tells of a country of today; in an era of the past the map shows other states.
+    if (!atPresent()) return closeCard();
     const political = manifest('countries');
     const facts = political?.countries ? countryFacts(id, political.countries, political.cities, political.cultures, 5, cardExtras(political)) : null;
     if (!facts) return closeCard();
@@ -742,11 +787,14 @@ async function boot(): Promise<void> {
       setStatus('Distances are measured between towns, and towns appear once the planet has been generated.', 'info', 8);
       return;
     }
-    if (on && frameIndex !== null) {
-      setStatus('Move the timeline to “Finished world” to measure between its towns.', 'info', 8);
+    if (on && !atPresent()) {
+      setStatus(toPresent('measure between its towns'), 'info', 8);
       return;
     }
-    if (on) setEditing(false);
+    if (on) {
+      setEditing(false);
+      setRegioning(false);
+    }
     measure.on = on;
     measure.ends = [];
     measure.road = null;
@@ -874,11 +922,14 @@ async function boot(): Promise<void> {
       setStatus('Names and capitals can be edited once the planet has been generated.', 'info', 8);
       return;
     }
-    if (on && frameIndex !== null) {
-      setStatus('Move the timeline to “Finished world” to edit its names and capitals.', 'info', 8);
+    if (on && !atPresent()) {
+      setStatus(toPresent('edit its names and capitals'), 'info', 8);
       return;
     }
-    if (on) setMeasuring(false);
+    if (on) {
+      setMeasuring(false);
+      setRegioning(false);
+    }
     if (edit.target) dropPin();
     edit.on = on;
     edit.target = null;
@@ -932,8 +983,8 @@ async function boot(): Promise<void> {
   function editAt(lonDeg: number, latDeg: number): void {
     const political = manifest('countries');
     const things = namedNow();
-    if (frameIndex !== null) {
-      setStatus('Move the timeline to “Finished world” to edit its names and capitals.', 'info', 5);
+    if (!atPresent()) {
+      setStatus(toPresent('edit its names and capitals'), 'info', 5);
       return;
     }
     if (!political?.countries || !things) {
@@ -967,9 +1018,124 @@ async function boot(): Promise<void> {
     queueProbe();
   }
 
+  // ---- the regional zoom: a square of the planet worked out again at finer detail ----
+  const regionButton = el<HTMLButtonElement>('region-toggle');
+  const regionPanel = new RegionPanel(el('region-tool'), {
+    close: () => setRegioning(false),
+    change: (sizeKm, size) => {
+      regionTool.sizeKm = sizeKm;
+      regionTool.size = size;
+      regionTool.error = '';
+      paintRegionTool();
+    },
+    zoom: () => void zoomIntoRegion(),
+    cancel: () => {
+      regionTool.busy?.abort();
+      regionTool.busy = null;
+      paintRegionTool();
+    },
+  });
+  const regionView = new RegionView(el('region-view'), {
+    close: () => closeRegionView(),
+    status: setStatus,
+    download,
+  });
+
+  /** How far apart the cells of the world on screen lie, km. */
+  const worldKm = () => worldCellKm(manifest('erosion')?.level ?? 8, radiusKm());
+
+  /** The size picked, held to what this planet allows. */
+  function regionSizeKm(): number {
+    const sizes = regionSizes(radiusKm());
+    const want = regionTool.sizeKm;
+    return sizes.includes(want) ? want : sizes.reduce((best, km) => (Math.abs(km - want) < Math.abs(best - want) ? km : best), sizes[0]);
+  }
+
+  function paintRegionTool(): void {
+    if (!regionTool.on) regionPanel.hide();
+    else
+      regionPanel.show({
+        centre: regionTool.centre,
+        sizeKm: regionSizeKm(),
+        size: regionTool.size,
+        radiusKm: radiusKm(),
+        worldKm: worldKm(),
+        busy: !!regionTool.busy,
+        error: regionTool.error,
+      });
+    queueOverlays();
+  }
+
+  function setRegioning(on: boolean): void {
+    if (on === regionTool.on) return;
+    if (on && !(manifest('biomes') && world.keys.biomes)) {
+      setStatus('A region is worked out from the finished world. Generate the planet through its biomes first.', 'info', 8);
+      return;
+    }
+    if (on && !atPresent()) {
+      setStatus(toPresent('zoom in on a region'), 'info', 8);
+      return;
+    }
+    if (on) {
+      setMeasuring(false);
+      setEditing(false);
+      closeCard();
+      dropPin();
+    } else {
+      regionTool.busy?.abort();
+      regionTool.busy = null;
+    }
+    regionTool.on = on;
+    regionTool.error = '';
+    regionButton.setAttribute('aria-pressed', String(on));
+    stageEl.toggleAttribute('data-region', on);
+    paintRegionTool();
+    queueProbe();
+  }
+  regionButton.addEventListener('click', () => setRegioning(!regionTool.on));
+
+  /** A click with the regional zoom out: the square moves there. Degrees. */
+  function regionAt(lonDeg: number, latDeg: number): void {
+    if (regionTool.busy) return;
+    regionTool.centre = [lonDeg, latDeg];
+    regionTool.error = '';
+    paintRegionTool();
+  }
+
+  async function zoomIntoRegion(): Promise<void> {
+    const centre = regionTool.centre;
+    const key = world.keys.biomes;
+    if (!centre || !key || regionTool.busy) return;
+    const abort = new AbortController();
+    regionTool.busy = abort;
+    regionTool.error = '';
+    paintRegionTool();
+    try {
+      const data = await api.region(key, centre[0], centre[1], regionSizeKm(), regionTool.size, abort.signal);
+      if (regionTool.busy !== abort) return;
+      regionView.open(data);
+      stageEl.toggleAttribute('data-region-open', true);
+    } catch (err) {
+      if (!abort.signal.aborted) regionTool.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (regionTool.busy === abort) regionTool.busy = null;
+      paintRegionTool();
+    }
+  }
+
+  function closeRegionView(): void {
+    regionView.close();
+    stageEl.removeAttribute('data-region-open');
+    canvas.focus({ preventScroll: true });
+  }
+
   /** A click or a tap on the planet, in canvas pixels: a town for the measure tool, a name or a spot for the edit tool, else the country under it. */
   function clickAt(x: number, y: number): void {
     const at = pick(x, y);
+    if (regionTool.on) {
+      if (at) regionAt(at[0] / RAD, at[1] / RAD);
+      return;
+    }
     if (measure.on) {
       if (at) measureAt(at[0] / RAD, at[1] / RAD);
       return;
@@ -979,7 +1145,7 @@ async function boot(): Promise<void> {
       return;
     }
     const layer = probeData.country;
-    if (!at || !layer || frameIndex !== null) return closeCard();
+    if (!at || !layer || !atPresent()) return closeCard();
     const id = sampleCategory(layer, at[0], at[1]);
     if (id <= COUNTRY_WATER || id === COUNTRY_UNCLAIMED) closeCard();
     else openCountry(id);
@@ -1048,6 +1214,10 @@ async function boot(): Promise<void> {
     const driftFrames = manifest('drift')?.frames;
     const frameCount = driftFrames ? driftFrames.count : world.liveMyr.length;
     const scrubbing = frameIndex !== null && world.keys.drift !== undefined && frameIndex < frameCount;
+    // The history on the timeline: an era of the past is drawn from its own layer, and today in the history's colours.
+    const history = timelineMode === 'history' && !scrubbing ? historyNow() : undefined;
+    const era = history ? eraAt(history, eraIndex) : null;
+    const eraURL = history && era !== null ? layerURL('history', eraLayer(era)) : null;
 
     let source = '';
     let elevationURL: string;
@@ -1154,9 +1324,19 @@ async function boot(): Promise<void> {
           break;
         }
         mode = Mode.category;
+        if (history && era !== null) {
+          // The states of an era, in the colours they keep through the whole history.
+          catURL = eraURL;
+          palette = new Map([...eraPalette(history, era)].map(([id, rgb]) => [id, [...rgb, 255] as RGBA]));
+          const when = yearsAgo(history.eras[era].yearsAgo);
+          drawLegend = () => legend.summary(`States · ${when}`, eraLegend(history, era));
+          break;
+        }
         catURL = layerURL('countries', 'country');
         // Water and unclaimed land stay out of the palette, so they draw as muted terrain.
-        palette = new Map(countries.countries.map((c) => [c.id, [...countryColor(c.color), 255] as RGBA]));
+        // Replaying the history, today's countries take the colours the history gave them, so a state keeps its colour to the end.
+        const colours = history ? presentPalette(history) : null;
+        palette = new Map(countries.countries.map((c) => [c.id, [...(colours?.get(c.id) ?? countryColor(c.color)), 255] as RGBA]));
         const stats = (countries.stats ?? {}) as Parameters<typeof countriesLegend>[0];
         drawLegend = () => legend.summary('Countries', countriesLegend(stats));
         break;
@@ -1339,11 +1519,11 @@ async function boot(): Promise<void> {
       // Country borders, on the Countries layer and wherever the Borders switch is on.
       const political = manifest('countries');
       const borders = bordersVisible(view.borders, view.layer, !!political?.countries, scrubbing);
-      // The same layer outlines the country whose card is open.
-      const outlined = card.country !== null && !scrubbing && !!political?.countries;
-      const borderURL = borders || outlined ? layerURL('countries', 'country') : null;
-      // The night side is lit from where the people live.
-      const lit = view.night && !scrubbing && !!political?.layers.some((l) => l.name === 'population');
+      // The same layer outlines the country whose card is open. In an era of the past the borders are the era's.
+      const outlined = card.country !== null && !scrubbing && !eraURL && !!political?.countries;
+      const borderURL = borders || outlined ? (eraURL ?? layerURL('countries', 'country')) : null;
+      // The night side is lit from where the people live, which is where they live today.
+      const lit = view.night && !scrubbing && !eraURL && !!political?.layers.some((l) => l.name === 'population');
       const peopleURL = lit ? api.layerURL(world.keys.countries, 'population', 2048) : null;
       const [elevation, normal, mask, data, cat, wind, current, border, people] = await Promise.all([
         store.load(elevationURL, ELEVATION),
@@ -1448,7 +1628,8 @@ async function boot(): Promise<void> {
         if (view.layer === 'resources' && manifest('resources')?.resources) {
           for (const key of RESOURCE_KEYS) want(key, 'resources', key, { min: 0, max: 1 });
         }
-        if (manifest('countries')?.countries) want('country', 'countries', 'country', { min: 0, max: 255 });
+        if (era !== null) want('country', 'history', eraLayer(era), { min: 0, max: 255 });
+        else if (manifest('countries')?.countries) want('country', 'countries', 'country', { min: 0, max: 255 });
         if (view.layer === 'culture' && manifest('countries')?.cultures?.length) want('culture', 'countries', 'culture', { min: 0, max: 255 });
         if (view.layer === 'population' && manifest('countries')?.layers.some((l) => l.name === 'population')) {
           want('people', 'countries', 'population', { min: 0, max: 4, log: true });
@@ -1484,6 +1665,11 @@ async function boot(): Promise<void> {
       paintEditor();
     }
     if (stage === 'drift' && m.frames) timeline.setFrames(m.frames.myr, false);
+    if (stage === 'history') {
+      const t = timelineEras(m.history);
+      timeline.setEras(t.years, t.notes, t.events);
+      timelineMode = timeline.mode;
+    }
     if (stage === 'hydrology') {
       const data = await api.rivers(key);
       if (world.keys.hydrology === key) rivers = { key, data: data.rivers };
@@ -1501,6 +1687,12 @@ async function boot(): Promise<void> {
     }
     // Other countries and other towns: what was picked on the old world means nothing on this one.
     if (world.keys.countries !== keys.countries) forgetPlaces();
+    // Another history: its eras are gone until the new one is written.
+    if (world.keys.history !== keys.history) {
+      eraIndex = null;
+      timeline.setEras([]);
+      timelineMode = timeline.mode;
+    }
     world.keys = { ...keys };
   }
 
@@ -1600,6 +1792,7 @@ async function boot(): Promise<void> {
       case 'frame':
         world.liveMyr[e.n] = e.myr;
         timeline.setFrames([...world.liveMyr], true);
+        timelineMode = timeline.mode;
         frameIndex = e.n;
         queueDisplay();
         break;
@@ -1630,6 +1823,7 @@ async function boot(): Promise<void> {
         baseline = pending ?? snapshot();
         finishJob();
         frameIndex = null;
+        eraIndex = null;
         timeline.showFinal();
         setStatus(`Done in ${seconds} s.`, 'info', 6);
         void replan();
@@ -1833,10 +2027,35 @@ async function boot(): Promise<void> {
 
   const toolbar = new Toolbar(el('toolbar'), view, viewChanged, layersFor(schema.stages));
 
-  const timeline = new Timeline(el('timeline'), (index) => {
-    frameIndex = index;
-    queueDisplay();
-  });
+  const timeline = new Timeline(
+    el('timeline'),
+    (mode, index) => {
+      const entering = mode === 'history' && timelineMode !== 'history';
+      timelineMode = mode;
+      if (mode === 'history') {
+        frameIndex = null;
+        eraIndex = index;
+      } else {
+        frameIndex = index;
+        eraIndex = null;
+      }
+      if (!atPresent()) {
+        // A card, a ruler and the edit tool belong to the world of today.
+        closeCard();
+        setMeasuring(false);
+        setEditing(false);
+      }
+      // The history is told in borders: without them on, the timeline turns to the Countries layer.
+      if (entering && view.layer !== 'countries' && !view.borders) {
+        view.layer = 'countries';
+        viewChanged('layer');
+      }
+      queueDisplay();
+      queueProbe();
+    },
+    // A line of the history: the view turns to where it happened.
+    (event) => showPlace(event.lon, event.lat, '', 18, false),
+  );
 
   /** After settings were replaced wholesale: an opened file, a pasted link, a new seed. */
   const refreshInputs = () => {
@@ -1943,9 +2162,13 @@ async function boot(): Promise<void> {
     presetMenu.append(item);
   }
 
-  // "/" or Ctrl+K opens the search; Escape puts away the mark, the measure tool, the edit tool or the card, in that order.
+  // "/" or Ctrl+K opens the search; Escape leaves a region, or puts away the mark, a tool or the card, in that order.
   document.addEventListener('keydown', (e) => {
     const typing = !!(e.target as HTMLElement | null)?.closest?.('input, textarea, select');
+    if (regionView.isOpen) {
+      if (e.key === 'Escape' && !e.defaultPrevented && !typing) closeRegionView();
+      return;
+    }
     const slash = e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (slash || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey)) {
       e.preventDefault();
@@ -1954,6 +2177,7 @@ async function boot(): Promise<void> {
     }
     if (e.key !== 'Escape' || e.defaultPrevented || typing) return;
     if (pinLabel) dropPin();
+    else if (regionTool.on) setRegioning(false);
     else if (measure.on) setMeasuring(false);
     else if (edit.on) setEditing(false);
     else closeCard();

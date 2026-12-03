@@ -1,7 +1,8 @@
 import { h, select } from './controls';
 import { ICONS } from './icons';
 
-const FRAME_MS = 140;
+/** How long each stop shows while playing, at 1×: drift frames go by fast, eras slowly enough to read what happened. */
+const STOP_MS = { drift: 140, history: 900 };
 
 /** A round step near a quarter of the span: 200 → 50, 24 → 5, 1000 → 250. */
 export function tickStep(span: number): number {
@@ -12,32 +13,103 @@ export function tickStep(span: number): number {
   return (lead >= 5 ? 5 : lead >= 2.5 ? 2.5 : lead >= 2 ? 2 : 1) * pow;
 }
 
+/** "1,250 years ago", or "Now". */
+export function yearsAgo(years: number): string {
+  return years <= 0 ? 'Now' : `${Math.round(years).toLocaleString('en-US')} years ago`;
+}
+
 /**
- * Drift timeline: a scrubber and a play button over the snapshot frames. The
- * last stop on the scrubber is the finished world.
+ * Where round-numbered labels go under a history scrubber whose stops are
+ * the eras, years ago, oldest first, and then the present. The stops are
+ * evenly spaced in time, so a label's place is its share of the way from the
+ * first era to now.
+ */
+export function historyTicks(years: number[]): { label: string; at: number; end: 'start' | 'end' | '' }[] {
+  if (years.length === 0 || !(years[0] > 0)) return [];
+  const first = years[0];
+  const step = tickStep(first);
+  const ticks: { label: string; at: number; end: 'start' | 'end' | '' }[] = [{ label: yearsAgo(first), at: 0, end: 'start' }];
+  for (let v = Math.floor((first - 1e-9) / step) * step; v > 1e-9; v -= step) {
+    ticks.push({ label: Math.round(v).toLocaleString('en-US'), at: 1 - v / first, end: '' });
+  }
+  ticks.push({ label: 'Now', at: 1, end: 'end' });
+  return ticks;
+}
+
+export type TimelineMode = 'drift' | 'history';
+
+/** Something that happened in an era, as the list under the scrubber shows it. */
+export interface TimelineEvent {
+  kind: string;
+  text: string;
+  lon: number;
+  lat: number;
+}
+
+interface Track {
+  /** The stops before the last: drift frames in Myr, or eras in years ago. The last stop is the finished world. */
+  times: number[];
+  /** Per stop, and one more for the last: a few words after the time. */
+  notes: string[];
+  /** Per stop, and one more for the last: what happened then. Drift stops have none. */
+  events: TimelineEvent[][];
+  value: number;
+}
+
+/**
+ * The timeline: a scrubber and a play button over the drift's snapshot frames
+ * or over the eras of the history. The last stop on either is the finished
+ * world. A switch picks which, when there is more than one to pick from.
  */
 export class Timeline {
   private range = h('input');
   private play = h('button', 'play');
   private label = h('output');
   private ticks = h('div', 'ticks');
-  private myr: number[] = [];
+  private title = h('span', 'track-title', 'Drift timeline');
+  private modes = h('div', 'seg modes');
+  private modeButtons = new Map<TimelineMode, HTMLButtonElement>();
+  private events = h('ol', 'events');
   private timer: number | undefined;
   private speed = 1;
+  private tracks: Record<TimelineMode, Track> = {
+    drift: { times: [], notes: [], events: [], value: 0 },
+    history: { times: [], notes: [], events: [], value: 0 },
+  };
+  private current: TimelineMode = 'drift';
 
-  /** index is a frame number, or null for the finished world. */
-  constructor(private root: HTMLElement, private onChange: (index: number | null) => void) {
+  /** index is a stop, or null for the finished world. */
+  constructor(
+    private root: HTMLElement,
+    private onChange: (mode: TimelineMode, index: number | null) => void,
+    private onEvent: (event: TimelineEvent) => void = () => undefined,
+  ) {
     this.play.type = 'button';
     this.range.type = 'range';
     this.range.min = this.range.max = this.range.value = '0';
     this.range.step = '1';
     this.range.setAttribute('aria-label', 'Drift timeline');
 
+    this.modes.setAttribute('role', 'group');
+    this.modes.setAttribute('aria-label', 'What the timeline replays');
+    for (const [mode, text] of [
+      ['drift', 'Drift'],
+      ['history', 'History'],
+    ] as [TimelineMode, string][]) {
+      const button = h('button', '', text);
+      button.type = 'button';
+      button.addEventListener('click', () => this.setMode(mode, true));
+      this.modeButtons.set(mode, button);
+      this.modes.append(button);
+    }
+
     const head = h('div', 'track-head');
-    head.append(h('span', '', 'Drift timeline'), this.label);
+    head.append(this.title, this.modes, this.label);
     const track = h('div', 'track');
     this.ticks.setAttribute('aria-hidden', 'true');
-    track.append(head, this.range, this.ticks);
+    this.events.setAttribute('aria-live', 'polite');
+    this.events.hidden = true;
+    track.append(head, this.range, this.ticks, this.events);
 
     const speed = h('label', 'speed');
     const picker = select<number>(
@@ -59,47 +131,108 @@ export class Timeline {
     root.replaceChildren(this.play, track, speed);
     this.range.addEventListener('input', () => {
       this.stop();
+      this.track.value = Number(this.range.value);
       this.emit();
     });
     this.play.addEventListener('click', () => (this.timer === undefined ? this.start() : this.stop()));
+    this.paintModes();
     this.paintPlay();
     root.hidden = true;
     new ResizeObserver(() => this.declutter()).observe(this.ticks);
   }
 
+  get mode(): TimelineMode {
+    return this.current;
+  }
+
+  private get track(): Track {
+    return this.tracks[this.current];
+  }
+
   private get index(): number | null {
     const v = Number(this.range.value);
-    return v >= this.myr.length ? null : v;
+    return v >= this.track.times.length ? null : v;
   }
 
   private emit(): void {
     this.describe();
-    this.onChange(this.index);
+    this.onChange(this.current, this.index);
   }
 
   private paintPlay(): void {
     const playing = this.timer !== undefined;
+    const what = this.current === 'history' ? 'the history' : 'the drift';
     this.play.innerHTML = playing ? ICONS.pause : ICONS.play;
-    this.play.setAttribute('aria-label', playing ? 'Pause the drift' : 'Play the drift');
+    this.play.setAttribute('aria-label', playing ? `Pause ${what}` : `Play ${what}`);
+  }
+
+  /** The switch shows when both have stops; otherwise the title names the one there is. */
+  private paintModes(): void {
+    const both = this.tracks.drift.times.length >= 2 && this.tracks.history.times.length >= 1;
+    this.modes.hidden = !both;
+    this.title.hidden = both;
+    this.title.textContent = this.current === 'history' ? 'History' : 'Drift timeline';
+    for (const [mode, button] of this.modeButtons) button.setAttribute('aria-pressed', String(mode === this.current));
+    this.range.setAttribute('aria-label', this.current === 'history' ? 'History' : 'Drift timeline');
+    this.root.setAttribute('aria-label', this.current === 'history' ? 'History' : 'Drift timeline');
+    this.root.dataset.mode = this.current;
   }
 
   private describe(): void {
+    const track = this.track;
     const i = this.index;
-    const end = this.myr[this.myr.length - 1];
-    const at = Math.round(i === null ? end : this.myr[i]);
-    const time = Number.isFinite(at) ? `${at} Myr` : '';
-    this.label.textContent = i === null ? ['Finished world', time].filter(Boolean).join(' · ') : time;
+    const stop = i ?? track.times.length;
+    const note = track.notes[stop] ?? '';
+    if (this.current === 'history') {
+      this.label.textContent = [i === null ? 'Now' : yearsAgo(track.times[i]), note].filter(Boolean).join(' · ');
+    } else {
+      const end = track.times[track.times.length - 1];
+      const at = Math.round(i === null ? end : track.times[i]);
+      const time = Number.isFinite(at) ? `${at} Myr` : '';
+      this.label.textContent = i === null ? ['Finished world', time].filter(Boolean).join(' · ') : time;
+    }
     const max = Number(this.range.max) || 1;
     this.range.style.setProperty('--p', String(Number(this.range.value) / max));
+    this.paintEvents(track.events[stop] ?? []);
+  }
+
+  private paintEvents(events: TimelineEvent[]): void {
+    this.events.hidden = this.current !== 'history';
+    if (this.events.hidden) return;
+    if (events.length === 0) {
+      this.events.replaceChildren(h('li', 'quiet', 'A quiet half-century.'));
+      return;
+    }
+    this.events.replaceChildren(
+      ...events.map((event) => {
+        const item = h('li');
+        item.dataset.kind = event.kind;
+        const go = h('button', '', event.text);
+        go.type = 'button';
+        go.title = 'Show where';
+        go.addEventListener('click', () => this.onEvent(event));
+        item.append(go);
+        return item;
+      }),
+    );
   }
 
   /** Round-numbered labels under the scrubber, placed where those times fall. */
   private drawTicks(): void {
-    const { myr } = this;
+    this.ticks.replaceChildren();
+    if (this.current === 'history') {
+      for (const tick of historyTicks(this.track.times)) {
+        const span = h('span', tick.end, tick.label);
+        span.style.left = `${tick.at * 100}%`;
+        this.ticks.append(span);
+      }
+      this.declutter();
+      return;
+    }
+    const myr = this.track.times;
     const stops = myr.length; // the scrubber runs 0…stops; the last stop is the finished world
     const first = myr[0];
     const last = myr[stops - 1];
-    this.ticks.replaceChildren();
     if (stops < 2 || !Number.isFinite(first) || !Number.isFinite(last) || last <= first) return;
     const step = tickStep(last - first);
     for (let v = Math.ceil(first / step) * step; v <= last + 1e-9; v += step) {
@@ -128,27 +261,76 @@ export class Timeline {
     }
   }
 
-  /** Replaces the frame list. Keeps the scrubber where it was unless follow is set. */
-  setFrames(myr: number[], follow: boolean): void {
-    const atEnd = this.index === null;
-    this.myr = myr;
-    this.root.hidden = myr.length < 2;
-    this.range.max = String(myr.length);
-    if (follow) this.range.value = String(Math.max(0, myr.length - 1));
-    else if (atEnd) this.range.value = String(myr.length);
+  /** Puts the scrubber where the current track stands and redraws it. */
+  private paint(): void {
+    const track = this.track;
+    this.root.hidden = this.tracks.drift.times.length < 2 && this.tracks.history.times.length < 1;
+    this.range.max = String(track.times.length);
+    track.value = Math.min(track.value, track.times.length);
+    this.range.value = String(track.value);
+    this.paintModes();
+    this.paintPlay();
     this.drawTicks();
     this.describe();
   }
 
+  /** Replaces the drift frames. Keeps the scrubber where it was unless follow is set, which also turns the timeline to the drift. */
+  setFrames(myr: number[], follow: boolean): void {
+    const track = this.tracks.drift;
+    const atEnd = track.value >= track.times.length;
+    track.times = myr;
+    if (follow) {
+      track.value = Math.max(0, myr.length - 1);
+      if (this.current !== 'drift') this.stop();
+      this.current = 'drift';
+    } else if (atEnd) {
+      track.value = myr.length;
+    }
+    if (this.current === 'history' && this.tracks.history.times.length === 0) this.current = 'drift';
+    this.paint();
+  }
+
+  /**
+   * Replaces the eras of the history: years ago of each, oldest first, without
+   * the present. notes and events have one entry more than years, the last
+   * for the present. An empty list takes the history away.
+   */
+  setEras(years: number[], notes: string[] = [], events: TimelineEvent[][] = []): void {
+    const track = this.tracks.history;
+    const atEnd = track.value >= track.times.length;
+    track.times = years;
+    track.notes = notes;
+    track.events = events;
+    track.value = atEnd ? years.length : Math.min(track.value, years.length);
+    if (this.current === 'history' && years.length === 0) {
+      this.stop();
+      this.current = 'drift';
+    }
+    // Without drift frames there is nothing else to replay.
+    if (this.current === 'drift' && this.tracks.drift.times.length < 2 && years.length > 0) this.current = 'history';
+    this.paint();
+  }
+
+  /** Turns the timeline to the drift or the history. With announce, says where it now stands. */
+  setMode(mode: TimelineMode, announce = false): void {
+    if (mode === this.current || (mode === 'history' && this.tracks.history.times.length === 0)) return;
+    this.stop();
+    this.current = mode;
+    this.paint();
+    if (announce) this.onChange(this.current, this.index);
+  }
+
   showFinal(): void {
     this.stop();
+    this.track.value = this.track.times.length;
     this.range.value = this.range.max;
     this.describe();
   }
 
   private start(): void {
-    if (this.myr.length < 2) return;
+    if (this.track.times.length < (this.current === 'history' ? 1 : 2)) return;
     if (this.index === null) this.range.value = '0';
+    this.track.value = Number(this.range.value);
     this.emit();
     this.run();
   }
@@ -158,9 +340,10 @@ export class Timeline {
     this.timer = window.setInterval(() => {
       const next = Number(this.range.value) + 1;
       this.range.value = String(next);
+      this.track.value = next;
       this.emit();
-      if (next >= this.myr.length) this.stop();
-    }, FRAME_MS / this.speed);
+      if (next >= this.track.times.length) this.stop();
+    }, STOP_MS[this.current] / this.speed);
     this.paintPlay();
   }
 

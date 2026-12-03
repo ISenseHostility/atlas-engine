@@ -57,6 +57,8 @@ describe('stage summaries', () => {
     expect(summarize('countries', { ...params, countryCount: 40, worldPopulation: 500 }, false)).toBe('40 countries · 500 million people');
     expect(summarize('resources', { ...params, resourceAbundance: 1 }, false)).toBe('Abundance 1×');
     expect(summarize('resources', { ...params, resourceAbundance: 1.5 }, false)).toBe('Abundance 1.5×');
+    expect(summarize('history', { ...params, historyCenturies: 20, historyTurmoil: 0.5 }, false)).toBe('20 centuries · turmoil 0.50');
+    expect(summarize('history', { ...params, historyCenturies: 0 }, false)).toBe('No history');
   });
 
   it('has a line for every stage', () => {
@@ -66,18 +68,20 @@ describe('stage summaries', () => {
 
 describe('what a server without the resources stage shows', () => {
   const old = ['supercontinent', 'plates', 'drift', 'surface', 'sealevel', 'climate1', 'erosion', 'climate', 'hydrology', 'biomes', 'habitability', 'countries'];
-  const now = [...old.slice(0, -1), 'resources', 'countries'];
+  const now = [...old.slice(0, -1), 'resources', 'countries', 'history'];
 
   it('has the Resources step between habitability and countries, where the server runs it', () => {
     const ids = groupsFor(now).map((g) => g.id);
     expect(ids).toEqual(GROUPS.map((g) => g.id));
-    expect(ids.slice(-3)).toEqual(['habitability', 'resources', 'countries']);
+    expect(ids.slice(-4)).toEqual(['habitability', 'resources', 'countries', 'history']);
   });
 
   it('leaves the step out on an older server, and keeps every other', () => {
     const ids = groupsFor(old).map((g) => g.id);
     expect(ids).not.toContain('resources');
-    expect(ids).toHaveLength(GROUPS.length - 1);
+    // Nor has it the history, which came later still.
+    expect(ids).not.toContain('history');
+    expect(ids).toHaveLength(GROUPS.length - 2);
     // A step that covers two stages stays while the server runs one of them.
     expect(groupsFor(['sealevel']).map((g) => g.id)).toEqual(['surface']);
   });

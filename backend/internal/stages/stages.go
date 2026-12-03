@@ -9,6 +9,7 @@ import (
 	"planet/internal/stages/drift"
 	"planet/internal/stages/erosion"
 	"planet/internal/stages/habitability"
+	"planet/internal/stages/history"
 	"planet/internal/stages/hydrology"
 	"planet/internal/stages/plates"
 	"planet/internal/stages/resources"
@@ -18,7 +19,7 @@ import (
 )
 
 // Final is the last stage of a full generation.
-const Final = "countries"
+const Final = "history"
 
 // New returns the pipeline in run order.
 func New() *pipeline.Pipeline {
@@ -36,5 +37,6 @@ func New() *pipeline.Pipeline {
 		habitability.Stage{},
 		resources.Stage{},
 		countries.Stage{},
+		history.Stage{},
 	)
 }
