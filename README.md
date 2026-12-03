@@ -320,6 +320,15 @@ everything else is fitted, as a "what if": −120 m is roughly the last ice
 age, which opens land bridges over shallow shelves. Land % then no longer
 holds exactly.
 
+*Land % at the start only* (Supercontinent stage, off by default) fits the
+sea level to land % once, as the supercontinent breaks into plates, and then
+holds it at that height through the drift, the surface and erosion. Mountain
+building, rifting and erosion then decide how much land the finished world
+has, rather than the sea rising or falling to keep land % exact; the timeline
+shows the coasts move against the one sea level. The terrain legend gives
+the share of land the world ended with; with the defaults it comes out a few
+points above land %.
+
 ## Erosion
 
 Rivers cut by stream power, faster through soft rock than hard. Rock comes
@@ -333,8 +342,9 @@ scour the main valleys and may cut them up to 500 m below sea level, which
 leaves fjords and lake basins. The crust floats: where a region loses rock it
 rises again by about four fifths of the loss, spread over a few hundred km,
 so valleys deepen while the range between them stays high. Sea level is
-fitted again afterwards, so land % stays exact: fjords flood and the
-shallowest deltas become land. Then the *Sea level change* setting, when it is not 0, moves the sea by that much.
+fitted again afterwards, so land % stays exact (unless *Land % at the start
+only* holds it where it was): fjords flood and the shallowest deltas become
+land. Then the *Sea level change* setting, when it is not 0, moves the sea by that much.
 
 ## Tuning biomes
 

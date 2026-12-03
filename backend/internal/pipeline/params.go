@@ -18,6 +18,7 @@ type Params struct {
 	PlanetRadius    float64 `json:"planetRadius"`
 	TectonicLevel   int     `json:"tectonicLevel"`
 	LandPct         float64 `json:"landPct"`
+	HoldSeaLevel    int     `json:"holdSeaLevel"` // 1: land % only sets the sea level at the start
 	CrustFactor     float64 `json:"crustFactor"`
 	ContinentalLock float64 `json:"continentalLock"`
 	CratonCount     int     `json:"cratonCount"`
@@ -126,7 +127,7 @@ type ParamSpec struct {
 	Key      string  `json:"key"`
 	Label    string  `json:"label"`
 	Stage    string  `json:"stage"`
-	Kind     string  `json:"kind"` // "text", "int" or "number"
+	Kind     string  `json:"kind"` // "text", "int", "number" or "bool" (0 or 1)
 	Min      float64 `json:"min"`
 	Max      float64 `json:"max"`
 	Step     float64 `json:"step"`
@@ -141,6 +142,7 @@ var specs = []ParamSpec{
 	{Key: "planetRadius", Label: "Planet radius (km)", Stage: "supercontinent", Kind: "number", Min: 3000, Max: 15000, Step: 50, Default: geo.EarthRadiusKm, Hint: "Earth is 6371 km and Mars 3390; distances and areas scale with it, and a larger planet has more wind belts"},
 	{Key: "tectonicLevel", Label: "Tectonic grid level", Stage: "supercontinent", Kind: "int", Min: 5, Max: 7, Step: 1, Default: 6, Advanced: true, Hint: "6 ≈ 110 km cells; 7 costs about 4× the drift time"},
 	{Key: "landPct", Label: "Land %", Stage: "supercontinent", Kind: "number", Min: 5, Max: 95, Step: 1, Default: 29.0},
+	{Key: "holdSeaLevel", Label: "Land % at the start only", Stage: "supercontinent", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 0, Hint: "fits the sea level to land % once, as the supercontinent breaks up, and holds it there: drift, mountain building and erosion then decide how much land the finished world has"},
 	{Key: "crustFactor", Label: "Continental crust factor", Stage: "supercontinent", Kind: "number", Min: 1, Max: 2, Step: 0.01, Default: 1.35, Advanced: true, Hint: "continental crust = factor × land %"},
 	{Key: "continentalLock", Label: "Continental crust % lock", Stage: "supercontinent", Kind: "number", Min: 0, Max: 95, Step: 1, Default: 0.0, Advanced: true, Hint: "0 = off. Set it to move sea level without rerunning the drift"},
 	{Key: "cratonCount", Label: "Cratons", Stage: "supercontinent", Kind: "int", Min: 1, Max: 12, Step: 1, Default: 4},
@@ -224,6 +226,10 @@ var specs = []ParamSpec{
 	{Key: "historyTurmoil", Label: "Turmoil", Stage: "history", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often states conquer each other, break apart and gather into empires; 0 only lets them grow"},
 }
 
+// whole says whether the setting only takes whole numbers: a count, or a
+// switch (0 or 1).
+func (s ParamSpec) whole() bool { return s.Kind == "int" || s.Kind == "bool" }
+
 var importID = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 
 // Schema lists every tunable with its range and default.
@@ -262,7 +268,7 @@ func Normalize(p Params) Params {
 		if v > s.Max {
 			v = s.Max
 		}
-		if s.Kind == "int" {
+		if s.whole() {
 			v = float64(int64(v + 0.5))
 		}
 		m[s.Key] = v
@@ -313,6 +319,17 @@ func (p Params) ContinentalPct() float64 {
 	return v
 }
 
+// HeldLandPct is the land % the sea level is fitted to at the start of the
+// drift and then held at, or 0 when the sea level follows land % to the end.
+// Only a stage that holds the sea level reads land % before the sea level
+// stage, so the drift keys on this rather than on land % itself.
+func (p Params) HeldLandPct() float64 {
+	if p.HoldSeaLevel == 0 {
+		return 0
+	}
+	return p.LandPct
+}
+
 // keyMap is what stage keys are built from: every JSON field plus derived
 // values, so a stage can depend on exactly what it reads.
 func (p Params) keyMap() map[string]any {
@@ -320,6 +337,7 @@ func (p Params) keyMap() map[string]any {
 	var m map[string]any
 	_ = json.Unmarshal(raw, &m)
 	m["continentalPct"] = p.ContinentalPct()
+	m["heldLandPct"] = p.HeldLandPct()
 	delete(m, "biomeTable")
 	m["importId"] = p.ImportID
 	if len(p.BiomeTable) > 0 {

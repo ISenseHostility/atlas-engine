@@ -20,6 +20,7 @@ import (
 	"planet/internal/pipeline"
 	"planet/internal/pq"
 	"planet/internal/rng"
+	"planet/internal/stages/sealevel"
 	"planet/internal/world"
 )
 
@@ -31,7 +32,7 @@ func (Stage) Deps() []string { return []string{"plates"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "driftSteps", "myrPerStep", "subductionStrength", "collisionStrength",
 		"driftErosion", "snapshotInterval", "slabPull", "hotspots", "islandHeight",
-		"plateReorg", "speedMin", "speedMax", "riftWiggle"}
+		"plateReorg", "speedMin", "speedMax", "riftWiggle", "heldLandPct"}
 }
 
 // Tunables. Distances are km, rates per Myr.
@@ -964,9 +965,19 @@ func (st Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, 
 	g := grid.Get(pl.Level)
 	s := newSim(pl, p, r)
 
+	// With the sea level held, every frame shows the one sea level fitted to
+	// land % at the start, so the timeline shows the land growing or shrinking.
+	hold := p.HeldLandPct() > 0
+	var held float32
+	if hold {
+		held = sealevel.Held(pl, p.HeldLandPct())
+	}
 	var frames []*world.Frame
 	emit := func(d *world.Drift, myr float64) {
 		f := frameOf(g, d, myr)
+		if hold {
+			f.SeaLevel = held
+		}
 		frames = append(frames, f)
 		if in.Frame != nil {
 			in.Frame(len(frames)-1, myr, f)

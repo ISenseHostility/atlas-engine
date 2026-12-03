@@ -11,6 +11,7 @@ import (
 	"planet/internal/grid"
 	"planet/internal/pipeline"
 	"planet/internal/stages"
+	"planet/internal/stages/sealevel"
 	"planet/internal/stages/stagetest"
 	"planet/internal/world"
 )
@@ -158,6 +159,74 @@ func TestSeaLevelChangeMovesTheCoast(t *testing.T) {
 	p.ErosionIterations, p.SeaLevelShift = 0, -100
 	if er := stagetest.Run(t, p, "erosion")["erosion"].(*world.Erosion); !(er.LandFrac > p.LandPct/100+0.001) {
 		t.Fatalf("no erosion, −100 m: land fraction %v", er.LandFrac)
+	}
+}
+
+// With the sea level held, land % is met as the supercontinent breaks up and
+// the sea stays at that level through the drift, the surface and erosion.
+func TestHeldSeaLevelStaysFromTheStart(t *testing.T) {
+	p := stagetest.Small()
+	p.HoldSeaLevel = 1
+	out := stagetest.Run(t, p, "erosion")
+	pl := out["plates"].(*world.Plates)
+	held := sealevel.Held(pl, p.LandPct)
+
+	// At the start the land is land %.
+	gt := grid.Get(pl.Level)
+	_, start := sealevel.Mask(gt, pl.Elevation, held)
+	if math.Abs(start-p.LandPct/100) > 0.005 {
+		t.Fatalf("at the start the land is %.4f, want %.4f", start, p.LandPct/100)
+	}
+	dr := out["drift"].(*world.Drift)
+	for i, f := range dr.Frames {
+		if f.SeaLevel != held {
+			t.Fatalf("frame %d (%v Myr) has the sea at %v m, want the held %v m", i, f.Myr, f.SeaLevel, held)
+		}
+	}
+	sl := out["sealevel"].(*world.SeaLevel)
+	er := out["erosion"].(*world.Erosion)
+	if dr.SeaLevel != held || sl.SeaLevel != held || er.SeaLevel != held {
+		t.Fatalf("sea level %v m after the drift, %v m on the surface, %v m after erosion; want %v m throughout",
+			dr.SeaLevel, sl.SeaLevel, er.SeaLevel, held)
+	}
+	g := grid.Get(er.Level)
+	land := 0.0
+	for i, e := range er.Elevation {
+		if msg := oceanMaskWrong(g, er.Elevation, er.SeaLevel, er.Ocean, i); msg != "" {
+			t.Fatalf("cell %d at %v m, sea level %v: %s", i, e, er.SeaLevel, msg)
+		}
+		if er.Ocean[i] == 0 {
+			land += float64(g.Area[i])
+		}
+	}
+	if math.Abs(land/(4*math.Pi)-er.LandFrac) > 1e-9 {
+		t.Fatalf("land fraction %v, the mask gives %v", er.LandFrac, land/(4*math.Pi))
+	}
+	if !(er.LandFrac > 0.05 && er.LandFrac < 0.95) {
+		t.Fatalf("the finished world is %.3f land", er.LandFrac)
+	}
+
+	// Without the hold, land % reaches no stage before the sea level (the
+	// crust lock decouples the supercontinent); with it, the drift too.
+	pipe := stages.New()
+	locked := stagetest.Small()
+	locked.ContinentalLock = 40
+	for hold, want := range map[int][]string{0: {"sealevel"}, 1: {"drift", "sealevel"}} {
+		a, b := locked, locked
+		a.HoldSeaLevel, b.HoldSeaLevel = hold, hold
+		b.LandPct = a.LandPct + 5
+		ka, kb := pipe.Keys(a), pipe.Keys(b)
+		if ka["supercontinent"] != kb["supercontinent"] || ka["plates"] != kb["plates"] {
+			t.Fatalf("hold %d: land %% changed the supercontinent or the plates under the crust lock", hold)
+		}
+		for _, stage := range want {
+			if ka[stage] == kb[stage] {
+				t.Fatalf("hold %d: land %% did not change the key of %s", hold, stage)
+			}
+		}
+		if hold == 0 && ka["drift"] != kb["drift"] {
+			t.Fatal("without the hold, land % changed the drift's key")
+		}
 	}
 }
 

@@ -7,7 +7,8 @@ export interface ParamSpec {
   key: string;
   label: string;
   stage: string;
-  kind: 'text' | 'int' | 'number';
+  /** A bool is a switch: 0 for off, 1 for on. */
+  kind: 'text' | 'int' | 'number' | 'bool';
   min: number;
   max: number;
   step: number;
@@ -367,6 +368,8 @@ export interface JobEvent {
   msg?: string;
   n: number;
   myr: number;
+  /** A live frame's sea level, m. */
+  seaLevel?: number;
   error?: string;
 }
 

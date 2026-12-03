@@ -61,6 +61,13 @@ describe('stage summaries', () => {
     expect(summarize('history', { ...params, historyCenturies: 0 }, false)).toBe('No history');
   });
 
+  it('says when land % only holds at the start', () => {
+    const held = { ...params, holdSeaLevel: 1, surfaceLevel: 8 };
+    expect(summarize('supercontinent', held, false)).toBe('29% land at the start · 4 cratons');
+    expect(summarize('surface', held, false)).toBe('Level 8 · sea level held from the start');
+    expect(summarize('surface', { ...held, holdSeaLevel: 0 }, false)).toBe('Level 8 · sea level for 29% land');
+  });
+
   it('has a line for every stage', () => {
     for (const group of GROUPS) expect(summarize(group.id, params, false)).not.toBe('');
   });

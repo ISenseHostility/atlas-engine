@@ -54,7 +54,7 @@ func FromQuery(q url.Values) (p Params, given bool) {
 			continue
 		}
 		if f, err := strconv.ParseFloat(v, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
-			if s.Kind == "int" {
+			if s.whole() {
 				f = math.Round(f)
 			}
 			m[s.Key], given = f, true

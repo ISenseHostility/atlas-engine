@@ -1,5 +1,7 @@
 // Package sealevel is stage 5: pick the sea level by percentile so the land
 // share is exact, and precompute what the current solve needs from the mask.
+// With the sea level held, land % was met at the start of the drift instead,
+// and the level found then stays.
 package sealevel
 
 import (
@@ -18,8 +20,8 @@ type Stage struct{}
 
 func (Stage) Name() string        { return "sealevel" }
 func (Stage) Version() int        { return 2 }
-func (Stage) Deps() []string      { return []string{"surface"} }
-func (Stage) ParamKeys() []string { return []string{"landPct"} }
+func (Stage) Deps() []string      { return []string{"plates", "surface"} }
+func (Stage) ParamKeys() []string { return []string{"landPct", "holdSeaLevel"} }
 
 const (
 	// A hollow below sea level is part of the ocean when it holds deep sea
@@ -88,6 +90,15 @@ func Fit(g *grid.Grid, elev []float32, landPct float64) (float32, []uint8, float
 		}
 	}
 	return sea, ocean, land
+}
+
+// Held is the sea level for a world whose land % only holds at the start:
+// the level that leaves landPct percent of the planet above water just as
+// the supercontinent breaks into plates. The drift, the surface and erosion
+// keep it, so whatever they raise or wear down moves the coast instead.
+func Held(pl *world.Plates, landPct float64) float32 {
+	sea, _, _ := Fit(grid.Get(pl.Level), pl.Elevation, landPct)
+	return sea
 }
 
 // Mask returns the ocean mask for a given sea level and the land fraction it
@@ -162,8 +173,17 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	progress func(float64, string)) (pipeline.Output, error) {
 	sf := in.Get("surface").(*world.Surface)
 	g := grid.Get(sf.Level)
-	sea, ocean, land := Fit(g, sf.Elevation, p.LandPct)
-	progress(0.3, "sea level fitted")
+	var sea float32
+	var ocean []uint8
+	var land float64
+	if p.HoldSeaLevel != 0 {
+		sea = Held(in.Get("plates").(*world.Plates), p.LandPct)
+		ocean, land = Mask(g, sf.Elevation, sea)
+		progress(0.3, "sea level held from the start")
+	} else {
+		sea, ocean, land = Fit(g, sf.Elevation, p.LandPct)
+		progress(0.3, "sea level fitted")
+	}
 	out := &world.SeaLevel{Level: sf.Level, SeaLevel: sea, Ocean: ocean, LandFrac: land,
 		Basis: climate.BuildBasis(sf.Level, ocean)}
 	progress(1, "done")

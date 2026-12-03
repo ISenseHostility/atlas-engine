@@ -25,7 +25,14 @@ type Event struct {
 	Msg   string  `json:"msg,omitempty"`
 	N     int     `json:"n"`
 	Myr   float64 `json:"myr"`
-	Error string  `json:"error,omitempty"`
+	// SeaLevel is a frame's sea level, for a frame that knows its own.
+	SeaLevel *float32 `json:"seaLevel,omitempty"`
+	Error    string   `json:"error,omitempty"`
+}
+
+// SeaFrame is a live frame that carries its sea level.
+type SeaFrame interface {
+	Sea() float32
 }
 
 // Job is one pipeline run.
@@ -317,7 +324,12 @@ func (r *Runner) ensure(ctx context.Context, j *Job, name string, memo map[strin
 				r.mu.Lock()
 				r.live[key] = append(r.live[key], frame)
 				r.mu.Unlock()
-				j.emit(Event{Type: "frame", Stage: name, Key: key, N: n, Myr: myr})
+				ev := Event{Type: "frame", Stage: name, Key: key, N: n, Myr: myr}
+				if f, ok := frame.(SeaFrame); ok {
+					sea := f.Sea()
+					ev.SeaLevel = &sea
+				}
+				j.emit(ev)
 			}
 			defer func() {
 				r.mu.Lock()

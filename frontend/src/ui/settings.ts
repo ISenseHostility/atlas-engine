@@ -1,6 +1,6 @@
 import type { ParamSpec, Schema } from '../api/client';
 import type { ParamValues } from '../state';
-import { h, select, slider, splitUnit, type Control } from './controls';
+import { h, segmented, select, slider, splitUnit, type Control } from './controls';
 import { ICONS } from './icons';
 import { GROUPS, STATUS_TEXT, type Status, type ViewState } from './stages';
 
@@ -169,6 +169,7 @@ export class Settings {
   }
 
   private param(spec: ParamSpec): HTMLElement {
+    if (spec.kind === 'bool') return this.switchParam(spec);
     const { label, unit } = splitUnit(spec.label);
     const control = slider({
       label,
@@ -185,6 +186,31 @@ export class Settings {
     });
     this.controls.push(control);
     return control.element;
+  }
+
+  /** A setting that is on or off: 1 or 0 in the recipe. */
+  private switchParam(spec: ParamSpec): HTMLElement {
+    const control = segmented<'off' | 'on'>(
+      spec.label,
+      [
+        ['off', 'Off'],
+        ['on', 'On'],
+      ],
+      () => (Number(this.params[spec.key]) ? 'on' : 'off'),
+      (value) => {
+        const next = value === 'on' ? 1 : 0;
+        if (Number(this.params[spec.key]) === next) return;
+        this.params[spec.key] = next;
+        this.handlers.paramsChanged(true, spec.key);
+      },
+    );
+    this.controls.push(control);
+    const field = h('div', 'field');
+    const head = h('div', 'field-head');
+    head.append(h('span', '', spec.label));
+    field.append(head, control.element);
+    if (spec.hint) field.append(h('p', 'hint', spec.hint));
+    return field;
   }
 
   private renderDisplay(): void {
