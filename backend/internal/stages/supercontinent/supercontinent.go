@@ -21,7 +21,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "supercontinent" }
-func (Stage) Version() int   { return 1 }
+func (Stage) Version() int   { return 2 }
 func (Stage) Deps() []string { return nil }
 func (Stage) ParamKeys() []string {
 	return []string{"seed", "importId", "planetRadius", "tectonicLevel", "continentalPct", "cratonCount", "coastRoughness"}
@@ -236,12 +236,17 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 			for _, c := range cratons {
 				cr = math.Max(cr, 1-smoothstep(0.55, 1.0, geo.Dist(pos, c.c)/c.r))
 			}
-			interior := smoothstep(0, 900, float64(coastDist[i])*km)
+			dKm := float64(coastDist[i]) * km
+			interior := smoothstep(0, 900, dKm)
 			n := en.FBM(pos, 5, 4, 2, 0.5)
 			out.Crust[i] = world.Continental
 			out.Craton[i] = float32(cr)
-			out.Thickness[i] = float32(35 + 7*cr + 1.5*n)
-			out.Elevation[i] = float32(300 + 420*interior + 130*cr + 90*n)
+			// The crust thickens inland and under the cratons, and thins
+			// toward the coast, a rifted margin from an older break-up. Its
+			// height follows from its thickness.
+			thick := math.Min(35+3*interior+6*cr+1.5*n, world.MarginThickness(dKm))
+			out.Thickness[i] = float32(thick)
+			out.Elevation[i] = float32(world.CrustElevation(thick) + 40*n)
 		}
 	})
 	progress(1, "done")

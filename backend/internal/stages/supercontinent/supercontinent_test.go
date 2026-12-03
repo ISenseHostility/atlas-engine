@@ -85,6 +85,8 @@ func TestSupercontinentIsOneConnectedLandmass(t *testing.T) {
 func TestInitialCrustValues(t *testing.T) {
 	sc := run(t, params())
 	maxCraton := float32(0)
+	core, rest := 0.0, 0.0
+	nCore, nRest := 0, 0
 	for i := range sc.Crust {
 		if sc.Crust[i] == world.Oceanic {
 			if sc.Thickness[i] != 7 || sc.Elevation[i] > -2000 || sc.Craton[i] != 0 {
@@ -92,18 +94,31 @@ func TestInitialCrustValues(t *testing.T) {
 			}
 			continue
 		}
-		if sc.Thickness[i] < 33 || sc.Elevation[i] < 100 || sc.Elevation[i] > 1100 {
-			t.Fatalf("continental cell %d: thick %v elev %v", i, sc.Thickness[i], sc.Elevation[i])
+		// Thinned to a margin at the coast, thick under the cratons; the
+		// height follows the thickness, give or take the noise.
+		if sc.Thickness[i] < world.MarginEdgeKm-0.01 || sc.Thickness[i] > 47 {
+			t.Fatalf("continental cell %d: thick %v", i, sc.Thickness[i])
 		}
-		if sc.Craton[i] > 0.9 && sc.Thickness[i] < 40 {
-			t.Fatalf("craton core must be 40+ km thick, got %v", sc.Thickness[i])
+		if d := float64(sc.Elevation[i]) - world.CrustElevation(float64(sc.Thickness[i])); math.Abs(d) > 60 {
+			t.Fatalf("continental cell %d: %v m on %v km of crust", i, sc.Elevation[i], sc.Thickness[i])
 		}
 		if sc.Craton[i] > maxCraton {
 			maxCraton = sc.Craton[i]
 		}
+		switch {
+		case sc.Craton[i] > 0.9:
+			core += float64(sc.Thickness[i])
+			nCore++
+		case sc.Craton[i] == 0:
+			rest += float64(sc.Thickness[i])
+			nRest++
+		}
 	}
 	if maxCraton < 0.9 {
 		t.Fatalf("no craton cores found (max mask %v)", maxCraton)
+	}
+	if core/float64(nCore) < rest/float64(nRest)+4 {
+		t.Fatalf("craton cores %.1f km thick on average, other crust %.1f: cores must be thicker", core/float64(nCore), rest/float64(nRest))
 	}
 }
 

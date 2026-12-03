@@ -176,8 +176,9 @@ func TestRegionKeepsTheWorldAndAddsDetail(t *testing.T) {
 		t.Errorf("only %.1f pixels to a world cell", r.Stats.Finer)
 	}
 
-	// Every river ends in the sea, a lake, at the edge, or where it joins
-	// another river.
+	// Every river ends in the sea, a lake, at the edge, where it joins
+	// another river, or where it runs on under an ice sheet (50 m of ice
+	// hides a river).
 	ends := map[[2]int]bool{}
 	for _, rv := range r.Rivers {
 		p := rv.Points[0]
@@ -187,7 +188,7 @@ func TestRegionKeepsTheWorldAndAddsDetail(t *testing.T) {
 		p := rv.Points[len(rv.Points)-1]
 		x, y := int(p[0]), int(p[1])
 		i := y*r.Size + x
-		if r.Ocean[i] == 0 && r.Lake[i] == 0 && x > 0 && y > 0 && x < r.Size-1 && y < r.Size-1 && !ends[[2]int{x, y}] {
+		if r.Ocean[i] == 0 && r.Lake[i] == 0 && r.Ice[i] < 50 && x > 0 && y > 0 && x < r.Size-1 && y < r.Size-1 && !ends[[2]int{x, y}] {
 			t.Fatalf("a river ends on dry land at %d, %d", x, y)
 		}
 		for k := 1; k < len(rv.Points); k++ {

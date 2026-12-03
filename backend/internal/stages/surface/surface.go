@@ -19,7 +19,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "surface" }
-func (Stage) Version() int   { return 2 }
+func (Stage) Version() int   { return 3 }
 func (Stage) Deps() []string { return []string{"drift"} }
 func (Stage) ParamKeys() []string {
 	return []string{"surfaceLevel", "detailAmplitude", "detailOctaves", "coastDetail"}
@@ -132,9 +132,13 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			}
 			h := e
 			if amp > 0 {
+				// Rougher the higher the ground stands above the sea, read
+				// against drift's provisional sea level rather than the datum,
+				// so plains stay plains wherever the datum puts them.
+				rel := e - float64(dr.SeaLevel)
 				n := detail.FBM(pos, 5, p.DetailOctaves, 2, 0.5)
-				h += amp * n * (200 + 500*smoothstep(100, 2500, e))
-				if m := smoothstep(600, 3500, e); m > 0 {
+				h += amp * n * (200 + 500*smoothstep(0, 2500, rel))
+				if m := smoothstep(500, 3000, rel); m > 0 {
 					h += amp * 900 * m * (ridge.Ridged(pos, 16, 5, 2, 0.5) - 0.45)
 				}
 			}

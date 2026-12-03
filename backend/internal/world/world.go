@@ -47,6 +47,32 @@ func OceanDepth(ageMyr float64) float64 {
 	return d
 }
 
+// Continental crust floats on the mantle: the thicker it is, the higher it
+// stands. Old cores with a thick crust stay a few hundred metres up long
+// after their mountains have worn away, and crust stretched thin at a rifted
+// margin sinks below the sea as a shelf.
+const (
+	CrustRefKm     = 35.0  // ordinary continental crust…
+	CrustRefElev   = 750.0 // …stands this high above datum
+	CrustElevPerKm = 60.0  // m per km of crust, less than Airy's ~180: thick old crust has a cold, dense root
+	MarginEdgeKm   = 18.0  // crust at the foot of a rifted margin, km
+	MarginWidthKm  = 500.0 // and the distance inland it thickens back to CrustRefKm over
+)
+
+// CrustElevation is the height above datum continental crust of the given
+// thickness settles at.
+func CrustElevation(thickKm float64) float64 {
+	return CrustRefElev + CrustElevPerKm*(thickKm-CrustRefKm)
+}
+
+// MarginThickness is the most crust a rifted margin keeps at dKm from its
+// edge: MarginEdgeKm at the edge, CrustRefKm at MarginWidthKm, and rising on
+// beyond, so thick crust well inland is not thinned. Applying it twice
+// changes nothing.
+func MarginThickness(dKm float64) float64 {
+	return MarginEdgeKm + (CrustRefKm-MarginEdgeKm)*math.Max(0, dKm)/MarginWidthKm
+}
+
 // PlateInfo is one row of the plate table.
 type PlateInfo struct {
 	ID          int      `json:"id"`

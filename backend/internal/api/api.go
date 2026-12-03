@@ -37,6 +37,7 @@ import (
 	"planet/internal/stages/climate"
 	"planet/internal/stages/countries"
 	"planet/internal/stages/habitability"
+	"planet/internal/stages/sealevel"
 	"planet/internal/world"
 )
 
@@ -571,7 +572,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	if h, ok := get("hydrology").(*world.Hydrology); ok {
 		lake = h.Lake
 	}
-	wd.Preview = render.Preview(512, erosion.Level, p.RadiusKm(), erosion.Elevation, erosion.SeaLevel, biome, table, lake)
+	wd.Preview = render.Preview(512, erosion.Level, p.RadiusKm(), erosion.Elevation, erosion.SeaLevel, erosion.Ocean, biome, table, lake)
 	var buf bytes.Buffer
 	if err := planetfile.Write(&buf, wd, s.runner.Pipeline().Keys(plain), q.Get("frames") == "1"); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -759,17 +760,8 @@ func (s *Server) importFile(w http.ResponseWriter, r *http.Request) {
 	keys := s.runner.Pipeline().Keys(p)
 	cache := s.runner.Cache()
 	g := grid.Get(man.SurfaceLevel)
-	er := &world.Erosion{Level: man.SurfaceLevel, Elevation: wd.Eroded, SeaLevel: wd.SeaLevel, Ocean: make([]uint8, g.N),
-		RadiusKm: p.RadiusKm()}
-	land := 0.0
-	for i, e := range wd.Eroded {
-		if e < wd.SeaLevel {
-			er.Ocean[i] = 1
-		} else {
-			land += float64(g.Area[i])
-		}
-	}
-	er.LandFrac = land / (4 * math.Pi)
+	er := &world.Erosion{Level: man.SurfaceLevel, Elevation: wd.Eroded, SeaLevel: wd.SeaLevel, RadiusKm: p.RadiusKm()}
+	er.Ocean, er.LandFrac = sealevel.Mask(g, wd.Eroded, wd.SeaLevel)
 	er.Basis = climate.BuildBasis(man.SurfaceLevel, er.Ocean)
 	cache.Put(keys["drift"], "drift", p, wd.Drift)
 	cache.Put(keys["surface"], "surface", p, wd.Surface)

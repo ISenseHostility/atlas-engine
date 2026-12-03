@@ -68,7 +68,7 @@ func (s *Server) postcard(ctx context.Context, p pipeline.Params) ([]byte, error
 			}
 			return nil, errors.New("could not generate this planet for its link picture")
 		}
-		png := render.Postcard(er.Level, p.RadiusKm(), er.Elevation, er.SeaLevel, bi.Biome, bi.Table, hy.Lake)
+		png := render.Postcard(er.Level, p.RadiusKm(), er.Elevation, er.SeaLevel, er.Ocean, bi.Biome, bi.Table, hy.Lake)
 		s.runner.Cache().PutLayer(key, name, png)
 		s.log.Printf("link picture drawn for %q", p.Seed)
 		return png, nil

@@ -211,8 +211,12 @@ func TestOceanAgesAndRifts(t *testing.T) {
 		}
 		if pl.Orogeny[i] == world.OroRift {
 			rift++
-			if pl.Thickness[i] >= sc.Thickness[i] || pl.Elevation[i] >= sc.Elevation[i] {
-				t.Fatalf("rift cell %d was not thinned and lowered", i)
+			// A rift is a stretched margin: no thicker than the margin
+			// profile allows there, and sunk by what it lost.
+			most := float32(world.MarginThickness(riftWidthKm / 2))
+			if pl.Thickness[i] > min(sc.Thickness[i], most)+1e-3 || pl.Elevation[i] > sc.Elevation[i] {
+				t.Fatalf("rift cell %d was not thinned and lowered: %v km, %v m (was %v km, %v m)",
+					i, pl.Thickness[i], pl.Elevation[i], sc.Thickness[i], sc.Elevation[i])
 			}
 		}
 	}

@@ -21,10 +21,10 @@ var space = rgb{9.0 / 255, 14.0 / 255, 21.0 / 255}
 
 // facing is the point of the planet a postcard looks straight at: the middle
 // of the land, kept near the equator so that both poles stay in view.
-func facing(g *grid.Grid, elev []float32, sea float32) geo.Vec3 {
+func facing(g *grid.Grid, elev []float32, sea float32, ocean []uint8) geo.Vec3 {
 	var mean geo.Vec3
 	for i := 0; i < g.N; i++ {
-		if elev[i] >= sea {
+		if (ocean == nil && elev[i] >= sea) || (ocean != nil && ocean[i] == 0) {
 			mean = mean.Add(g.Pos[i].Scale(float64(g.Area[i])))
 		}
 	}
@@ -46,11 +46,11 @@ func grain(x, y int) float64 {
 // Postcard renders the planet as seen from space, for the picture a shared
 // link shows: a globe lit from the upper left on the app's dark background,
 // turned so that the land faces the viewer. Biome colours when a biome layer
-// is given, else hypsometric tints. Lake and biome slices may be nil.
-func Postcard(level int, radiusKm float64, elev []float32, sea float32, biome []uint8, table []world.BiomeDef, lake []uint8) []byte {
+// is given, else hypsometric tints. Ocean, lake and biome slices may be nil.
+func Postcard(level int, radiusKm float64, elev []float32, sea float32, ocean, biome []uint8, table []world.BiomeDef, lake []uint8) []byte {
 	const flatW, flatH = 2048, 1024
-	flat, water := paint(flatW, level, radiusKm, elev, sea, biome, table, lake)
-	centre := facing(grid.Get(level), elev, sea)
+	flat, water := paint(flatW, level, radiusKm, elev, sea, ocean, biome, table, lake)
+	centre := facing(grid.Get(level), elev, sea, ocean)
 	right, up := geo.East(centre), geo.North(centre)
 	sun := geo.Vec3{X: -0.55, Y: 0.50, Z: 0.67}.Norm() // right, up, toward the viewer
 

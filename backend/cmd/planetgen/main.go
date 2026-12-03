@@ -185,7 +185,7 @@ func main() {
 		if h, ok := runner.Cache().Get(keys["hydrology"]); ok {
 			lake = h.Out.(*world.Hydrology).Lake
 		}
-		png := render.Preview(*size, e.Level, p.RadiusKm(), e.Elevation, e.SeaLevel, biome, table, lake)
+		png := render.Preview(*size, e.Level, p.RadiusKm(), e.Elevation, e.SeaLevel, e.Ocean, biome, table, lake)
 		if err := os.WriteFile(filepath.Join(*out, "preview.png"), png, 0o644); err != nil {
 			log.Fatal(err)
 		}

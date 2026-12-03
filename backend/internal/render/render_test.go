@@ -159,7 +159,7 @@ func TestFrameRendering(t *testing.T) {
 
 func TestPreviewIsColour(t *testing.T) {
 	s := surface(5)
-	b := Preview(64, s.Level, geo.EarthRadiusKm, s.Elevation, 0, nil, nil, nil)
+	b := Preview(64, s.Level, geo.EarthRadiusKm, s.Elevation, 0, nil, nil, nil, nil)
 	img := decode(t, b)
 	if img.Bounds().Dx() != 64 || img.Bounds().Dy() != 32 {
 		t.Fatalf("preview size %v", img.Bounds())
@@ -296,7 +296,7 @@ func TestPostcardShowsTheLandFromSpace(t *testing.T) {
 			elev[i] = 400
 		}
 	}
-	b := Postcard(6, geo.EarthRadiusKm, elev, 0, nil, nil, nil)
+	b := Postcard(6, geo.EarthRadiusKm, elev, 0, nil, nil, nil, nil)
 	img := decode(t, b)
 	if img.Bounds().Dx() != PostcardWidth || img.Bounds().Dy() != PostcardHeight {
 		t.Fatalf("size %v", img.Bounds())
@@ -323,7 +323,7 @@ func TestPostcardShowsTheLandFromSpace(t *testing.T) {
 	if !(lr+lg+lb > 2*(sr+sg+sb)) {
 		t.Fatalf("lit side %.2f, far side %.2f", lr+lg+lb, sr+sg+sb)
 	}
-	if again := Postcard(6, geo.EarthRadiusKm, elev, 0, nil, nil, nil); !bytes.Equal(b, again) {
+	if again := Postcard(6, geo.EarthRadiusKm, elev, 0, nil, nil, nil, nil); !bytes.Equal(b, again) {
 		t.Fatal("the same world gave another picture")
 	}
 }
