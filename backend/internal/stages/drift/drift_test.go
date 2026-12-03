@@ -105,6 +105,133 @@ func TestContinentsDisperseAndCrustIsRoughlyConserved(t *testing.T) {
 	}
 }
 
+// landmasses counts the connected pieces of continental crust holding over
+// 1% of it, and gives the largest piece's share.
+func landmasses(g *grid.Grid, crust []uint8) (pieces int, largest float64) {
+	seen := make([]bool, g.N)
+	total := 0.0
+	var areas []float64
+	for s := 0; s < g.N; s++ {
+		if crust[s] != world.Continental || seen[s] {
+			continue
+		}
+		a := 0.0
+		stack := []int32{int32(s)}
+		seen[s] = true
+		for len(stack) > 0 {
+			i := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			a += float64(g.Area[i])
+			for _, j := range g.Neighbors(int(i)) {
+				if crust[j] == world.Continental && !seen[j] {
+					seen[j] = true
+					stack = append(stack, j)
+				}
+			}
+		}
+		total += a
+		areas = append(areas, a)
+	}
+	for _, a := range areas {
+		if a > 0.01*total {
+			pieces++
+		}
+		largest = math.Max(largest, a/total)
+	}
+	return pieces, largest
+}
+
+// Every plate turns about a fixed pole, and the plates stage aims every
+// continent straight away from the supercontinent: all those paths meet on
+// the far side of the planet, so without reorganising the continents gather
+// there again. With it they stay apart.
+func TestContinentsDoNotGatherAgain(t *testing.T) {
+	p := params()
+	p.ContinentalPlates = 14
+	p.CratonCount = 6
+	p.DriftSteps = 150 // 300 Myr
+	pl := upstream(t, p)
+	g := grid.Get(p.TectonicLevel)
+
+	off := p
+	off.PlateReorg = 0
+	_, gathered := landmasses(g, runDrift(t, off, pl).Crust)
+
+	d := runDrift(t, p, pl)
+	pieces, largest := landmasses(g, d.Crust)
+	t.Logf("after %v Myr: %d landmasses, largest %.0f%% of the crust (%.0f%% without reorganising); stats %+v",
+		d.Stats.TotalMyr, pieces, 100*largest, 100*gathered, d.Stats)
+	if pieces < 4 || largest > 0.5 {
+		t.Fatalf("the continents gathered again: %d landmasses, the largest holding %.0f%% of the crust", pieces, 100*largest)
+	}
+	if gathered < largest+0.15 {
+		t.Fatalf("without reorganising the largest landmass holds %.0f%%, with it %.0f%%: the test no longer shows the regathering", 100*gathered, 100*largest)
+	}
+}
+
+// A plate reorganisation rifts the oversized plates in two; the new plates
+// get rows in the plate table, and every plate id on the map has a row.
+func TestReorganisationRiftsBigPlates(t *testing.T) {
+	p := params()
+	p.ContinentalPlates, p.OceanicPlates = 2, 2
+	p.DriftSteps = 60 // 120 Myr
+	p.PlateReorg = 40
+	pl := upstream(t, p)
+	d := runDrift(t, p, pl)
+	if d.Stats.Reorgs != 2 {
+		t.Fatalf("%d reorganisations in %v Myr, want 2", d.Stats.Reorgs, d.Stats.TotalMyr)
+	}
+	if d.Stats.PlateSplits == 0 || len(d.Table) != len(pl.Table)+d.Stats.PlateSplits {
+		t.Fatalf("%d splits, plate table %d rows from %d", d.Stats.PlateSplits, len(d.Table), len(pl.Table))
+	}
+	cells := make([]int, len(d.Table))
+	for i, id := range d.Plate {
+		if int(id) >= len(d.Table) {
+			t.Fatalf("cell %d is on plate %d, past the table's %d rows", i, id, len(d.Table))
+		}
+		cells[id]++
+	}
+	for id, row := range d.Table {
+		if row.ID != id || row.Cells != cells[id] || row.Alive != (cells[id] > 0) {
+			t.Fatalf("row %d: %+v, %d cells on the map", id, row, cells[id])
+		}
+	}
+	born := 0
+	for _, row := range d.Table[len(pl.Table):] {
+		if row.Alive {
+			born++
+		}
+	}
+	if born == 0 {
+		t.Fatal("no plate born in a rift survives")
+	}
+}
+
+// Two plates that touch only slow toward a common motion; they fuse only
+// once they have pressed together for sutureMyr.
+func TestBriefContactDoesNotSuture(t *testing.T) {
+	p := params()
+	pl := upstream(t, p)
+	s := newSim(pl, p, rng.ForStage(p.MasterSeed(), "drift", 0))
+	s.omega[1] = s.omega[0] // already moving together: only the contact time is missing
+	cell := int32(0)
+	elapsed := 0.0
+	for dt := 1.0; elapsed < sutureMyr-2*dt; elapsed += dt {
+		s.pairs = []pairEvent{{a: 0, b: 1, count: 5, cell: cell}}
+		s.feedback(dt)
+		if !s.alive[0] || !s.alive[1] {
+			t.Fatalf("plates sutured after %v Myr of contact", elapsed+dt)
+		}
+	}
+	for k := 0; k < 4; k++ {
+		s.pairs = []pairEvent{{a: 0, b: 1, count: 5, cell: cell}}
+		s.feedback(1)
+	}
+	if s.alive[0] && s.alive[1] {
+		t.Fatalf("plates still apart after %v Myr pressed together", elapsed+4)
+	}
+}
+
 func TestBoundaryFeaturesAppear(t *testing.T) {
 	_, d := defaultRun(t)
 	var andean, collision, arc int
@@ -227,6 +354,7 @@ func TestFramesCoverTheRun(t *testing.T) {
 func TestDriftIsDeterministic(t *testing.T) {
 	p := params()
 	p.DriftSteps = 30
+	p.PlateReorg = 20 // two reorganisations, with their rifts and random headings
 	pl := upstream(t, p)
 	sum := func() [32]byte {
 		h := sha256.New()

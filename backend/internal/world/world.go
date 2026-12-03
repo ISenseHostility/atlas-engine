@@ -133,6 +133,8 @@ type DriftStats struct {
 	Collided       int     `json:"collided"`
 	Spawned        int     `json:"spawned"`
 	PlateMerges    int     `json:"plateMerges"`
+	PlateSplits    int     `json:"plateSplits"`
+	Reorgs         int     `json:"reorgs"`
 	Resamples      int     `json:"resamples"`
 	ContinentalPct float64 `json:"continentalPct"`
 	TotalMyr       float64 `json:"totalMyr"`

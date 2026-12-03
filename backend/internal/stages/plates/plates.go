@@ -20,7 +20,7 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "plates" }
-func (Stage) Version() int   { return 1 }
+func (Stage) Version() int   { return 2 }
 func (Stage) Deps() []string { return []string{"supercontinent"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "continentalPlates", "oceanicPlates", "riftWiggle", "speedMin", "speedMax"}
@@ -29,7 +29,7 @@ func (Stage) ParamKeys() []string {
 const (
 	maxOceanAge = 180.0 // Myr
 	riftWidthKm = 150.0
-	wCraton     = 3.0
+	wCraton     = 8.0
 )
 
 // pickSeeds dart-throws k cells out of set, at least minDist from every seed
@@ -101,7 +101,10 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 
 	// 2. Grow plates with a multi-source Dijkstra. Old cratons are cheap to
 	// cross, so one plate swallows each of them whole and the rift lines end up
-	// routed around the cores; the noise term makes them wiggle.
+	// routed around the cores; the noise term makes them wiggle. Oceanic plates
+	// grow over ocean floor only: a slice of coast on a plate that heads into
+	// the supercontinent would collide with it at once. The supercontinent is
+	// one connected piece, so the continental plates still reach all of it.
 	nz := noise.New(rng.Derive(seed, "plates/rift"))
 	cost := make([]float64, g.N)
 	par.For(g.N, func(lo, hi int) {
@@ -131,7 +134,7 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		plate[i] = uint16(it.Tag)
 		o := int(g.NbrOff[i])
 		for k, j := range g.Neighbors(i) {
-			if done[j] {
+			if done[j] || (int(it.Tag) >= len(contSeeds) && len(contSeeds) > 0 && sc.Crust[j] == world.Continental) {
 				continue
 			}
 			d := it.Key + float64(g.Dist[o+k])*0.5*(cost[i]+cost[j])
@@ -144,7 +147,9 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 	progress(0.4, "plates grown")
 
 	// 3–4. Euler poles: continental plates leave the supercontinent centre,
-	// oceanic plates close in on it.
+	// oceanic plates close in on it. The continental pieces spread like an
+	// expanding cap: each heads straight out, and the farther out it starts
+	// the faster it goes, so neighbours part instead of catching each other up.
 	table := make([]world.PlateInfo, nPlates)
 	sums := make([]geo.Vec3, nPlates)
 	sumsAll := make([]geo.Vec3, nPlates)
@@ -157,19 +162,26 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 			sums[id] = sums[id].Add(w)
 		}
 	}
-	for id := range table {
-		row := &table[id]
-		row.ID = id
-		row.Alive = true
-		row.Continental = id < len(contSeeds)
+	centroid := func(id int) geo.Vec3 {
 		c := sumsAll[id]
-		if row.Continental && sums[id].Len() > 0 {
+		if id < len(contSeeds) && sums[id].Len() > 0 {
 			c = sums[id]
 		}
 		if c.Len() == 0 {
 			c = g.Pos[seeds[id]]
 		}
-		c = c.Norm()
+		return c.Norm()
+	}
+	reach := 0.0 // how far from the centre the outermost continental piece sits
+	for id := range contSeeds {
+		reach = math.Max(reach, geo.Dist(centroid(id), sc.Center))
+	}
+	for id := range table {
+		row := &table[id]
+		row.ID = id
+		row.Alive = true
+		row.Continental = id < len(contSeeds)
+		c := centroid(id)
 		row.Centroid = c
 		dir := geo.Tangent(c, sc.Center) // toward the supercontinent
 		if dir.Len() < 1e-6 {
@@ -179,13 +191,25 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		}
 		dir = dir.Norm()
 		// Jitter the heading, then tilt the pole toward the centroid so the
-		// plate also spins a little.
-		heading := (r.Float64()*2 - 1) * 35 * math.Pi / 180
+		// plate also spins a little. Continental pieces keep close to the
+		// outward line: a wide swing or a fast spin drives them into the
+		// piece beside them.
+		jitter, spin := 35.0, 25.0
+		if row.Continental {
+			jitter, spin = 12, 8
+		}
+		heading := (r.Float64()*2 - 1) * jitter * math.Pi / 180
 		dir = geo.AxisAngle(c, heading).Rotate(dir)
-		tilt := (r.Float64()*2 - 1) * 25 * math.Pi / 180
+		tilt := (r.Float64()*2 - 1) * spin * math.Pi / 180
 		axis := c.Cross(dir).Norm()
 		axis = axis.Scale(math.Cos(tilt)).Add(c.Scale(math.Sin(tilt))).Norm()
-		speed := p.SpeedMin + r.Float64()*(p.SpeedMax-p.SpeedMin)
+		u := r.Float64()
+		if row.Continental && reach > 0 {
+			// Speed grows with the distance out, with a little noise.
+			out := geo.Dist(c, sc.Center) / reach
+			u = math.Max(0, math.Min(1, 0.1+0.8*out+0.2*(u-0.5)))
+		}
+		speed := p.SpeedMin + u*(p.SpeedMax-p.SpeedMin)
 		row.Axis = axis
 		row.Rate = world.RadPerMyr(speed, radiusKm)
 		row.FillDerived(radiusKm)
