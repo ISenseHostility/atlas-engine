@@ -17,15 +17,16 @@ func (Stage) Name() string { return "countries" }
 // Version also seeds the stage's random stream, which only the names draw
 // from: bumping it renames every country and city of every seed. Bump it when
 // the map itself changes, as it did when borders began to follow cultures and
-// settle on natural lines; not for something merely added to the output.
-func (Stage) Version() int { return 4 }
+// settle on natural lines, and when names came to be drawn one thing at a
+// time; not for something merely added to the output.
+func (Stage) Version() int { return 5 }
 func (Stage) Deps() []string {
-	return []string{"drift", "erosion", "hydrology", "biomes", "habitability"}
+	return []string{"drift", "erosion", "hydrology", "biomes", "habitability", "resources"}
 }
 func (Stage) ParamKeys() []string {
-	return []string{"countryCount", "capitalSpread", "wilderness", "mountainBarrier", "riverBarrier",
+	return []string{"planetRadius", "countryCount", "capitalSpread", "wilderness", "mountainBarrier", "riverBarrier",
 		"seaReach", "wastelandBarrier", "riverTravel", "heartlandAdvantage", "cityCount", "cityPull",
-		"worldPopulation", "roadDensity", "cultureCount", "cultureBarrier", "naturalBorders"}
+		"worldPopulation", "roadDensity", "cultureCount", "cultureBarrier", "naturalBorders", "resourcePull", "seaRoutes", "edits"}
 }
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *rand.Rand,
@@ -35,8 +36,9 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 	hy := in.Get("hydrology").(*world.Hydrology)
 	bi := in.Get("biomes").(*world.Biomes)
 	hb := in.Get("habitability").(*world.Habitability)
+	rs := in.Get("resources").(*world.Resources)
 	g := grid.Get(er.Level)
-	l := &land{g: g, height: make([]float32, g.N), water: make([]bool, g.N), scored: make([]bool, g.N),
+	l := &land{g: g, km: p.RadiusKm(), height: make([]float32, g.N), water: make([]bool, g.N), scored: make([]bool, g.N),
 		score: hb.Score, receiver: hy.Receiver, discharge: hy.Discharge,
 		lake: make([]bool, g.N), desert: make([]bool, g.N), rel: make([]float32, g.N), volcano: make([]uint8, g.N)}
 	// Volcanoes stand where the drift built arcs and hotspots, on its coarser grid.
@@ -65,11 +67,13 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 			}
 		}
 	}
+	if len(rs.Ore) == g.N {
+		l.ore, l.coal, l.salt, l.soil, l.sites = rs.Ore, rs.Coal, rs.Salt, rs.Soil, rs.Sites
+	}
 	s := settingsFrom(p)
 	s.count = min(s.count, world.MaxCountries)
 
-	caps, spacingKm := pickCapitals(l, s)
-	cities := pickCities(l, s, caps)
+	caps, seats, cities, spacingKm := towns(l, s)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -78,8 +82,9 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 		return nil, err
 	}
 	progress(0.2, "cultures spread, capitals and cities placed")
-	// The map follows from the world alone; the seed only chooses the names.
-	out, speech := assemble(l, s, caps, cities, hearths, spacingKm, er.Level, r)
+	// The map follows from the world and the hand edits alone; the seed only
+	// chooses the names.
+	out, speech := assemble(l, s, caps, seats, cities, hearths, spacingKm, er.Level, r)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

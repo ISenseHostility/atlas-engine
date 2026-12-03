@@ -63,10 +63,17 @@ func TestExtremeSettingsStillProduceAWorld(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
 			r := pipeline.NewRunner(stages.New(), pipeline.NewCache(1<<30), 1, nil)
-			if _, err := r.Compute(ctx, p, stages.Final); err != nil {
+			if err := computeAll(ctx, r, p); err != nil {
 				t.Fatalf("pipeline failed: %v", err)
 			}
 			keys := r.Pipeline().Keys(p)
+			all := map[string]pipeline.Output{}
+			for name, key := range keys {
+				if e, ok := r.Cache().Get(key); ok {
+					all[name] = e.Out
+				}
+			}
+			checkResources(t, all, p.RadiusKm())
 			get := func(stage string) pipeline.Output {
 				e, ok := r.Cache().Get(keys[stage])
 				if !ok {

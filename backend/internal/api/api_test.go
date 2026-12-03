@@ -122,14 +122,14 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	resp, err := http.Get(ts.URL + "/api/schema")
 	getJSON(t, resp, err, &schema)
-	if len(schema.Params) < 20 || schema.Final != "countries" || len(schema.Stages) != 12 {
+	if len(schema.Params) < 20 || schema.Final != "countries" || len(schema.Stages) != 13 {
 		t.Fatalf("schema: %d params, stages %v", len(schema.Params), schema.Stages)
 	}
 
 	var plan pipeline.PlanResult
 	resp, err = http.Post(ts.URL+"/api/plan", "application/json", body(p, nil))
 	getJSON(t, resp, err, &plan)
-	if len(plan.Keys) != 12 || plan.Cached["drift"] {
+	if len(plan.Keys) != 13 || plan.Cached["drift"] {
 		t.Fatalf("fresh plan: %+v", plan.Cached)
 	}
 
@@ -138,6 +138,9 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	if last.Type != "finished" {
 		t.Fatalf("job ended with %+v", last)
 	}
+	// A job runs what its last stage reads; the resources get one of their own.
+	_, more := runJob(t, ts, p, "resources")
+	events = append(events, more...)
 	started, done, frames := map[string]bool{}, map[string]bool{}, 0
 	for _, e := range events {
 		switch e.Type {
@@ -174,14 +177,15 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	q.RiverThreshold = 900
 	_, events = runJob(t, ts, q, "countries")
 	for _, e := range events {
-		if e.Type == "started" && e.Stage != "hydrology" && e.Stage != "biomes" && e.Stage != "habitability" && e.Stage != "countries" {
+		if e.Type == "started" && e.Stage != "hydrology" && e.Stage != "biomes" && e.Stage != "habitability" && e.Stage != "resources" && e.Stage != "countries" {
 			t.Fatalf("stage %s reran after a river-threshold tweak", e.Stage)
 		}
 	}
 
 	var man struct {
-		Stage  string `json:"stage"`
-		Layers []struct {
+		Stage    string  `json:"stage"`
+		RadiusKm float64 `json:"radiusKm"`
+		Layers   []struct {
 			Name string `json:"name"`
 		} `json:"layers"`
 		SeaLevel *float64 `json:"seaLevel"`
@@ -192,12 +196,12 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	resp, err = http.Get(ts.URL + "/api/stages/" + keys["erosion"] + "/manifest")
 	getJSON(t, resp, err, &man)
-	if man.Stage != "erosion" || man.SeaLevel == nil || len(man.Layers) != 3 {
+	if man.Stage != "erosion" || man.SeaLevel == nil || len(man.Layers) != 3 || man.RadiusKm != p.RadiusKm() {
 		t.Fatalf("erosion manifest: %+v", man)
 	}
 	resp, err = http.Get(ts.URL + "/api/stages/" + keys["drift"] + "/manifest")
 	getJSON(t, resp, err, &man)
-	if man.Frames == nil || man.Frames.Count != 4 || len(man.Plates) == 0 {
+	if man.Frames == nil || man.Frames.Count != 4 || len(man.Plates) == 0 || man.RadiusKm != 6371 {
 		t.Fatalf("drift manifest: %+v", man)
 	}
 
@@ -370,6 +374,111 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	if r, _ := get(t, ts.URL+"/api/stages/"+keys["erosion"]+"/roads"); r.StatusCode != 404 {
 		t.Fatalf("roads from another stage: %d, want 404", r.StatusCode)
 	}
+
+	// Resources, ports and sea lanes ride along too.
+	var trade struct {
+		Countries []struct {
+			CapitalPort bool                `json:"capitalPort"`
+			Resources   *map[string]float64 `json:"resources"`
+		} `json:"countries"`
+		Cities []struct {
+			Port bool `json:"port"`
+		} `json:"cities"`
+		Ports []struct {
+			Site    *int     `json:"site"`
+			Lon     *float64 `json:"lon"`
+			Harbour *float64 `json:"harbour"`
+		} `json:"ports"`
+		Deposits []struct {
+			Key      string  `json:"key"`
+			Kind     string  `json:"kind"`
+			What     string  `json:"what"`
+			Name     string  `json:"name"`
+			Richness float64 `json:"richness"`
+			Country  *int    `json:"country"`
+			Note     string  `json:"note"`
+		} `json:"deposits"`
+		Stats struct {
+			Ports    *int     `json:"ports"`
+			LaneKm   *float64 `json:"laneKm"`
+			Deposits *int     `json:"deposits"`
+		} `json:"stats"`
+	}
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/manifest")
+	getJSON(t, resp, err, &trade)
+	if trade.Stats.Ports == nil || trade.Stats.LaneKm == nil || trade.Stats.Deposits == nil ||
+		*trade.Stats.Ports != len(trade.Ports) || *trade.Stats.Deposits != len(trade.Deposits) || len(trade.Ports) < 2 || len(trade.Deposits) == 0 {
+		t.Fatalf("trade stats %+v: %d ports, %d deposits", trade.Stats, len(trade.Ports), len(trade.Deposits))
+	}
+	if r := trade.Countries[0].Resources; r == nil || len(*r) != 4 {
+		t.Fatalf("the first country's resources: %v", r)
+	}
+	marked := 0
+	for _, c := range trade.Countries {
+		if c.CapitalPort {
+			marked++
+		}
+	}
+	for _, c := range trade.Cities {
+		if c.Port {
+			marked++
+		}
+	}
+	if p := trade.Ports[0]; marked != len(trade.Ports) || p.Site == nil || p.Lon == nil || p.Harbour == nil || *p.Harbour < 0 || *p.Harbour > 1 {
+		t.Fatalf("%d towns marked as ports, %d ports; the first %+v", marked, len(trade.Ports), p)
+	}
+	if d := trade.Deposits[0]; d.Key == "" || d.Kind == "" || d.What == "" || d.Name == "" || d.Note == "" || d.Country == nil || d.Richness <= 0 {
+		t.Fatalf("the first deposit: %+v", d)
+	}
+	var network struct {
+		Roads []struct {
+			Points [][2]float64 `json:"points"`
+		} `json:"roads"`
+		Lanes *[]struct {
+			Points [][2]float64 `json:"points"`
+		} `json:"lanes"`
+	}
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/roads")
+	getJSON(t, resp, err, &network)
+	if network.Lanes == nil || len(*network.Lanes) == 0 || len((*network.Lanes)[0].Points) < 2 || *trade.Stats.LaneKm <= 0 {
+		t.Fatalf("sea lanes: %v, %v km", network.Lanes, *trade.Stats.LaneKm)
+	}
+	// A route from the first port, by road to its harbour and on by sea, to
+	// each other port until one is found that goes by sea.
+	type leg struct {
+		Mode   string       `json:"mode"`
+		Km     float64      `json:"km"`
+		Points [][2]float64 `json:"points"`
+	}
+	var way struct {
+		Found  bool         `json:"found"`
+		Km     float64      `json:"km"`
+		RoadKm float64      `json:"roadKm"`
+		SeaKm  float64      `json:"seaKm"`
+		Points [][2]float64 `json:"points"`
+		Legs   []leg        `json:"legs"`
+		Via    []int        `json:"via"`
+	}
+	bySea := false
+	for _, p := range trade.Ports[1:] {
+		resp, err = http.Get(fmt.Sprintf("%s/api/stages/%s/route?from=%d&to=%d", ts.URL, keys["countries"], *trade.Ports[0].Site, *p.Site))
+		getJSON(t, resp, err, &way)
+		if way.Found && way.SeaKm > 0 {
+			bySea = true
+			break
+		}
+	}
+	if !bySea || way.Km != way.RoadKm+way.SeaKm || len(way.Points) < 2 || len(way.Legs) == 0 || way.Via == nil {
+		t.Fatalf("no route by sea between ports: %+v", way)
+	}
+	for k, l := range way.Legs {
+		if (l.Mode != "road" && l.Mode != "sea") || (k > 0 && l.Mode == way.Legs[k-1].Mode) || len(l.Points) < 2 {
+			t.Fatalf("legs %+v", way.Legs)
+		}
+	}
+	if r, _ := get(t, ts.URL+"/api/stages/"+keys["countries"]+"/route?from=0&to=99999"); r.StatusCode != 400 {
+		t.Fatalf("a route to no town: %d, want 400", r.StatusCode)
+	}
 	if r, png := get(t, ts.URL+"/api/stages/"+keys["countries"]+"/layers/population?size=256"); r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) {
 		t.Fatalf("layer population: %d", r.StatusCode)
 	}
@@ -389,6 +498,44 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	for _, layer := range []string{"koppen", "ice"} {
 		if r, png := get(t, ts.URL+"/api/stages/"+keys["climate"]+"/layers/"+layer+"?size=256"); r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) {
 			t.Fatalf("layer %s: %d", layer, r.StatusCode)
+		}
+	}
+
+	// The final climate has twelve months and a layer for each; the climate
+	// before erosion has none.
+	type monthly struct {
+		Months int `json:"months"`
+		Layers []struct {
+			Name   string  `json:"name"`
+			Format string  `json:"format"`
+			Max    float64 `json:"max"`
+			Unit   string  `json:"unit"`
+		} `json:"layers"`
+	}
+	var year, draft monthly
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["climate"] + "/manifest")
+	getJSON(t, resp, err, &year)
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["climate1"] + "/manifest")
+	getJSON(t, resp, err, &draft)
+	listed := map[string]bool{}
+	for _, l := range year.Layers {
+		listed[l.Name] = true
+		if l.Name == "precipitation07" && (l.Format != "gray16" || l.Max != 2000 || l.Unit != "mm/month") {
+			t.Fatalf("a month of rain is served as %+v", l)
+		}
+	}
+	if year.Months != 12 || !listed["temperature01"] || !listed["temperature12"] || !listed["precipitation01"] || !listed["precipitation12"] || listed["temperature13"] {
+		t.Fatalf("climate manifest: %d months, layers %v", year.Months, listed)
+	}
+	if draft.Months != 0 || len(draft.Layers) != len(year.Layers)-24 {
+		t.Fatalf("the climate before erosion lists %d months and %d layers (the final one %d)", draft.Months, len(draft.Layers), len(year.Layers))
+	}
+	for _, layer := range []string{"temperature01", "precipitation12"} {
+		if r, png := get(t, ts.URL+"/api/stages/"+keys["climate"]+"/layers/"+layer+"?size=256"); r.StatusCode != 200 || !bytes.HasPrefix(png, []byte("\x89PNG")) {
+			t.Fatalf("layer %s: %d", layer, r.StatusCode)
+		}
+		if r, _ := get(t, ts.URL+"/api/stages/"+keys["climate1"]+"/layers/"+layer+"?size=256"); r.StatusCode != 404 {
+			t.Fatalf("layer %s before erosion: %d, want 404", layer, r.StatusCode)
 		}
 	}
 
@@ -418,12 +565,12 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 		kind, _ := f.Properties["kind"].(string)
 		kinds[kind]++
 	}
-	for _, kind := range []string{"coast", "country", "border", "river", "road", "capital", "city", "place", "sight"} {
+	for _, kind := range []string{"land", "coast", "country", "border", "river", "road", "sealane", "capital", "city", "port", "place", "nameline", "sight", "deposit"} {
 		if kinds[kind] == 0 {
 			t.Fatalf("geojson has no %s: %v", kind, kinds)
 		}
 	}
-	if r, svg := get(t, ts.URL+"/api/export/vector?format=svg&key="+keys["countries"]); r.StatusCode != 200 || !bytes.Contains(svg, []byte("<svg")) || !strings.Contains(r.Header.Get("Content-Disposition"), "terra-map.svg") {
+	if r, svg := get(t, ts.URL+"/api/export/vector?format=svg&key="+keys["countries"]); r.StatusCode != 200 || !bytes.Contains(svg, []byte("<svg")) || !bytes.Contains(svg, []byte("<textPath")) || !bytes.Contains(svg, []byte(`id="sea-routes"`)) || !strings.Contains(r.Header.Get("Content-Disposition"), "terra-map.svg") {
 		t.Fatalf("svg: status %d, %q", r.StatusCode, r.Header.Get("Content-Disposition"))
 	}
 	for url, want := range map[string]int{

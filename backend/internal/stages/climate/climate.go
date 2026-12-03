@@ -5,7 +5,8 @@
 // sea-surface anomalies → energy balance again → moisture → ice.
 //
 // It runs twice in the pipeline: a first pass to drive erosion, on a coarser
-// grid, and a final pass on the eroded terrain.
+// grid, and a final pass on the eroded terrain. The final pass also stores the
+// temperature and the rain of each of the twelve months.
 package climate
 
 import (
@@ -32,7 +33,44 @@ const (
 
 	windRef = 8.0 // m/s that crosses cfl cells per iteration
 	cfl     = 1.2
+
+	// The planet the constants of this package were fitted to.
+	earthRadiusKm = geo.EarthRadiusKm
+	earthDay      = 24.0 // hours
 )
+
+// planet is what the settings say about the planet itself.
+type planet struct {
+	radiusKm  float64
+	metres    float64 // per radian
+	size      float64 // radius ÷ Earth's
+	coriolis2 float64 // 2Ω, 1/s
+	cells     int     // wind cells per hemisphere
+	spread    float64 // heat spread by the atmosphere, relative to Earth's
+}
+
+func newPlanet(p pipeline.Params) planet {
+	day := p.DayLength
+	if day <= 0 {
+		day = earthDay
+	}
+	r := p.RadiusKm()
+	return planet{
+		radiusKm:  r,
+		metres:    r * 1000,
+		size:      r / earthRadiusKm,
+		coriolis2: coriolis2 * (earthDay / day),
+		cells:     windCells(day, r),
+		spread:    heatSpread(day, r),
+	}
+}
+
+// heatSpread is how freely the atmosphere evens out heat, relative to Earth:
+// a slow planet evens it out, a fast or a large one keeps cold poles.
+func heatSpread(dayHours, radiusKm float64) float64 {
+	k := earthRadiusKm / radiusKm
+	return math.Max(0.4, math.Min(2.5, math.Sqrt(dayHours/earthDay)*k*k))
+}
 
 // Terrain is what climate needs from upstream, whichever pass it is.
 type Terrain struct {
@@ -186,7 +224,11 @@ type model struct {
 	ocean  []bool
 	height []float32 // metres above sea level, 0 over ocean
 	lat    []float64
-	scale  float64 // iteration length relative to the reference grid
+	// scale is the iteration length relative to the reference grid on an
+	// Earth-size planet: an iteration is the time to cross a cell, and a cell
+	// of a larger planet is wider.
+	scale float64
+	pl    planet
 }
 
 func (m *model) steady(n int) int { return max(8, int(math.Round(float64(n)/m.scale))) }
@@ -203,6 +245,7 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 	}
 	gc := grid.Get(t.Basis.Level)
 	ref := grid.Get(moistLevel)
+	pl := newPlanet(p)
 
 	landF := make([]float32, gs.N)
 	for i, o := range t.Ocean {
@@ -213,7 +256,7 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 	landM := grid.Restrict(gs, gm, landF)
 	elevM := grid.Restrict(gs, gm, t.Elevation)
 	m := &model{g: gm, ocean: make([]bool, gm.N), height: make([]float32, gm.N), lat: make([]float64, gm.N),
-		scale: gm.Spacing / ref.Spacing}
+		scale: gm.Spacing / ref.Spacing * pl.size, pl: pl}
 	land := make([]bool, gm.N)
 	for i := range land {
 		land[i] = landM[i] > 0.5
@@ -228,7 +271,8 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 
 	// A first energy balance, without winds or currents, gives the land–sea
 	// contrast the pressure field needs.
-	in := ebmInput{level: gm.Level, land: landM, height: m.height, sun: newSunTable(p.AxialTilt, p.StarStrength)}
+	in := ebmInput{level: gm.Level, land: landM, height: m.height, sun: newSunTable(p.AxialTilt, p.StarStrength),
+		radiusKm: pl.radiusKm, spread: pl.spread}
 	first := solveEBM(in)
 	base := make([]float32, gm.N)
 	tempA, tempB := make([]float32, gm.N), make([]float32, gm.N)
@@ -243,8 +287,8 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 
 	// Winds for both seasons. The season's declination is the half-year mean.
 	decl := p.AxialTilt * 2 / math.Pi
-	circA := windField(gm, m.height, land, tempA, decl, p.Monsoon)
-	circB := windField(gm, m.height, land, tempB, -decl, p.Monsoon)
+	circA := windField(gm, pl, m.height, land, tempA, decl, p.Monsoon)
+	circB := windField(gm, pl, m.height, land, tempB, -decl, p.Monsoon)
 	progress(0.18, "winds")
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -266,7 +310,7 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 			curM[i] = geo.Vec3{}
 		}
 	}
-	anom := m.sstAnomaly(curM, upwelling(gm, m.ocean, stress), base)
+	anom := m.sstAnomaly(curM, upwelling(gm, pl, m.ocean, stress), base)
 	progress(0.3, "currents")
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -298,6 +342,10 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 		precip []float32
 	}
 	seasons := []*season{{circ: circA}, {circ: circB}}
+	share := 0.25 // of the progress bar, per moisture run
+	if !t.Draft {
+		share = 0.5 / 3
+	}
 	for k, s := range seasons {
 		carried := m.carryInland(newAdvector(gm, s.circ.wind, step), anom)
 		ts := make([]float32, gm.N)
@@ -323,7 +371,29 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 			ts[i] += float32(aridHeat * dry * smoothstep(8, 22, float64(air[i])))
 		}
 		s.tSea = ts
-		progress(0.4+0.25*float64(k+1), "moisture")
+		progress(0.4+share*float64(k+1), "moisture")
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	// The final pass also stores the twelve months. Their rain needs a third
+	// state, the one between the two seasons: the sun over the equator and the
+	// year's mean temperature.
+	var equinox *season
+	if !t.Draft {
+		circ := windField(gm, pl, m.height, land, base, 0, p.Monsoon)
+		carried := m.carryInland(newAdvector(gm, circ.wind, step), anom)
+		ts := make([]float32, gm.N)
+		air := make([]float32, gm.N)
+		for i := range ts {
+			ts[i] = float32(bal.annual(i)) + carried[i]
+			air[i] = ts[i] - lapseRate*m.height[i]/1000
+		}
+		moist, gather := m.moistWind(circ, step)
+		equinox = &season{circ: circ, tSea: ts,
+			precip: m.precipitation(newAdvector(gm, moist, step), gather, circ, anom, ts, air)}
+		progress(0.4+share*3, "moisture")
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -348,7 +418,7 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 		})
 		wind := toComps(s.circ.wind).resample(gm, gs)
 		rain := grid.Prolong(gm, gs, s.precip)
-		sharpenRain(gm, gs, rain, wind, ground)
+		sharpenRain(gm, gs, pl.radiusKm, rain, wind, ground)
 		return temp, rain, wind.eastNorth(gs)
 	}
 	out.TempA, out.PrecipA, out.WindA = fine(seasons[0])
@@ -360,7 +430,18 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 			out.TempCold[i] = min(out.TempA[i], out.TempB[i]) - out.TempCold[i]
 		}
 	})
-	out.Ice = iceSheets(gs, t.Ocean, out)
+	if equinox != nil {
+		// The equinox rain is sharpened like the seasons', so that the months
+		// follow the same relief as the half-years they add up to.
+		rain := grid.Prolong(gm, gs, equinox.precip)
+		sharpenRain(gm, gs, pl.radiusKm, rain, toComps(equinox.circ.wind).resample(gm, gs), ground)
+		out.PrecipMonth = monthlyRain(out.PrecipA, out.PrecipB, rain)
+		out.TempMonth = monthlyTemp(gm, gs, monthlySea(bal, seasons[0].tSea, seasons[1].tSea), ground)
+	}
+	out.Ice = iceSheets(gs, pl.radiusKm, t.Ocean, out)
+	if out.TempMonth != nil {
+		iceMonths(out)
+	}
 	// The drawn current tops out at 1; the heat transport above used the full range.
 	for i, v := range curC {
 		if s := v.Len(); s > 1 {
@@ -407,14 +488,21 @@ func (s Stage) Name() string {
 	}
 	return "climate"
 }
-func (Stage) Version() int { return 3 }
+func (s Stage) Version() int {
+	if s.First {
+		return 3
+	}
+	return 4 // the final pass stores the months
+}
 func (s Stage) Deps() []string {
 	if s.First {
 		return []string{"surface", "sealevel"}
 	}
 	return []string{"erosion"}
 }
-func (Stage) ParamKeys() []string { return []string{"axialTilt", "starStrength", "monsoon"} }
+func (Stage) ParamKeys() []string {
+	return []string{"planetRadius", "dayLength", "axialTilt", "starStrength", "monsoon"}
+}
 
 func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {

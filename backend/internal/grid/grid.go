@@ -209,8 +209,8 @@ func triArea(a, b, c geo.Vec3) float64 {
 // Neighbors returns the ring of cell i.
 func (g *Grid) Neighbors(i int) []int32 { return g.Nbr[g.NbrOff[i]:g.NbrOff[i+1]] }
 
-// SpacingKm is the mean cell spacing on an Earth-size planet.
-func (g *Grid) SpacingKm() float64 { return g.Spacing * geo.EarthRadiusKm }
+// SpacingKm is the mean cell spacing on a planet of the given radius.
+func (g *Grid) SpacingKm(radiusKm float64) float64 { return g.Spacing * radiusKm }
 
 // Locate returns the index of the triangle containing p and its barycentric
 // weights (non-negative, summing to 1), ordered like Tris[tri].

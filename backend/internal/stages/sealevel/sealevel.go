@@ -24,6 +24,13 @@ func (Stage) ParamKeys() []string { return []string{"landPct"} }
 // water, the ocean mask and the land fraction achieved.
 func Fit(g *grid.Grid, elev []float32, landPct float64) (float32, []uint8, float64) {
 	sea, _ := world.Percentile(elev, g.Area, 1-landPct/100)
+	ocean, land := Mask(g, elev, sea)
+	return sea, ocean, land
+}
+
+// Mask returns the ocean mask for a given sea level and the land fraction it
+// leaves.
+func Mask(g *grid.Grid, elev []float32, sea float32) ([]uint8, float64) {
 	ocean := make([]uint8, g.N)
 	land := 0.0
 	for i, e := range elev {
@@ -33,7 +40,7 @@ func Fit(g *grid.Grid, elev []float32, landPct float64) (float32, []uint8, float
 			land += float64(g.Area[i])
 		}
 	}
-	return sea, ocean, land / (4 * math.Pi)
+	return ocean, land / (4 * math.Pi)
 }
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,

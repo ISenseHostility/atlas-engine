@@ -19,5 +19,8 @@ void main() {
   }
   ll.x = mod(ll.x + uLon0 + PI, 2.0 * PI) - PI;
   vec3 dir = vec3(cos(ll.y) * sin(ll.x), sin(ll.y), cos(ll.y) * cos(ll.x));
-  gl_FragColor = vec4(shade(ll, dir).rgb, 1.0);
+  vec3 color = shade(ll, dir).rgb;
+  // The flat map is evenly lit, unless the night side is asked for.
+  if (uNight > 0.5) color = sunlight(color, lonLatToUV(ll), dir);
+  gl_FragColor = vec4(color, 1.0);
 }

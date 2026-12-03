@@ -33,7 +33,7 @@ func TestGoldenHashes(t *testing.T) {
 			p.DriftSteps = 40
 			pipe := stages.New()
 			r := pipeline.NewRunner(pipe, pipeline.NewCache(2<<30), 1, nil)
-			if _, err := r.Compute(context.Background(), p, stages.Final); err != nil {
+			if err := computeAll(context.Background(), r, p); err != nil {
 				t.Fatal(err)
 			}
 			got := map[string]string{}

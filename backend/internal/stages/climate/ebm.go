@@ -66,7 +66,7 @@ const (
 	ebmDamping     = 0.9
 	ebmBlend       = 0.5 // how far each re-read of snow and ice moves the forcing
 
-	radiansPerYear = 3.156e7 / (geo.EarthRadiusKm * 1000) // per m/s
+	secondsPerYear = 3.156e7
 )
 
 // Sweeps per level, coarsest first. The coarse grid settles the planet-wide
@@ -127,6 +127,10 @@ type ebmInput struct {
 	sun    *sunTable
 	wind   []float32 // annual-mean eastward wind, m/s; nil leaves the wind out
 	anom   []float32 // °C the currents add to the sea surface; nil for none
+	// The planet: its radius, and how freely its atmosphere spreads heat
+	// relative to Earth's (1 on Earth).
+	radiusKm float64
+	spread   float64
 }
 
 // ebm is the solved temperature at sea level: mean, annual and half-yearly wave.
@@ -138,6 +142,11 @@ func (e *ebm) annual(i int) float64 { return real(e.t[0][i]) }
 func (e *ebm) seasons(i int) (a, b float64) {
 	d := 2 * real(e.t[1][i]*seasonWeight)
 	return real(e.t[0][i]) + d, real(e.t[0][i]) - d
+}
+
+// month returns the mean of month m; month 0 starts at the northern spring equinox.
+func (e *ebm) month(i, m int) float64 {
+	return real(e.t[0][i]) + 2*real(e.t[1][i]*rot[1][m]+e.t[2][i]*rot[2][m])
 }
 
 // extremes returns the means of the warmest and of the coldest month.
@@ -198,6 +207,9 @@ func newEBMLevel(g, fine *grid.Grid, in ebmInput) *ebmLevel {
 			for k := g.NbrOff[i]; k < g.NbrOff[i+1]; k++ {
 				zj := g.Pos[g.Nbr[k]].Z
 				c := 0.5 * (diffusionAt(z) + diffusionAt(zj)) * float64(g.EdgeLen[k]) / float64(g.Dist[k]) / float64(g.Area[i])
+				if in.spread != 1 {
+					c *= in.spread
+				}
 				lv.dco[k] = c
 				s += c
 			}
@@ -212,7 +224,9 @@ func newEBMLevel(g, fine *grid.Grid, in ebmInput) *ebmLevel {
 		}
 		step := ebmCFL * g.Spacing / ebmWind
 		lv.adv = newAdvector(g, vel, step)
-		lv.advK = capWind * radiansPerYear / step
+		// A wind of 1 m/s covers a year's seconds ÷ the radius in metres, in
+		// radians per year.
+		lv.advK = capWind * secondsPerYear / (in.radiusKm * 1000) / step
 	}
 	return lv
 }

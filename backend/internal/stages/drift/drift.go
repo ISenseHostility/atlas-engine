@@ -27,11 +27,11 @@ func (Stage) Name() string   { return "drift" }
 func (Stage) Version() int   { return 2 }
 func (Stage) Deps() []string { return []string{"plates"} }
 func (Stage) ParamKeys() []string {
-	return []string{"driftSteps", "myrPerStep", "subductionStrength", "collisionStrength",
+	return []string{"planetRadius", "driftSteps", "myrPerStep", "subductionStrength", "collisionStrength",
 		"driftErosion", "snapshotInterval", "slabPull", "hotspots", "islandHeight"}
 }
 
-// Tunables. Distances are km on an Earth-size planet, rates per Myr.
+// Tunables. Distances are km, rates per Myr.
 const (
 	gapFactor     = 0.8 // r_gap in grid spacings
 	overlapFactor = 0.5 // r_overlap in grid spacings
@@ -77,6 +77,7 @@ type sim struct {
 	g         *grid.Grid
 	p         pipeline.Params
 	spacingKm float64
+	radiusKm  float64
 	rGap2     float64
 	rOv2      float64
 
@@ -127,7 +128,7 @@ type sim struct {
 func newSim(pl *world.Plates, p pipeline.Params, r *rand.Rand) *sim {
 	g := grid.Get(pl.Level)
 	n := g.N
-	s := &sim{g: g, p: p, spacingKm: g.SpacingKm()}
+	s := &sim{g: g, p: p, radiusKm: p.RadiusKm(), spacingKm: g.SpacingKm(p.RadiusKm())}
 	rg, ro := gapFactor*g.Spacing, overlapFactor*g.Spacing
 	s.rGap2, s.rOv2 = rg*rg, ro*ro
 	s.local = append([]geo.Vec3(nil), g.Pos...)
@@ -465,7 +466,7 @@ func (s *sim) subduct(loser, winner, c int32, speedRad float64) {
 	s.dead[loser] = true
 	s.nDead++
 	s.stats.Subducted++
-	v := float32(speedRad * geo.EarthRadiusKm)
+	v := float32(speedRad * s.radiusKm)
 	over, sub := s.plate[winner], s.plate[loser]
 	if s.frontTTL[c] <= 0 || v > s.frontV[c] {
 		s.frontV[c] = v
@@ -500,7 +501,7 @@ func (s *sim) collide(a, b, c int32) {
 	}
 	var hits []hit
 	sum := 0.0
-	radius := collisionKm / geo.EarthRadiusKm
+	radius := collisionKm / s.radiusKm
 	particleAt := func(cell int32) int32 {
 		if cell == c {
 			return winner
@@ -558,7 +559,7 @@ func (s *sim) feedback() {
 		mean := s.omega[a].Scale(wa).Add(s.omega[b].Scale(wb)).Scale(1 / (wa + wb))
 		s.omega[a] = s.omega[a].Add(mean.Sub(s.omega[a]).Scale(f))
 		s.omega[b] = s.omega[b].Add(mean.Sub(s.omega[b]).Scale(f))
-		rel := s.omega[a].Sub(s.omega[b]).Cross(s.g.Pos[pe.cell]).Len() * geo.EarthRadiusKm
+		rel := s.omega[a].Sub(s.omega[b]).Cross(s.g.Pos[pe.cell]).Len() * s.radiusKm
 		if rel < mergeSpeedKm {
 			keep, drop := a, b
 			if wb > wa {
@@ -637,13 +638,13 @@ func (s *sim) uplift(dt float64) {
 			i := s.owner[cell]
 			return i >= 0 && !s.dead[i] && s.plate[i] == s.frontOver[src]
 		}
-		s.flood(fronts, upliftReachKm/geo.EarthRadiusKm, onOverriding,
+		s.flood(fronts, upliftReachKm/s.radiusKm, onOverriding,
 			func(cell, src int32, d float64) {
 				if !onOverriding(cell, src) {
 					return
 				}
 				i := s.owner[cell]
-				dKm := d * geo.EarthRadiusKm
+				dKm := d * s.radiusKm
 				v := math.Min(1, float64(s.frontV[src])/vMaxKm)
 				z := s.z(i)
 				var dz float64
@@ -727,7 +728,7 @@ func (s *sim) ageAndErode(dt float64) {
 
 // slabPull accelerates plates toward their subducting edges.
 func (s *sim) slabPull(dt float64) {
-	maxRate := world.RadPerMyr(maxSpeedCmYr)
+	maxRate := world.RadPerMyr(maxSpeedCmYr, s.radiusKm)
 	for i := range s.torque {
 		n := s.pullN[i]
 		t := s.torque[i]
@@ -735,7 +736,7 @@ func (s *sim) slabPull(dt float64) {
 		if n == 0 || s.p.SlabPull <= 0 || !s.alive[i] || t.Len() == 0 {
 			continue
 		}
-		gain := s.p.SlabPull * world.RadPerMyr(0.02) * dt * math.Min(1, float64(n)/8)
+		gain := s.p.SlabPull * world.RadPerMyr(0.02, s.radiusKm) * dt * math.Min(1, float64(n)/8)
 		w := s.omega[i].Add(t.Norm().Scale(gain))
 		if l := w.Len(); l > maxRate {
 			w = w.Scale(maxRate / l)
@@ -822,7 +823,7 @@ func (s *sim) fields() *world.Drift {
 		seaward := func(cell, src int32) bool {
 			return d.Crust[cell] == world.Oceanic && d.Plate[cell] != s.frontOver[src]
 		}
-		reach := trenchKm / geo.EarthRadiusKm
+		reach := trenchKm / s.radiusKm
 		s.flood(fronts, reach, seaward, func(cell, src int32, dd float64) {
 			if !seaward(cell, src) {
 				return
@@ -871,7 +872,7 @@ func (s *sim) table(d *world.Drift, base []world.PlateInfo) []world.PlateInfo {
 		if sums[i].Len() > 0 {
 			row.Centroid = sums[i].Norm()
 		}
-		row.FillDerived()
+		row.FillDerived(s.radiusKm)
 		out[i] = row
 	}
 	return out

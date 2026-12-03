@@ -1,0 +1,180 @@
+import { formatDensity, formatPeople, listNames, type CountryFacts, type Spot } from '../countries';
+import { sharesText } from '../resources';
+import { h } from './controls';
+import { ICONS } from './icons';
+import { formatWhole } from './probe';
+
+export interface CardActions {
+  /** Show a place of the country: fly there and mark it. */
+  goTo(spot: Spot, town: boolean): void;
+  /** Open a neighbour's card. */
+  openCountry(id: number): void;
+  close(): void;
+  /** Open the Edit tool on the country's name or on its capital's. */
+  rename(what: 'country' | 'capital', id: number): void;
+}
+
+/** Which of a country's names can be changed by hand. */
+export interface CardEdits {
+  country: boolean;
+  capital: boolean;
+}
+
+/** A small pencil beside a name: it opens the Edit tool on that name. */
+function pencil(name: string, onClick: () => void): HTMLButtonElement {
+  const b = h('button', 'card-edit');
+  b.type = 'button';
+  b.innerHTML = ICONS.pencil;
+  b.title = `Rename ${name}`;
+  b.setAttribute('aria-label', `Rename ${name}`);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** A button that reads as a name in running text. */
+function link(text: string, title: string, onClick: () => void): HTMLButtonElement {
+  const b = h('button', 'card-link', text);
+  b.type = 'button';
+  b.title = title;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** How many of a country's ports the card names before it counts the rest. */
+const TOP_PORTS = 6;
+
+/** The card of the country that was clicked: its people, language, towns, neighbours, highest point, longest river, resources and ports. */
+export class Card {
+  private shown: number | null = null;
+
+  constructor(private root: HTMLElement, private actions: CardActions) {
+    root.hidden = true;
+  }
+
+  /** The id of the country on the card, or null when it is closed. */
+  get country(): number | null {
+    return this.shown;
+  }
+
+  /** edits says which names get a pencil; none when the server takes no hand edits. */
+  show(f: CountryFacts, edits: CardEdits = { country: false, capital: false }): void {
+    this.shown = f.id;
+    const head = h('header', 'card-head');
+    const swatch = h('i', 'card-swatch');
+    swatch.style.background = f.color;
+    const title = h('h2', '', f.name);
+    const close = h('button', 'card-close');
+    close.type = 'button';
+    close.innerHTML = ICONS.close;
+    close.setAttribute('aria-label', `Close the card of ${f.name}`);
+    close.title = 'Close';
+    close.addEventListener('click', () => this.actions.close());
+    head.append(swatch, title);
+    if (edits.country) head.append(pencil(f.name, () => this.actions.rename('country', f.id)));
+    head.append(close);
+
+    const capital = h('p', 'card-capital');
+    capital.append('Capital ', link(f.capital.name, `Show ${f.capital.name}`, () => this.actions.goTo(f.capital, true)));
+    if (edits.capital) capital.append(' ', pencil(f.capital.name, () => this.actions.rename('capital', f.id)));
+    if (f.capital.people > 0) capital.append(` · ${formatPeople(f.capital.people)} people`);
+
+    const facts = h('dl', 'card-facts');
+    const row = (name: string, ...value: (string | Node)[]) => {
+      const dd = h('dd');
+      dd.append(...value);
+      facts.append(h('dt', '', name), dd);
+    };
+    const small = (text: string) => h('small', '', text);
+
+    if (f.people > 0) {
+      row('People', formatPeople(f.people), small(`${f.worldPct >= 10 ? f.worldPct.toFixed(0) : f.worldPct.toFixed(1)}% of the world · ${formatDensity(f.density)}`));
+    }
+    row('Area', `${formatWhole(f.areaKm2)} km²`, small(`${f.landlocked ? 'Landlocked' : 'On the sea'} · habitability ${f.habitability.toFixed(2)}`));
+    if (f.language) {
+      const shared = f.language.sharedWith.length ? `Shared with ${listNames(f.language.sharedWith, 'other countries')}` : 'Spoken nowhere else';
+      row('Language', f.language.name, small(`${formatPeople(f.language.speakers)} speakers · ${shared}`));
+    }
+    if (f.peak) {
+      const peak = f.peak;
+      row('Highest point', link(peak.name, `Show ${peak.name}`, () => this.actions.goTo(peak, false)), small(`${formatWhole(peak.height)} m${peak.range ? ` · in the ${peak.range}` : ''}`));
+    }
+    if (f.river) {
+      const river = f.river;
+      const whole = river.totalKm > river.km * 1.02 ? ` of its ${formatWhole(river.totalKm)} km` : '';
+      row('Longest river', link(river.name, `Show the ${river.name}`, () => this.actions.goTo(river, false)), small(`${formatWhole(river.km)} km here${whole}`));
+    } else {
+      row('Longest river', small('No named river'));
+    }
+    // The next three are only there when the server said something about them.
+    if (f.resources) {
+      if (f.resources.length) row('Resources', sharesText(f.resources));
+      else row('Resources', small('Under 1% of the world’s'));
+    }
+    if (f.deposits) {
+      if (f.deposits.length) {
+        row(
+          'Deposits',
+          ...f.deposits.flatMap((d) => [link(d.name, `Show ${d.name}`, () => this.actions.goTo(d, false)), small(d.disputedWith ? `${d.what} · disputed with ${d.disputedWith}` : d.what)]),
+        );
+      } else {
+        row('Deposits', small('None'));
+      }
+    }
+    if (f.ports) {
+      if (f.ports.length) {
+        const named = f.ports.slice(0, TOP_PORTS);
+        const more = f.ports.length - named.length;
+        row(
+          'Ports',
+          ...named.flatMap((p, k) => {
+            // A name and the comma after it stay on one line.
+            const item = h('span', 'card-item');
+            item.append(link(p.name, `Show ${p.name}`, () => this.actions.goTo(p, true)), k < named.length - 1 ? ',' : '');
+            return k < named.length - 1 ? [item, ' '] : [item];
+          }),
+          ...(more > 0 ? [small(`and ${more} more`)] : []),
+        );
+      } else {
+        row('Ports', small(f.landlocked ? 'None, it is landlocked' : 'None'));
+      }
+    }
+
+    const parts: HTMLElement[] = [head, capital, facts];
+    const section = (titleText: string, list: HTMLElement) => parts.push(h('h3', 'eyebrow', titleText), list);
+
+    if (f.cities.length) {
+      const list = h('ul', 'card-cities');
+      for (const city of f.cities) {
+        const item = h('li');
+        item.append(link(city.name, `Show ${city.name}`, () => this.actions.goTo(city, true)), h('span', '', formatPeople(city.people)));
+        list.append(item);
+      }
+      const more = f.cityCount - f.cities.length;
+      section(more > 0 ? `Largest cities · ${more} more` : f.cityCount === 1 ? 'Its city' : 'Cities', list);
+    }
+
+    if (f.neighbours.length) {
+      const list = h('div', 'card-chips');
+      for (const n of f.neighbours) {
+        const chip = h('button', '', n.name);
+        chip.type = 'button';
+        chip.title = `Open the card of ${n.name}`;
+        chip.addEventListener('click', () => this.actions.openCountry(n.id));
+        list.append(chip);
+      }
+      section(f.neighbours.length === 1 ? 'Its neighbour' : `${f.neighbours.length} neighbours`, list);
+    } else {
+      parts.push(h('p', 'card-note', f.landlocked ? 'No country borders it.' : 'An island state: no land borders.'));
+    }
+
+    this.root.replaceChildren(...parts);
+    this.root.setAttribute('aria-label', `${f.name}, a country`);
+    this.root.hidden = false;
+    this.root.scrollTop = 0;
+  }
+
+  hide(): void {
+    this.shown = null;
+    this.root.hidden = true;
+  }
+}

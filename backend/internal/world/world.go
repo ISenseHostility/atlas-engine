@@ -68,23 +68,24 @@ type PlateInfo struct {
 // Omega is the plate's angular velocity vector, rad/Myr.
 func (p PlateInfo) Omega() geo.Vec3 { return p.Axis.Scale(p.Rate) }
 
-// CmPerYr converts an angular rate (rad/Myr) to a surface speed.
-func CmPerYr(radPerMyr float64) float64 { return radPerMyr * geo.EarthRadiusKm / 10 }
+// CmPerYr converts an angular rate (rad/Myr) to a surface speed on a planet
+// of the given radius.
+func CmPerYr(radPerMyr, radiusKm float64) float64 { return radPerMyr * radiusKm / 10 }
 
 // RadPerMyr converts a surface speed in cm/yr to an angular rate.
-func RadPerMyr(cmPerYr float64) float64 { return cmPerYr * 10 / geo.EarthRadiusKm }
+func RadPerMyr(cmPerYr, radiusKm float64) float64 { return cmPerYr * 10 / radiusKm }
 
 // FillDerived computes the UI-facing fields of a plate row.
-func (p *PlateInfo) FillDerived() {
+func (p *PlateInfo) FillDerived(radiusKm float64) {
 	deg := 180 / math.Pi
 	lon, lat := geo.LonLat(p.Axis)
 	p.PoleLon, p.PoleLat = lon*deg, lat*deg
 	lon, lat = geo.LonLat(p.Centroid)
 	p.CentroidLon, p.CentroidLat = lon*deg, lat*deg
-	p.SpeedCmYr = CmPerYr(p.Rate)
+	p.SpeedCmYr = CmPerYr(p.Rate, radiusKm)
 	v := p.Omega().Cross(p.Centroid)
-	p.VelEast = CmPerYr(v.Dot(geo.East(p.Centroid)))
-	p.VelNorth = CmPerYr(v.Dot(geo.North(p.Centroid)))
+	p.VelEast = CmPerYr(v.Dot(geo.East(p.Centroid)), radiusKm)
+	p.VelNorth = CmPerYr(v.Dot(geo.North(p.Centroid)), radiusKm)
 }
 
 // ---- stage outputs ----------------------------------------------------------
@@ -199,7 +200,12 @@ type Climate struct {
 	WindB    [2][]float32
 	Current  [2][]float32 // east, north, relative (0…1)
 	Ice      []float32    // m of ice sheet; 0 where there is none
-	Stats    ClimateStats
+	// The twelve months, °C and mm per month; nil on the pass before erosion.
+	// Month 0 starts at the northern spring equinox, and months 1…6 are the
+	// half-year A: they average to TempA and add up to PrecipA.
+	TempMonth   [][]float32
+	PrecipMonth [][]float32
+	Stats       ClimateStats
 }
 
 type ClimateStats struct {
@@ -217,6 +223,7 @@ type Erosion struct {
 	Ocean     []uint8
 	LandFrac  float64
 	Basis     *CurrentBasis
+	RadiusKm  float64 // the planet's radius, for whoever measures on this terrain
 }
 
 // River is one polyline: lon°, lat°, discharge m³/s per vertex.
@@ -303,7 +310,16 @@ const (
 
 // CountryInfo is one row of the country table.
 type CountryInfo struct {
-	ID           int     `json:"id"`  // 1…N, the value in Countries.Country
+	ID int `json:"id"` // 1…N, the value in Countries.Country
+	// Key names the country however its neighbours change: "c" and the cell
+	// its capital was generated on. CapitalKey is "t" and the same cell, so a
+	// capital moved by hand keeps its key and its name.
+	Key        string `json:"key"`
+	CapitalKey string `json:"capitalKey"`
+	// Origin is the cell the capital was generated on, or for a capital added
+	// by hand the cell it was put on. Pinned says a hand edit put it where it stands.
+	Origin       int32   `json:"-"`
+	Pinned       bool    `json:"pinned,omitempty"`
 	Capital      int32   `json:"-"`   // surface cell
 	CapitalLon   float64 `json:"lon"` // degrees
 	CapitalLat   float64 `json:"lat"`
@@ -319,6 +335,50 @@ type CountryInfo struct {
 	CapitalPopulation float64 `json:"capitalPopulation"`
 	// The id of the culture whose language the country speaks, 0 for none.
 	Culture int `json:"culture"`
+	// The countries it shares a land border with, the longest border first.
+	Neighbours []int `json:"neighbours"`
+	// No sea coast of its own.
+	Landlocked bool `json:"landlocked"`
+	// Its highest point, and the named river with the longest run inside it;
+	// nil when it has none.
+	Peak  *CountryPeak  `json:"peak,omitempty"`
+	River *CountryRiver `json:"river,omitempty"`
+	// The capital is a port.
+	CapitalPort bool `json:"capitalPort,omitempty"`
+	// Its share of the world's ore, coal, salt and soil; nil when the world
+	// has no resources.
+	Resources *ResourceShare `json:"resources,omitempty"`
+}
+
+// ResourceShare is a country's share of the world's total of each resource,
+// summed over land, in percent.
+type ResourceShare struct {
+	Ore  float64 `json:"ore"`
+	Coal float64 `json:"coal"`
+	Salt float64 `json:"salt"`
+	Soil float64 `json:"soil"`
+}
+
+// CountryPeak is the highest point of a country.
+type CountryPeak struct {
+	Key    string  `json:"key"` // "k" and its cell
+	Name   string  `json:"name"`
+	Cell   int32   `json:"-"`
+	Lon    float64 `json:"lon"` // degrees
+	Lat    float64 `json:"lat"`
+	Height float64 `json:"height"` // m above the sea
+	// The named range it stands in, "" for none.
+	Range string `json:"range,omitempty"`
+}
+
+// CountryRiver is the named river that runs furthest through a country.
+type CountryRiver struct {
+	Name string `json:"name"`
+	// Km is the stretch inside the country, TotalKm the whole river.
+	Km      float64 `json:"km"`
+	TotalKm float64 `json:"totalKm"`
+	Lon     float64 `json:"lon"` // where the river's name stands, degrees
+	Lat     float64 `json:"lat"`
 }
 
 type CountryStats struct {
@@ -333,10 +393,14 @@ type CountryStats struct {
 	Places      int     `json:"places"` // named seas, lakes, rivers, ranges, deserts, islands and continents
 	Cultures    int     `json:"cultures"`
 	Sights      int     `json:"sights"`
+	Ports       int     `json:"ports"`
+	LaneKm      float64 `json:"laneKm"`
+	Deposits    int     `json:"deposits"`
 }
 
 // City is a settlement other than a capital.
 type City struct {
+	Key     string  `json:"key"` // "t" and its cell
 	Name    string  `json:"name"`
 	Cell    int32   `json:"-"`   // surface cell
 	Lon     float64 `json:"lon"` // degrees
@@ -344,6 +408,7 @@ type City struct {
 	Country int     `json:"country"` // the id of the country it lies in, 0 for none
 	// People living in the city itself.
 	Population float64 `json:"population"`
+	Port       bool    `json:"port,omitempty"`
 }
 
 // Kinds of named places other than countries and cities.
@@ -361,6 +426,7 @@ const (
 // Feature is a named piece of geography: a sea, a mountain range, a river.
 type Feature struct {
 	Kind string  `json:"kind"`
+	Key  string  `json:"key"` // "p-", its kind, "-" and its cell
 	Name string  `json:"name"`
 	Cell int32   `json:"-"`   // the surface cell its name stands on
 	Lon  float64 `json:"lon"` // degrees
@@ -368,6 +434,9 @@ type Feature struct {
 	// Size is the area in km², or for a river its length in km. It decides how
 	// early the name shows on a map.
 	Size float64 `json:"size"`
+	// Path is the line a river's or a range's name runs along: lon°, lat° per
+	// vertex, 2 to 40 of them. nil for other kinds.
+	Path [][2]float64 `json:"path,omitempty"`
 }
 
 // Culture ids. Everything between the two is a culture.
@@ -380,7 +449,8 @@ const (
 // CultureInfo is one row of the culture table. A culture is a people with a
 // language of its own; several countries may share one.
 type CultureInfo struct {
-	ID       int     `json:"id"` // 1…K, the value in Countries.Culture
+	ID       int     `json:"id"`  // 1…K, the value in Countries.Culture
+	Key      string  `json:"key"` // "u" and its hearth cell
 	Name     string  `json:"name"`
 	Hearth   int32   `json:"-"`   // the surface cell it spread from
 	Lon      float64 `json:"lon"` // the hearth, degrees
@@ -405,6 +475,7 @@ const (
 // Sight is a notable natural place, pinned on the map.
 type Sight struct {
 	Kind  string  `json:"kind"`
+	Key   string  `json:"key"` // "s-", its kind, "-" and its cell
 	Name  string  `json:"name"`
 	Cell  int32   `json:"-"`
 	Lon   float64 `json:"lon"` // degrees
@@ -413,26 +484,70 @@ type Sight struct {
 	Major bool    `json:"major"` // the greatest of its kind: shown from far out
 }
 
-// Road is one stretch of the road network: lon°, lat° per vertex.
+// Road is one stretch of the road network, or one sea lane: lon°, lat° per vertex.
 type Road struct {
 	Points [][2]float32 `json:"points"`
 }
 
+// Port is a town with a harbour.
+type Port struct {
+	// Site is the town's number as the route finder counts them: the
+	// capitals in table order, then the cities.
+	Site int   `json:"site"`
+	Town int32 `json:"-"` // the town's surface cell
+	Cell int32 `json:"-"` // the harbour's: land beside the sea
+	// Lon and Lat are the harbour's, degrees.
+	Lon float64 `json:"lon"`
+	Lat float64 `json:"lat"`
+	// Harbour is how good the harbour is, 0…1: sheltered water and a river.
+	Harbour float64 `json:"harbour"`
+}
+
+// Deposit is a named deposit of ore, coal or salt.
+type Deposit struct {
+	Key      string  `json:"key"`  // "d" and its cell
+	Kind     string  `json:"kind"` // "ore", "coal" or "salt"
+	What     string  `json:"what"` // the metal of an ore deposit, else the kind again
+	Name     string  `json:"name"`
+	Cell     int32   `json:"-"`
+	Lon      float64 `json:"lon"` // degrees
+	Lat      float64 `json:"lat"`
+	Richness float64 `json:"richness"` // 0…1
+	Country  int     `json:"country"`  // the id of the country it lies in, 0 for none
+	// Contested holds the country it lies in and the other country whose
+	// land comes close to it; nil when none does.
+	Contested []int  `json:"contested,omitempty"`
+	Note      string `json:"note"` // one line: what it holds, and who disputes it
+}
+
 type Countries struct {
-	Level   int
-	Country []uint8 // CountryWater, a country id, or CountryUnclaimed
-	Table   []CountryInfo
-	Cities  []City
+	Level int
+	// RadiusKm is the planet's radius: the route finder and the exports
+	// measure with it.
+	RadiusKm float64
+	Country  []uint8 // CountryWater, a country id, or CountryUnclaimed
+	Table    []CountryInfo
+	Cities   []City
 	// Density is people per km² living on the land; 0 on water and unscored land.
-	Density  []float32
-	Roads    []Road
-	Features []Feature
+	Density []float32
+	Roads   []Road
+	// RoadPaths are the same stretches of road as paths of surface cells, for
+	// finding the way from one town to another.
+	RoadPaths [][]int32
+	Features  []Feature
 	// Culture is CultureWater, a culture id, or CultureNone; nil when no
 	// cultures were grown.
 	Culture  []uint8
 	Cultures []CultureInfo
 	Sights   []Sight
-	Stats    CountryStats
+	// Ports by site. Lanes are the sea routes between their harbours, and
+	// LanePaths the same as paths of surface cells: sea cells, with a
+	// harbour at each end.
+	Ports     []Port
+	Lanes     []Road
+	LanePaths [][]int32
+	Deposits  []Deposit
+	Stats     CountryStats
 }
 
 // ---- size + hashing ---------------------------------------------------------
@@ -450,7 +565,9 @@ func (o *Surface) SizeBytes() int64 { return int64(len(o.Elevation)) * 4 }
 func (o *SeaLevel) SizeBytes() int64 {
 	return int64(len(o.Ocean)) + o.Basis.SizeBytes()
 }
-func (o *Climate) SizeBytes() int64 { return int64(len(o.TempA)) * 52 }
+func (o *Climate) SizeBytes() int64 {
+	return int64(len(o.TempA)) * int64(52+4*(len(o.TempMonth)+len(o.PrecipMonth)))
+}
 func (o *Erosion) SizeBytes() int64 {
 	return int64(len(o.Elevation))*5 + o.Basis.SizeBytes()
 }
@@ -516,6 +633,12 @@ func (o *Climate) HashTo(w io.Writer) {
 		o.WindA[0], o.WindA[1], o.WindB[0], o.WindB[1], o.Current[0], o.Current[1], o.Ice} {
 		w.Write(F32Bytes(f))
 	}
+	for _, f := range o.TempMonth {
+		w.Write(F32Bytes(f))
+	}
+	for _, f := range o.PrecipMonth {
+		w.Write(F32Bytes(f))
+	}
 }
 
 func (o *Erosion) HashTo(w io.Writer) {
@@ -544,10 +667,26 @@ func (o *Habitability) HashTo(w io.Writer) {
 }
 
 func (o *Countries) SizeBytes() int64 {
-	n := int64(len(o.Country)) + int64(len(o.Culture)) + 4*int64(len(o.Density)) + 128*int64(len(o.Table)) + 64*int64(len(o.Cities)) +
-		96*int64(len(o.Features)) + 96*int64(len(o.Cultures)) + 160*int64(len(o.Sights))
+	n := int64(len(o.Country)) + int64(len(o.Culture)) + 4*int64(len(o.Density)) + 160*int64(len(o.Table)) + 80*int64(len(o.Cities)) +
+		112*int64(len(o.Features)) + 112*int64(len(o.Cultures)) + 176*int64(len(o.Sights))
+	for _, f := range o.Features {
+		n += 16 * int64(len(f.Path))
+	}
 	for _, r := range o.Roads {
 		n += int64(len(r.Points))*8 + 24
+	}
+	for _, r := range o.RoadPaths {
+		n += int64(len(r))*4 + 24
+	}
+	for _, r := range o.Lanes {
+		n += int64(len(r.Points))*8 + 24
+	}
+	for _, r := range o.LanePaths {
+		n += int64(len(r))*4 + 24
+	}
+	n += 48*int64(len(o.Ports)) + 40*int64(len(o.Table))
+	for _, d := range o.Deposits {
+		n += 160 + 8*int64(len(d.Contested))
 	}
 	return n
 }
@@ -588,6 +727,86 @@ func (o *Countries) HashTo(w io.Writer) {
 		binary.Write(w, binary.LittleEndian, s.Cell)
 		io.WriteString(w, s.Kind+"\n"+s.Name+"\n"+s.Note+"\n")
 	}
+	for _, c := range o.Table {
+		for _, id := range c.Neighbours {
+			binary.Write(w, binary.LittleEndian, int32(id))
+		}
+		w.Write([]byte{0})
+		if c.Peak != nil {
+			binary.Write(w, binary.LittleEndian, c.Peak.Cell)
+			io.WriteString(w, c.Peak.Name+"\n")
+		}
+		if c.River != nil {
+			binary.Write(w, binary.LittleEndian, c.River.Km)
+			io.WriteString(w, c.River.Name+"\n")
+		}
+	}
+	// Keys, hand edits and the lines names run along.
+	for _, c := range o.Table {
+		pinned := byte(0)
+		if c.Pinned {
+			pinned = 1
+		}
+		io.WriteString(w, c.Key+"\n"+c.CapitalKey+"\n")
+		w.Write([]byte{pinned})
+		if c.Peak != nil {
+			io.WriteString(w, c.Peak.Key+"\n")
+		}
+	}
+	for _, c := range o.Cities {
+		io.WriteString(w, c.Key+"\n")
+	}
+	for _, c := range o.Cultures {
+		io.WriteString(w, c.Key+"\n")
+	}
+	for _, f := range o.Features {
+		io.WriteString(w, f.Key+"\n")
+		for _, p := range f.Path {
+			binary.Write(w, binary.LittleEndian, p)
+		}
+		w.Write([]byte{0})
+	}
+	for _, s := range o.Sights {
+		io.WriteString(w, s.Key+"\n")
+	}
+	// Resources, ports and sea lanes.
+	for _, c := range o.Table {
+		w.Write([]byte{boolByte(c.CapitalPort)})
+		if r := c.Resources; r != nil {
+			binary.Write(w, binary.LittleEndian, []float64{r.Ore, r.Coal, r.Salt, r.Soil})
+		}
+	}
+	for _, c := range o.Cities {
+		w.Write([]byte{boolByte(c.Port)})
+	}
+	for _, p := range o.Ports {
+		binary.Write(w, binary.LittleEndian, []int32{int32(p.Site), p.Town, p.Cell})
+		binary.Write(w, binary.LittleEndian, p.Harbour)
+	}
+	for _, r := range o.Lanes {
+		for _, p := range r.Points {
+			w.Write(F32Bytes(p[:]))
+		}
+		w.Write([]byte{0})
+	}
+	for _, d := range o.Deposits {
+		binary.Write(w, binary.LittleEndian, d.Cell)
+		binary.Write(w, binary.LittleEndian, d.Richness)
+		io.WriteString(w, d.Key+"\n"+d.Kind+"\n"+d.What+"\n"+d.Name+"\n"+d.Note+"\n")
+		binary.Write(w, binary.LittleEndian, int32(d.Country))
+		for _, id := range d.Contested {
+			binary.Write(w, binary.LittleEndian, int32(id))
+		}
+		w.Write([]byte{0})
+	}
+	binary.Write(w, binary.LittleEndian, []float64{float64(o.Stats.Ports), o.Stats.LaneKm, float64(o.Stats.Deposits)})
+}
+
+func boolByte(b bool) byte {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // ---- little-endian array codecs (also the .planet file format) -------------

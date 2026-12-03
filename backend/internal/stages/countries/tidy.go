@@ -5,7 +5,6 @@ import (
 	"math/rand/v2"
 
 	"planet/internal/geo"
-	"planet/internal/grid"
 	"planet/internal/world"
 )
 
@@ -21,13 +20,13 @@ const (
 	minCountryShare = 0.02
 )
 
-func cellKm2(g *grid.Grid, i int) float64 {
-	return float64(g.Area[i]) * geo.EarthRadiusKm * geo.EarthRadiusKm
+func (l *land) cellKm2(i int) float64 {
+	return float64(l.g.Area[i]) * l.km * l.km
 }
 
 // minCountryKm2 is the smallest area a country may have.
-func minCountryKm2(g *grid.Grid, spacingKm float64) float64 {
-	meanCell := 4 * math.Pi * geo.EarthRadiusKm * geo.EarthRadiusKm / float64(g.N)
+func (l *land) minCountryKm2(spacingKm float64) float64 {
+	meanCell := 4 * math.Pi * l.km * l.km / float64(l.g.N)
 	return math.Max(minCountryCells*meanCell, minCountryShare*spacingKm*spacingKm)
 }
 
@@ -40,27 +39,45 @@ func build(l *land, s settings, level int) *world.Countries {
 // from the world alone; r only chooses the names.
 func buildWith(l *land, s settings, level int, r *rand.Rand) *world.Countries {
 	s.count = min(s.count, world.MaxCountries)
-	caps, spacingKm := pickCapitals(l, s)
-	cities := pickCities(l, s, caps)
+	caps, seats, cities, spacingKm := towns(l, s)
 	hearths := growCultures(l, s)
-	out, speech := assemble(l, s, caps, cities, hearths, spacingKm, level, r)
+	out, speech := assemble(l, s, caps, seats, cities, hearths, spacingKm, level, r)
 	furnish(l, s, out, speech)
 	return out
 }
 
 // furnish fills the finished political map with what follows from it: people,
-// roads, and the names of the geography. Those names are drawn after every
-// country and city has its own, so adding to this never changes the earlier ones.
+// roads, ports and sea lanes, the names of the geography, and the deposits of
+// ore, coal and salt. Every name is drawn from a stream of its own thing, so
+// adding to this never changes the earlier ones. Names given by hand replace
+// the drawn ones as soon as they are drawn, before anything quotes them.
 func furnish(l *land, s settings, out *world.Countries, speech *tongues) {
-	populate(l, s, out)
-	var roads [][]int32
-	out.Roads, roads, out.Stats.RoadKm = buildRoads(l, s, out)
+	people := populate(l, s, out)
+	out.Roads, out.RoadPaths, out.Stats.RoadKm = buildRoads(l, s, out)
+	out.Lanes, out.LanePaths, out.Stats.LaneKm = buildLanes(l, s, out)
+	sizeTowns(l, s, out, people)
+	shareResources(l, out)
 	gy := findFeatures(l)
 	nameFeatures(l, speech, gy)
+	tracePaths(l, gy)
+	for k := range gy.spots {
+		s.rename(gy.spots[k].Key, &gy.spots[k].Name)
+	}
 	out.Features = gy.features()
 	out.Stats.Places = len(out.Features)
-	out.Sights = findSights(l, speech, gy, roads)
+	out.Sights = findSights(l, speech, gy, out.RoadPaths)
+	for k := range out.Sights {
+		s.rename(out.Sights[k].Key, &out.Sights[k].Name)
+	}
 	out.Stats.Sights = len(out.Sights)
+	out.Deposits = findDeposits(l, s, speech, out)
+	out.Stats.Deposits = len(out.Deposits)
+	countryFacts(l, speech, gy, out)
+	for k := range out.Table {
+		if p := out.Table[k].Peak; p != nil {
+			s.rename(p.Key, &p.Name)
+		}
+	}
 }
 
 // assemble grows the given capitals into countries, with the given cities on
@@ -72,7 +89,11 @@ func furnish(l *land, s settings, out *world.Countries, speech *tongues) {
 // hearths are the cultures' starting cells from growCultures, or nil when
 // l.culture was never grown: the world then has one language and borders
 // take no account of culture.
-func assemble(l *land, s settings, caps []capital, cities []int32, hearths []int32, spacingKm float64, level int, r *rand.Rand) (*world.Countries, *tongues) {
+//
+// seats tells, by the cell a capital stands on, where it was generated and
+// whether a hand edit put it there; a capital it does not list was generated
+// where it stands. A capital put by hand is never dissolved.
+func assemble(l *land, s settings, caps []capital, seats map[int32]seat, cities []int32, hearths []int32, spacingKm float64, level int, r *rand.Rand) (*world.Countries, *tongues) {
 	g := l.g
 	if l.basin == nil {
 		l.findBasins()
@@ -83,7 +104,7 @@ func assemble(l *land, s settings, caps []capital, cities []int32, hearths []int
 			ids[i] = world.CountryUnclaimed
 		}
 	}
-	smallest := minCountryKm2(g, spacingKm)
+	smallest := l.minCountryKm2(spacingKm)
 	for len(caps) > 0 {
 		grown := claim(l, s, caps, growCities(l, s, caps, cities, spacingKm))
 		mergeSpecks(l, caps, grown, speckShare*spacingKm*spacingKm)
@@ -91,13 +112,13 @@ func assemble(l *land, s settings, caps []capital, cities []int32, hearths []int
 		area := make([]float64, len(caps)+1)
 		for i, id := range grown {
 			if id != world.CountryWater && id != world.CountryUnclaimed {
-				area[id] += cellKm2(g, i)
+				area[id] += l.cellKm2(i)
 			}
 		}
 		// Every round either keeps all capitals and ends, or drops at least one.
 		kept := caps[:0:0]
 		for k, c := range caps {
-			if area[k+1] >= smallest {
+			if area[k+1] >= smallest || seats[c.cell].pinned {
 				kept = append(kept, c)
 			}
 		}
@@ -107,13 +128,22 @@ func assemble(l *land, s settings, caps []capital, cities []int32, hearths []int
 		}
 		caps = kept
 	}
-	out := &world.Countries{Level: level, Country: ids}
+	out := &world.Countries{Level: level, RadiusKm: l.km, Country: ids}
 	describe(l, caps, out)
+	added := make([]bool, len(out.Table))
+	for k := range out.Table {
+		row := &out.Table[k]
+		row.Origin = row.Capital
+		if st, ok := seats[row.Capital]; ok {
+			row.Origin, row.Pinned, added[k] = st.origin, st.pinned, st.added
+		}
+		row.Key, row.CapitalKey = countryKey(row.Origin), townKey(row.Origin)
+	}
 	deg := 180 / math.Pi
 	out.Cities = make([]world.City, len(cities))
 	for k, c := range cities {
 		lon, lat := geo.LonLat(g.Pos[c])
-		city := world.City{Cell: c, Lon: lon * deg, Lat: lat * deg}
+		city := world.City{Key: townKey(c), Cell: c, Lon: lon * deg, Lat: lat * deg}
 		if id := ids[c]; id != world.CountryWater && id != world.CountryUnclaimed {
 			city.Country = int(id)
 		}
@@ -122,7 +152,19 @@ func assemble(l *land, s settings, caps []capital, cities []int32, hearths []int
 	out.Stats.Cities = len(cities)
 	placeLabels(l, out)
 	describeCultures(l, hearths, out)
-	return out, nameWorld(r, l, out)
+	speech := nameWorld(r, l, out, added)
+	for k := range out.Table {
+		row := &out.Table[k]
+		s.rename(row.Key, &row.Name)
+		s.rename(row.CapitalKey, &row.CapitalName)
+	}
+	for k := range out.Cities {
+		s.rename(out.Cities[k].Key, &out.Cities[k].Name)
+	}
+	for k := range out.Cultures {
+		s.rename(out.Cultures[k].Key, &out.Cultures[k].Name)
+	}
+	return out, speech
 }
 
 // placeLabels finds where each country's name should stand: the cell deepest
@@ -231,7 +273,7 @@ func mergeSpecks(l *land, caps []capital, ids []uint8, speckKm2 float64) {
 			i := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			patch = append(patch, i)
-			area += cellKm2(g, int(i))
+			area += l.cellKm2(int(i))
 			holdsCapital = holdsCapital || isCapital[i]
 			for _, j := range g.Neighbors(int(i)) {
 				if !seen[j] && !l.water[j] && ids[j] == id {
@@ -333,7 +375,7 @@ func describe(l *land, caps []capital, out *world.Countries) {
 		if id == world.CountryWater {
 			continue
 		}
-		a := cellKm2(g, i)
+		a := l.cellKm2(i)
 		landArea += a
 		if id == world.CountryUnclaimed {
 			continue

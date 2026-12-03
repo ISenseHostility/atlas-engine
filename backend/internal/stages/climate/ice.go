@@ -3,7 +3,6 @@ package climate
 import (
 	"math"
 
-	"planet/internal/geo"
 	"planet/internal/grid"
 	"planet/internal/world"
 )
@@ -37,7 +36,7 @@ func SnowLine(precip float64) float64 {
 
 // iceSheets returns ice thickness in metres per cell (0 where there is none)
 // and lowers the climate's temperatures to the ice surface.
-func iceSheets(g *grid.Grid, ocean []uint8, c *world.Climate) []float32 {
+func iceSheets(g *grid.Grid, radiusKm float64, ocean []uint8, c *world.Climate) []float32 {
 	ice := make([]float32, g.N)
 	// 2 = cold enough to start, 1 = cold enough to be overrun.
 	can := make([]uint8, g.N)
@@ -91,7 +90,7 @@ func iceSheets(g *grid.Grid, ocean []uint8, c *world.Climate) []float32 {
 			}
 		}
 	}
-	cell := g.Spacing * geo.EarthRadiusKm * 1000
+	cell := g.Spacing * radiusKm * 1000
 	for i := range ice {
 		if can[i] != 2 {
 			continue

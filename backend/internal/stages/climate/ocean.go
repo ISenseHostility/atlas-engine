@@ -34,12 +34,12 @@ func windStress(w geo.Vec3) geo.Vec3 { return w.Scale(airDensity * dragCoeff * w
 // cell, m/s (0 where it sinks). The surface layer moves at right angles to
 // the wind (Ekman transport); where that carries water apart, or away from a
 // coast, deeper water replaces it.
-func upwelling(g *grid.Grid, ocean []bool, stress []geo.Vec3) []float32 {
-	const metres = geo.EarthRadiusKm * 1000
+func upwelling(g *grid.Grid, pl planet, ocean []bool, stress []geo.Vec3) []float32 {
+	metres := pl.metres
 	transport := make([]geo.Vec3, g.N) // m²/s
 	for i, p := range g.Pos {
 		if ocean[i] {
-			f := coriolis2 * p.Z
+			f := pl.coriolis2 * p.Z
 			transport[i] = stress[i].Cross(p).Scale(f / (waterDensity * (f*f + ekmanEquator*ekmanEquator)))
 		}
 	}
@@ -124,7 +124,7 @@ func (m *model) carryInland(adv *advector, anom []float32) []float32 {
 	g := m.g
 	a := append([]float32(nil), anom...)
 	next := make([]float32, g.N)
-	perRad := geo.EarthRadiusKm / sstFalloffKm
+	perRad := m.pl.radiusKm / sstFalloffKm
 	for it := m.steady(60); it > 0; it-- {
 		adv.apply(next, a, nil)
 		par.For(g.N, func(lo, hi int) {

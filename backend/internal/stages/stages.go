@@ -11,6 +11,7 @@ import (
 	"planet/internal/stages/habitability"
 	"planet/internal/stages/hydrology"
 	"planet/internal/stages/plates"
+	"planet/internal/stages/resources"
 	"planet/internal/stages/sealevel"
 	"planet/internal/stages/supercontinent"
 	"planet/internal/stages/surface"
@@ -33,6 +34,7 @@ func New() *pipeline.Pipeline {
 		hydrology.Stage{},
 		biomes.Stage{},
 		habitability.Stage{},
+		resources.Stage{},
 		countries.Stage{},
 	)
 }

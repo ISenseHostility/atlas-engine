@@ -86,7 +86,9 @@ func Chain(segs [][2]int32) [][]int32 {
 // Outlines returns, for every class id of 1 or more, the closed rings around
 // its cells. A ring runs through the midpoints of the grid edges that leave
 // the class, straight across each triangle: the line a rendered category
-// layer shows. Each ring repeats its first point at the end.
+// layer shows. Each ring repeats its first point at the end, and runs with
+// its class on the left (seen from outside the planet): anticlockwise round
+// an island, clockwise round a hole.
 func Outlines(g *grid.Grid, class []int32) map[int32][][]geo.Vec3 {
 	segs := map[int32][][2]int32{}
 	for _, t := range g.Tris {
@@ -101,13 +103,19 @@ func Outlines(g *grid.Grid, class []int32) map[int32][][]geo.Vec3 {
 			}
 			// The two edges with exactly one end in the class.
 			var cut [2]int32
+			var mid [2]geo.Vec3
 			n := 0
 			for e := 0; e < 3; e++ {
 				a, b := e, (e+1)%3
 				if (c[a] == id) != (c[b] == id) {
 					cut[n] = edgeNode(g, t[a], t[b])
+					mid[n] = g.Pos[t[a]].Add(g.Pos[t[b]])
 					n++
 				}
+			}
+			// Put the class on the segment's left; Chain keeps the direction.
+			if mid[0].Cross(mid[1]).Dot(g.Pos[t[k]]) < 0 {
+				cut[0], cut[1] = cut[1], cut[0]
 			}
 			segs[id] = append(segs[id], cut)
 		}
@@ -263,13 +271,13 @@ func Simplify(pts []geo.Vec3, tol float64) []geo.Vec3 {
 	return out
 }
 
-// LengthKm is the length of a line on an Earth-size planet.
-func LengthKm(pts []geo.Vec3) float64 {
+// LengthKm is the length of a line on a planet of the given radius.
+func LengthKm(pts []geo.Vec3, radiusKm float64) float64 {
 	sum := 0.0
 	for i := 1; i < len(pts); i++ {
 		sum += geo.Dist(pts[i-1], pts[i])
 	}
-	return sum * geo.EarthRadiusKm
+	return sum * radiusKm
 }
 
 // LonLat converts a line to degrees: longitude, latitude.

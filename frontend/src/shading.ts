@@ -43,6 +43,10 @@ export function createUniforms(): Uniforms {
     uSeaLevel: { value: 0 },
     uRange: { value: new THREE.Vector2(0, 1) },
     uDataScale: { value: 1 },
+    // The planet's radius in metres: it sets how tall the relief stands and how steep it shades.
+    uRadius: { value: 6371000 },
+    // 1 = the terrain layer draws a month's snow and sea ice from the temperature in uData.
+    uSnow: { value: 0 },
     uShade: { value: 0.8 },
     uElevTexel: { value: 1 / 2048 },
     uNormalExag: { value: 14 },
@@ -50,9 +54,12 @@ export function createUniforms(): Uniforms {
     uHighlight: { value: -1 },
     uBorder: { value: blank },
     uBorders: { value: 0 },
+    uSelected: { value: -1 },
+    uLights: { value: blank },
+    uNight: { value: 0 },
+    uSun: { value: new THREE.Vector3(1, 0, 0) },
     // globe only
     uExaggeration: { value: 30 },
-    uSun: { value: new THREE.Vector3(1, 0, 0) },
     uSunAmount: { value: 0.35 },
     uCameraPos: { value: new THREE.Vector3() },
     // map only

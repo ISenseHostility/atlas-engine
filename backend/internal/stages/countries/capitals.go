@@ -49,27 +49,34 @@ func claimable(l *land, s settings) (cand []int32, areaKm2 float64) {
 		cand = append(cand, int32(i))
 		areaKm2 += float64(g.Area[i])
 	}
-	return cand, areaKm2 * geo.EarthRadiusKm * geo.EarthRadiusKm
+	return cand, areaKm2 * l.km * l.km
 }
 
 // pickSites picks up to n cells from cand, one at a time. Each pick is the
-// cell with the best score × crowd: the best land that is not yet next to a
-// settlement. taken holds the settlements already standing. Ties go to the
+// cell with the best value × crowd: the best land that is not yet next to a
+// settlement. A cell's value is its score, or value[k] for cand[k] when value
+// is given. taken holds the settlements already standing. Ties go to the
 // lower cell index.
-func pickSites(l *land, cand []int32, n int, floor, reach float64, taken []int32) []int32 {
+func pickSites(l *land, cand []int32, value []float64, n int, floor, reach float64, taken []int32) []int32 {
 	g := l.g
-	want := make([]float64, len(cand)) // score × crowd, kept up to date
+	worth := func(k int) float64 {
+		if value != nil {
+			return value[k]
+		}
+		return float64(l.score[cand[k]])
+	}
+	want := make([]float64, len(cand)) // value × crowd, kept up to date
 	near := make([]float64, len(cand)) // km to the nearest settlement so far
-	for k, c := range cand {
-		want[k], near[k] = float64(l.score[c]), math.Inf(1)
+	for k := range cand {
+		want[k], near[k] = worth(k), math.Inf(1)
 	}
 	settle := func(c int32) {
 		p := g.Pos[c]
 		par.For(len(cand), func(lo, hi int) {
 			for k := lo; k < hi; k++ {
-				if d := geo.Dist(p, g.Pos[cand[k]]) * geo.EarthRadiusKm; d < near[k] {
+				if d := geo.Dist(p, g.Pos[cand[k]]) * l.km; d < near[k] {
 					near[k] = d
-					want[k] = float64(l.score[cand[k]]) * crowd(d, floor, reach)
+					want[k] = worth(k) * crowd(d, floor, reach)
 				}
 			}
 		})
@@ -94,30 +101,56 @@ func pickSites(l *land, cand []int32, n int, floor, reach float64, taken []int32
 	return picked
 }
 
-// pickCapitals returns up to s.count capitals in pick order, and the spacing
-// in km the claimable land would give if they were laid out evenly.
+// pickCapitals returns up to s.count capitals in pick order, with their
+// strengths, and the spacing in km the claimable land would give if they
+// were laid out evenly.
 func pickCapitals(l *land, s settings) (caps []capital, spacingKm float64) {
+	caps, spacingKm = placeCapitals(l, s)
+	weigh(l, s, caps, spacingKm)
+	return caps, spacingKm
+}
+
+// placeCapitals is pickCapitals without the strengths.
+func placeCapitals(l *land, s settings) (caps []capital, spacingKm float64) {
 	g := l.g
 	cand, area := claimable(l, s)
 	if len(cand) == 0 || s.count <= 0 {
 		return nil, 0
 	}
 	spacingKm = math.Sqrt(area / float64(s.count))
-	floor := math.Max(minCapitalCells*g.SpacingKm(), minCapitalShare*spacingKm)
-	for _, c := range pickSites(l, cand, s.count, floor, s.spread*spacingKm, nil) {
+	floor := math.Max(minCapitalCells*g.SpacingKm(l.km), minCapitalShare*spacingKm)
+	for _, c := range pickSites(l, cand, nil, s.count, floor, s.spread*spacingKm, nil) {
 		caps = append(caps, capital{cell: c})
 	}
+	return caps, spacingKm
+}
 
-	// Strength: the habitable land around each capital. Each sum runs in cell
-	// order, so it comes out the same on every run.
+// weigh sets each capital's strength: the habitable land around it, against
+// the strongest. Land rich in ore, coal, salt or soil counts for more, as far
+// as the pull of resources says. Each sum runs in cell order, so it comes out
+// the same on every run.
+func weigh(l *land, s settings, caps []capital, spacingKm float64) {
+	g := l.g
+	// What a cell's score is worth; nil when resources do not count.
+	var rich []float64
+	if s.pull > 0 && l.ore != nil {
+		rich = make([]float64, g.N)
+		for i := range rich {
+			rich[i] = 1 + s.pull*math.Max(l.wealth(int32(i)), float64(l.soil[i]))/2
+		}
+	}
 	sums := make([]float64, len(caps))
-	within := math.Cos(math.Min(math.Pi, heartlandShare*spacingKm/geo.EarthRadiusKm))
+	within := math.Cos(math.Min(math.Pi, heartlandShare*spacingKm/l.km))
 	par.Do(len(caps), func(k int) {
 		p := g.Pos[caps[k].cell]
 		sum := 0.0
 		for i := 0; i < g.N; i++ {
 			if l.scored[i] && !l.water[i] && p.Dot(g.Pos[i]) >= within {
-				sum += float64(g.Area[i]) * float64(l.score[i])
+				if rich != nil {
+					sum += float64(g.Area[i]) * float64(l.score[i]) * rich[i]
+				} else {
+					sum += float64(g.Area[i]) * float64(l.score[i])
+				}
 			}
 		}
 		sums[k] = sum
@@ -132,23 +165,30 @@ func pickCapitals(l *land, s settings) (caps []capital, spacingKm float64) {
 			caps[k].strength = sums[k] / most
 		}
 	}
-	return caps, spacingKm
 }
 
 // pickCities returns up to s.cities more settlements, picked after the
 // capitals and the same way: the best habitable land not yet crowded by a
 // capital or an earlier city. Their spacing follows from capitals and cities
-// sharing the land together.
+// sharing the land together. Ground rich in ore, coal or salt draws a city
+// as far as the pull of resources says.
 func pickCities(l *land, s settings, caps []capital) []int32 {
 	cand, area := claimable(l, s)
 	if len(cand) == 0 || s.cities <= 0 {
 		return nil
 	}
 	even := math.Sqrt(area / float64(len(caps)+s.cities))
-	floor := math.Max(minCityCells*l.g.SpacingKm(), minCityShare*even)
+	floor := math.Max(minCityCells*l.g.SpacingKm(l.km), minCityShare*even)
 	taken := make([]int32, len(caps))
 	for k, c := range caps {
 		taken[k] = c.cell
 	}
-	return pickSites(l, cand, s.cities, floor, s.spread*even, taken)
+	var value []float64
+	if s.pull > 0 && l.ore != nil {
+		value = make([]float64, len(cand))
+		for k, c := range cand {
+			value[k] = float64(l.score[c]) * (1 + s.pull*l.wealth(c))
+		}
+	}
+	return pickSites(l, cand, value, s.cities, floor, s.spread*even, taken)
 }

@@ -125,16 +125,43 @@ func (lg language) place(r *rand.Rand) string {
 
 // namer hands out names, never the same one twice.
 type namer struct {
-	r    *rand.Rand
+	// base seeds the stream each named thing draws from; see of.
+	base uint64
 	used map[string]bool
 }
 
-// unique draws names until one is new and of a sensible length. After many
-// tries it lengthens the last one, which always ends the search.
-func (n *namer) unique(draw func(*rand.Rand) string, lg language) string {
+// What a named thing is, for the stream its name is drawn from: a thing of
+// one kind and a thing of another on the same cell draw different names.
+const (
+	streamCountry = 1
+	streamCapital = 2
+	streamCity    = 3
+	streamPeak    = 4 // a country's highest point that is not a sight
+	streamPlace   = 10
+	streamSight   = 30
+	streamDeposit = 50
+)
+
+var (
+	placeStreams = map[string]uint64{world.PlaceOcean: 0, world.PlaceSea: 1, world.PlaceLake: 2, world.PlaceRiver: 3,
+		world.PlaceRange: 4, world.PlaceDesert: 5, world.PlaceIsland: 6, world.PlaceContinent: 7}
+	sightStreams = map[string]uint64{world.SightPeak: 0, world.SightVolcano: 1, world.SightTrench: 2, world.SightWaterfall: 3,
+		world.SightCanyon: 4, world.SightStrait: 5, world.SightPass: 6, world.SightDelta: 7, world.SightLake: 8}
+)
+
+// of is the stream the name of one thing is drawn from: what it is, and the
+// cell it goes by. A thing's name so depends on nothing but the seed, the
+// thing itself and its language, and moving one capital renames nothing else.
+func (n *namer) of(kind uint64, cell int32) *rand.Rand {
+	return rand.New(rand.NewPCG(n.base, kind<<32|uint64(uint32(cell))))
+}
+
+// unique draws names from r until one is new and of a sensible length. After
+// many tries it lengthens the last one, which always ends the search.
+func (n *namer) unique(r *rand.Rand, draw func(*rand.Rand) string, lg language) string {
 	name := ""
 	for try := 0; try < 40; try++ {
-		name = draw(n.r)
+		name = draw(r)
 		if runes := len([]rune(name)); runes >= 3 && runes <= maxNameRunes && !n.used[name] {
 			n.used[name] = true
 			return name
@@ -144,7 +171,7 @@ func (n *namer) unique(draw func(*rand.Rand) string, lg language) string {
 		name = name[:maxNameRunes-2]
 	}
 	for n.used[name] || len(name) < 3 {
-		name += pick(n.r, lg.vowels[:3])
+		name += pick(r, lg.vowels[:3])
 	}
 	n.used[name] = true
 	return name
@@ -156,7 +183,8 @@ type tongues struct {
 	langs    []language // one per culture; a world without cultures has one
 	culture  []uint8    // per cell, as in land; nil without cultures
 	fam      []int      // language of each country, by table row
-	capitals []geo.Vec3 // by table row
+	capitals []geo.Vec3 // where each capital was generated, by table row
+	added    []bool     // by table row: the capital was added by hand
 	names    namer
 }
 
@@ -172,18 +200,21 @@ func (t *tongues) at(g *grid.Grid, cell int32) language {
 }
 
 // near is the language of the capital nearest to a point, for the sea and
-// for land no culture lives on.
+// for land no culture lives on. Capitals count where they were generated,
+// and one added by hand only when there is no other, so hand edits rename no sea.
 func (t *tongues) near(p geo.Vec3) language {
-	if len(t.capitals) == 0 {
-		return t.langs[0]
-	}
-	near := 0
-	for j, c := range t.capitals {
-		if geo.Dist(p, c) < geo.Dist(p, t.capitals[near]) {
-			near = j
+	near := -1
+	for _, hand := range []bool{false, true} {
+		for j, c := range t.capitals {
+			if (j < len(t.added) && t.added[j]) == hand && (near < 0 || geo.Dist(p, c) < geo.Dist(p, t.capitals[near])) {
+				near = j
+			}
+		}
+		if near >= 0 {
+			return t.langs[t.fam[near]]
 		}
 	}
-	return t.langs[t.fam[near]]
+	return t.langs[0]
 }
 
 var peopleEnds = []string{"an", "ic", "ish", "i", "ese", "ian", "ar", "ite"}
@@ -196,20 +227,24 @@ func (lg language) people(r *rand.Rand) string {
 
 // nameWorld names every culture, country, capital and city. Each culture has
 // a language of its own; a country speaks the language of the culture its
-// capital stands in, and a city that of its own ground, so a country may hold
-// towns of another tongue. The order of draws is fixed (languages, cultures,
-// then countries in id order with their capitals, then cities in pick order),
-// so one seed always gives the same names.
-func nameWorld(r *rand.Rand, l *land, out *world.Countries) *tongues {
+// capital was generated in, and a city that of its own ground, so a country
+// may hold towns of another tongue. The languages and the cultures' names
+// come from r in a fixed order; every later name from a stream of its own
+// (see namer.of), handed out in a fixed order (countries in id order with
+// their capitals, then cities in pick order) so a name already taken is
+// drawn again the same way. One seed so always gives the same names. added
+// says, by table row, which capitals were added by hand; nil for none.
+func nameWorld(r *rand.Rand, l *land, out *world.Countries, added []bool) *tongues {
 	g := l.g
-	t := &tongues{names: namer{r: r, used: map[string]bool{}}, culture: l.culture}
+	t := &tongues{names: namer{used: map[string]bool{}}, culture: l.culture, added: added}
 	t.langs = make([]language, max(1, len(out.Cultures)))
 	for i := range t.langs {
 		t.langs[i] = newLanguage(r)
 	}
 	for i := range out.Cultures {
-		out.Cultures[i].Name = t.names.unique(t.langs[i].people, t.langs[i])
+		out.Cultures[i].Name = t.names.unique(r, t.langs[i].people, t.langs[i])
 	}
+	t.names.base = r.Uint64()
 	n := len(out.Table)
 	t.fam = make([]int, n)
 	t.capitals = make([]geo.Vec3, n)
@@ -219,14 +254,19 @@ func nameWorld(r *rand.Rand, l *land, out *world.Countries) *tongues {
 			t.fam[i] = c.Culture - 1
 		}
 		lg := t.langs[t.fam[i]]
-		c.Name = t.names.unique(lg.country, lg)
-		c.CapitalName = t.names.unique(lg.place, lg)
-		t.capitals[i] = g.Pos[c.Capital]
+		c.Name = t.names.unique(t.names.of(streamCountry, c.Origin), lg.country, lg)
+		// A capital put on a town by hand keeps the town's name.
+		capital := uint64(streamCapital)
+		if i < len(added) && added[i] {
+			capital = streamCity
+		}
+		c.CapitalName = t.names.unique(t.names.of(capital, c.Origin), lg.place, lg)
+		t.capitals[i] = g.Pos[c.Origin]
 	}
 	for i := range out.Cities {
 		city := &out.Cities[i]
 		lg := t.at(g, city.Cell)
-		city.Name = t.names.unique(lg.place, lg)
+		city.Name = t.names.unique(t.names.of(streamCity, city.Cell), lg.place, lg)
 	}
 	return t
 }

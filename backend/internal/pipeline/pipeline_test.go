@@ -285,7 +285,7 @@ func TestCountrySettings(t *testing.T) {
 	d := Defaults()
 	if d.CountryCount != 40 || d.CapitalSpread != 0.6 || d.Wilderness != 0.10 || d.MountainBarrier != 1 ||
 		d.RiverBarrier != 1 || d.SeaReach != 300 || d.WastelandBarrier != 1 || d.RiverTravel != 0.5 || d.HeartlandAdvantage != 0.5 || d.CityCount != 150 || d.CityPull != 150 ||
-		d.WorldPopulation != 500 || d.RoadDensity != 0.5 {
+		d.WorldPopulation != 500 || d.RoadDensity != 0.5 || d.ResourcePull != 0.5 || d.SeaRoutes != 0.5 {
 		t.Fatalf("country defaults: %+v", d)
 	}
 	d.CountryCount, d.SeaReach, d.Wilderness = 999, -5, 2
@@ -296,7 +296,7 @@ func TestCountrySettings(t *testing.T) {
 	count := 0
 	advanced := map[string]bool{}
 	for _, s := range Schema() {
-		if s.Stage != "countries" {
+		if s.Stage != "countries" || s.Hidden {
 			continue
 		}
 		count++
@@ -304,7 +304,43 @@ func TestCountrySettings(t *testing.T) {
 			advanced[s.Key] = true
 		}
 	}
-	if count != 16 || len(advanced) != 3 || !advanced["wastelandBarrier"] || !advanced["riverTravel"] || !advanced["heartlandAdvantage"] {
-		t.Fatalf("want 16 country settings with 3 advanced, got %d with %v", count, advanced)
+	if count != 18 || len(advanced) != 3 || !advanced["wastelandBarrier"] || !advanced["riverTravel"] || !advanced["heartlandAdvantage"] {
+		t.Fatalf("want 18 country settings with 3 advanced, got %d with %v", count, advanced)
+	}
+}
+
+func TestPlanetSettings(t *testing.T) {
+	want := map[string]ParamSpec{
+		"planetRadius":  {Stage: "supercontinent", Kind: "number", Min: 3000, Max: 15000, Step: 50, Default: 6371.0, Label: "Planet radius (km)"},
+		"dayLength":     {Stage: "climate", Kind: "number", Min: 6, Max: 240, Step: 1, Default: 24.0, Label: "Day length (hours)"},
+		"seaLevelShift": {Stage: "erosion", Kind: "number", Min: -300, Max: 300, Step: 5, Default: 0.0, Label: "Sea level change (m)"},
+	}
+	for _, s := range Schema() {
+		w, ok := want[s.Key]
+		if !ok {
+			continue
+		}
+		delete(want, s.Key)
+		if s.Stage != w.Stage || s.Kind != w.Kind || s.Min != w.Min || s.Max != w.Max || s.Step != w.Step ||
+			s.Default != w.Default || s.Label != w.Label || s.Hidden || s.Hint == "" {
+			t.Fatalf("setting %s: %+v", s.Key, s)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("settings missing from the schema: %v", want)
+	}
+	d := Defaults()
+	if d.PlanetRadius != 6371 || d.RadiusKm() != 6371 || d.DayLength != 24 || d.SeaLevelShift != 0 {
+		t.Fatalf("defaults: radius %v, day %v, sea level change %v", d.PlanetRadius, d.DayLength, d.SeaLevelShift)
+	}
+	p := d
+	p.PlanetRadius, p.DayLength, p.SeaLevelShift = 1, 1000, -1000
+	p = Normalize(p)
+	if p.PlanetRadius != 3000 || p.RadiusKm() != 3000 || p.DayLength != 240 || p.SeaLevelShift != -300 {
+		t.Fatalf("not clamped: radius %v, day %v, sea level change %v", p.PlanetRadius, p.DayLength, p.SeaLevelShift)
+	}
+	// A recipe built by hand, with no radius at all, is an Earth-size planet.
+	if got := (Params{}).RadiusKm(); got != 6371 {
+		t.Fatalf("no radius gives %v km", got)
 	}
 }

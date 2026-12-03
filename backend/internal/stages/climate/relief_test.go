@@ -38,7 +38,7 @@ func TestSharpenRainFollowsFineRelief(t *testing.T) {
 		return s
 	}
 	was := total()
-	sharpenRain(coarse, fine, rain, wind, height)
+	sharpenRain(coarse, fine, geo.EarthRadiusKm, rain, wind, height)
 
 	flank := func(lo, hi float64) float64 {
 		s, w := 0.0, 0.0
@@ -68,7 +68,7 @@ func TestSharpenRainFollowsFineRelief(t *testing.T) {
 	}
 	// On one grid there is nothing finer to follow.
 	same := append([]float32(nil), rain...)
-	sharpenRain(fine, fine, same, wind, height)
+	sharpenRain(fine, fine, geo.EarthRadiusKm, same, wind, height)
 	for i := range same {
 		if same[i] != rain[i] {
 			t.Fatal("rain changed with no finer grid to follow")

@@ -3,13 +3,17 @@ import { ICONS } from './icons';
 import { GROUPS, groupOf, STATUS_TEXT, type Status } from './stages';
 
 interface Row {
+  title: string;
   button: HTMLButtonElement;
   dot: HTMLElement;
   summary: HTMLElement;
   chip: HTMLElement;
 }
 
-/** The left column: the pipeline's steps in order, each with its state. */
+/**
+ * The pipeline's steps in order, each with its state: a column on the left of
+ * a wide window, a rail of numbered discs on a narrow one.
+ */
 export class Pipeline {
   private rows = new Map<string, Row>();
   private stageStatus = new Map<string, Status>();
@@ -32,7 +36,7 @@ export class Pipeline {
       button.addEventListener('click', () => onSelect(group.id));
       item.append(button);
       list.append(item);
-      this.rows.set(group.id, { button, dot, summary, chip });
+      this.rows.set(group.id, { title: group.title, button, dot, summary, chip });
       this.paint(group.id);
     });
     this.note = h('p', 'pipeline-note');
@@ -66,8 +70,10 @@ export class Pipeline {
     row.button.dataset.status = status;
     row.chip.dataset.status = status;
     row.chip.textContent = STATUS_TEXT[status];
+    // Where the rail leaves the chip out, the disc and the tooltip still say how the step stands.
+    row.button.title = `${row.title} · ${STATUS_TEXT[status]}`;
     if (status === 'ready') row.dot.innerHTML = ICONS.check;
-    else row.dot.textContent = String(index);
+    else row.dot.textContent = status === 'failed' ? '!' : String(index);
   }
 
   setSummary(id: string, text: string): void {
@@ -82,6 +88,8 @@ export class Pipeline {
       if (key === id) row.button.setAttribute('aria-current', 'step');
       else row.button.removeAttribute('aria-current');
     }
+    // On the rail the steps scroll; keep the picked one in sight.
+    this.rows.get(id)?.button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   setNote(text: string): void {

@@ -33,7 +33,7 @@ func surface(level int) *world.Surface {
 
 func TestElevationIs16BitAndDecodesWithinOneStep(t *testing.T) {
 	s := surface(6)
-	b, err := Render(s, "elevation", 256)
+	b, err := Render(s, geo.EarthRadiusKm, "elevation", 256)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestElevationIs16BitAndDecodesWithinOneStep(t *testing.T) {
 
 func TestNoSeamAtAntimeridianAndNoPinchAtPoles(t *testing.T) {
 	s := surface(6)
-	b, _ := Render(s, "elevation", 512)
+	b, _ := Render(s, geo.EarthRadiusKm, "elevation", 512)
 	img := decode(t, b).(*image.Gray16)
 	for y := 0; y < 256; y += 5 {
 		l, r := int(img.Gray16At(0, y).Y), int(img.Gray16At(511, y).Y)
@@ -99,7 +99,7 @@ func TestCategoricalLayersNeverBlendIds(t *testing.T) {
 	for i := range d.Plate {
 		d.Plate[i] = uint16(i % 7 * 30) // far-apart ids: any blending would produce ids not in the set
 	}
-	b, err := Render(d, "plate", 256)
+	b, err := Render(d, geo.EarthRadiusKm, "plate", 256)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,13 +123,13 @@ func TestLayersAndUnknownLayer(t *testing.T) {
 	if !names["elevation"] || !names["normals"] {
 		t.Fatalf("surface layers: %v", names)
 	}
-	if _, err := Render(s, "biome", 64); err == nil {
+	if _, err := Render(s, geo.EarthRadiusKm, "biome", 64); err == nil {
 		t.Fatal("unknown layer must be an error")
 	}
-	if _, err := Render(s, "elevation", 3); err == nil {
+	if _, err := Render(s, geo.EarthRadiusKm, "elevation", 3); err == nil {
 		t.Fatal("silly size must be an error")
 	}
-	b, _ := Render(s, "normals", 64)
+	b, _ := Render(s, geo.EarthRadiusKm, "normals", 64)
 	if _, ok := decode(t, b).(*image.NRGBA); !ok {
 		if _, ok := decode(t, b).(*image.RGBA); !ok {
 			t.Fatalf("normals must be RGB8, got %T", decode(t, b))
@@ -159,7 +159,7 @@ func TestFrameRendering(t *testing.T) {
 
 func TestPreviewIsColour(t *testing.T) {
 	s := surface(5)
-	b := Preview(64, s.Level, s.Elevation, 0, nil, nil, nil)
+	b := Preview(64, s.Level, geo.EarthRadiusKm, s.Elevation, 0, nil, nil, nil)
 	img := decode(t, b)
 	if img.Bounds().Dx() != 64 || img.Bounds().Dy() != 32 {
 		t.Fatalf("preview size %v", img.Bounds())
@@ -213,7 +213,7 @@ func TestDerivedAndOptionalLayers(t *testing.T) {
 			c.TempA[i], c.TempB[i], c.TempWarm[i], c.TempCold[i] = -30, -40, -20, -50
 		}
 	}
-	b, err := Render(c, "koppen", 64)
+	b, err := Render(c, geo.EarthRadiusKm, "koppen", 64)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,8 +221,47 @@ func TestDerivedAndOptionalLayers(t *testing.T) {
 	if north, south := img.GrayAt(5, 2).Y, img.GrayAt(5, 29).Y; north != 1 || south != 30 {
 		t.Fatalf("Köppen ids %d in the north and %d in the south, want 1 (Af) and 30 (EF)", north, south)
 	}
-	if _, err := DebugPNG(c, "koppen", 64, 0); err != nil {
+	if _, err := DebugPNG(c, geo.EarthRadiusKm, "koppen", 64, 0); err != nil {
 		t.Fatal(err)
+	}
+
+	// A climate with months serves a layer for each, and its Köppen classes
+	// are read from them: hot and all but rainless here.
+	before := len(Layers(c))
+	if _, err := Render(c, geo.EarthRadiusKm, "temperature01", 64); err == nil {
+		t.Fatal("a month's layer from a climate without months")
+	}
+	for m := 0; m < 12; m++ {
+		c.TempMonth, c.PrecipMonth = append(c.TempMonth, f(40)), append(c.PrecipMonth, f(5))
+	}
+	c.PrecipMonth[11] = f(300)
+	infos := map[string]LayerInfo{}
+	for _, l := range Layers(c) {
+		infos[l.Name] = l
+	}
+	if len(infos) != before+24 {
+		t.Fatalf("%d layers with months, %d without", len(infos), before)
+	}
+	if l := infos["temperature01"]; l.Format != "gray16" || l.Min != TempMin || l.Max != TempMax || l.Unit != "°C" {
+		t.Fatalf("temperature01: %+v", l)
+	}
+	if l := infos["precipitation12"]; l.Format != "gray16" || l.Min != 0 || l.Max != 2000 || l.Unit != "mm/month" {
+		t.Fatalf("precipitation12: %+v", l)
+	}
+	for layer, want := range map[string]int{"temperature03": 49151, "precipitation01": 164, "precipitation12": 9830} {
+		b, err := Render(c, geo.EarthRadiusKm, layer, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := int(decode(t, b).(*image.Gray16).Gray16At(5, 2).Y); v < want-2 || v > want+2 {
+			t.Fatalf("%s reads %d, want %d", layer, v, want)
+		}
+	}
+	if b, err = Render(c, geo.EarthRadiusKm, "koppen", 64); err != nil {
+		t.Fatal(err)
+	}
+	if north := decode(t, b).(*image.Gray).GrayAt(5, 2).Y; north != 4 {
+		t.Fatalf("Köppen id %d from the months, want 4 (BWh)", north)
 	}
 
 	// Countries serve a population layer only once people have been counted.
@@ -241,7 +280,50 @@ func TestDerivedAndOptionalLayers(t *testing.T) {
 	if got := names(bare); len(got) != 2 || got[1] != "population" {
 		t.Fatalf("layers with people: %v", got)
 	}
-	if _, err := Render(bare, "population", 64); err != nil {
+	if _, err := Render(bare, geo.EarthRadiusKm, "population", 64); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPostcardShowsTheLandFromSpace(t *testing.T) {
+	// One round continent centred on lon 120°, lat 10°; sea everywhere else.
+	g := grid.Get(6)
+	elev := make([]float32, g.N)
+	centre := geo.FromLonLat(120*math.Pi/180, 10*math.Pi/180)
+	for i := range elev {
+		elev[i] = -3000
+		if geo.Dist(g.Pos[i], centre) < 0.6 {
+			elev[i] = 400
+		}
+	}
+	b := Postcard(6, geo.EarthRadiusKm, elev, 0, nil, nil, nil)
+	img := decode(t, b)
+	if img.Bounds().Dx() != PostcardWidth || img.Bounds().Dy() != PostcardHeight {
+		t.Fatalf("size %v", img.Bounds())
+	}
+	at := func(x, y int) (r, g, b float64) {
+		cr, cg, cb, _ := img.At(x, y).RGBA()
+		return float64(cr) / 65535, float64(cg) / 65535, float64(cb) / 65535
+	}
+	// The corner is the dark of space, give or take a star.
+	if r, g, b := at(3, PostcardHeight-4); r+g+b > 0.25 {
+		t.Fatalf("corner is %.2f %.2f %.2f, want near black", r, g, b)
+	}
+	// The planet is turned so the land faces the viewer: green in the middle…
+	if r, g, b := at(PostcardWidth/2, PostcardHeight/2); !(g > b && g > 0.2) || r > g {
+		t.Fatalf("middle is %.2f %.2f %.2f, want land", r, g, b)
+	}
+	// …and sea toward the edge of the disc, on its lit side.
+	if r, g, b := at(PostcardWidth/2-200, PostcardHeight/2-60); !(b > g && b > r) {
+		t.Fatalf("near the limb is %.2f %.2f %.2f, want sea", r, g, b)
+	}
+	// Lit from the upper left: the lower right of the disc is in shadow.
+	lr, lg, lb := at(PostcardWidth/2-150, PostcardHeight/2-150)
+	sr, sg, sb := at(PostcardWidth/2+170, PostcardHeight/2+170)
+	if !(lr+lg+lb > 2*(sr+sg+sb)) {
+		t.Fatalf("lit side %.2f, far side %.2f", lr+lg+lb, sr+sg+sb)
+	}
+	if again := Postcard(6, geo.EarthRadiusKm, elev, 0, nil, nil, nil); !bytes.Equal(b, again) {
+		t.Fatal("the same world gave another picture")
 	}
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decimalsFor, splitUnit } from './controls';
 import { formatPosition, formatWhole } from './probe';
-import { GROUPS, summarize } from './stages';
+import { GROUPS, groupsFor, LAYERS, layersFor, summarize } from './stages';
 import { tickStep } from './timeline';
 
 describe('setting labels', () => {
@@ -55,9 +55,37 @@ describe('stage summaries', () => {
     expect(summarize('biomes', params, true)).toBe('Your rules table');
     expect(summarize('habitability', { ...params, coastBonus: 0.25, hazardPenalty: 0.3 }, false)).toBe('Coast +25% · plate hazard −30%');
     expect(summarize('countries', { ...params, countryCount: 40, worldPopulation: 500 }, false)).toBe('40 countries · 500 million people');
+    expect(summarize('resources', { ...params, resourceAbundance: 1 }, false)).toBe('Abundance 1×');
+    expect(summarize('resources', { ...params, resourceAbundance: 1.5 }, false)).toBe('Abundance 1.5×');
   });
 
   it('has a line for every stage', () => {
     for (const group of GROUPS) expect(summarize(group.id, params, false)).not.toBe('');
+  });
+});
+
+describe('what a server without the resources stage shows', () => {
+  const old = ['supercontinent', 'plates', 'drift', 'surface', 'sealevel', 'climate1', 'erosion', 'climate', 'hydrology', 'biomes', 'habitability', 'countries'];
+  const now = [...old.slice(0, -1), 'resources', 'countries'];
+
+  it('has the Resources step between habitability and countries, where the server runs it', () => {
+    const ids = groupsFor(now).map((g) => g.id);
+    expect(ids).toEqual(GROUPS.map((g) => g.id));
+    expect(ids.slice(-3)).toEqual(['habitability', 'resources', 'countries']);
+  });
+
+  it('leaves the step out on an older server, and keeps every other', () => {
+    const ids = groupsFor(old).map((g) => g.id);
+    expect(ids).not.toContain('resources');
+    expect(ids).toHaveLength(GROUPS.length - 1);
+    // A step that covers two stages stays while the server runs one of them.
+    expect(groupsFor(['sealevel']).map((g) => g.id)).toEqual(['surface']);
+  });
+
+  it('lists the Resources layer after Population, and only where it can be filled', () => {
+    const at = LAYERS.findIndex(([id]) => id === 'resources');
+    expect(LAYERS[at - 1][0]).toBe('population');
+    expect(layersFor(now)).toEqual(LAYERS);
+    expect(layersFor(old).map(([id]) => id)).toEqual(LAYERS.map(([id]) => id).filter((id) => id !== 'resources'));
   });
 });

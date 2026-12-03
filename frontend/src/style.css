@@ -16,6 +16,7 @@
   --rust: #f07c68;
   --track: #cdd4de;
   --glass: rgb(11 17 26 / 0.9);
+  --thumb: 16px; /* a slider's thumb; larger under a finger */
   font-family: 'Inter Variable', system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.4;
@@ -34,7 +35,10 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 button,
@@ -210,7 +214,6 @@ button {
 
 input[type='range'] {
   --p: 0;
-  --thumb: 16px;
   appearance: none;
   display: block;
   width: 100%;
@@ -417,11 +420,13 @@ input[type='range']::-moz-range-thumb {
 
 .menu {
   position: absolute;
-  top: 38px;
+  top: calc(100% + 6px);
   right: 0;
   z-index: 20;
   width: 290px;
+  max-height: calc(100dvh - 76px);
   padding: 5px;
+  overflow-y: auto;
   background: var(--raised);
   border: 1px solid var(--rule-hi);
   border-radius: 9px;
@@ -612,12 +617,14 @@ input[type='range']::-moz-range-thumb {
 
 /* ---- the planet and what floats over it ------------------------------------------- */
 
+/* The stage measures itself, so what floats over the planet can follow the room it really has. */
 #stage {
   grid-area: stage;
   position: relative;
   min-width: 0;
   overflow: hidden;
   background: var(--bg);
+  container: stage / size;
 }
 
 #view {
@@ -638,8 +645,8 @@ input[type='range']::-moz-range-thumb {
 #stage-top,
 #dock {
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: var(--edge-left, 10px);
+  right: var(--edge-right, 10px);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -652,7 +659,24 @@ input[type='range']::-moz-range-thumb {
 }
 
 #dock {
-  bottom: 12px;
+  bottom: var(--edge-bottom, 12px);
+}
+
+/* The spot a tap picked, ringed so it is plain what the readout describes. */
+#pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 2px solid var(--amber);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px #05080d,
+    inset 0 0 0 1.5px #05080d;
+  pointer-events: none;
+  will-change: transform;
 }
 
 #toolbar {
@@ -666,6 +690,12 @@ input[type='range']::-moz-range-thumb {
   border: 1px solid var(--rule-hi);
   border-radius: 11px;
   pointer-events: auto;
+}
+
+/* The row of switches is long: where the stage is too narrow for it, it breaks into two. */
+#toolbar .seg[role='group'] {
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .toolbar-field {
@@ -690,6 +720,23 @@ input[type='range']::-moz-range-thumb {
   text-overflow: ellipsis;
 }
 
+/* The month scrubber: a short slider with what it stands on written beside it. */
+.toolbar-field.month {
+  padding: 0 6px;
+}
+
+.toolbar-field.month input {
+  flex: none;
+  width: 104px;
+}
+
+/* As wide as its longest text, so the toolbar does not shift while the thumb is dragged. */
+.month-caption {
+  min-width: 146px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 #probe {
   align-self: flex-end;
   width: 214px;
@@ -711,6 +758,12 @@ input[type='range']::-moz-range-thumb {
   gap: 5px 12px;
   margin: 0;
   font-size: 12.5px;
+}
+
+/* A pinned readout is let go with a tap. */
+#probe[data-pinned] {
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 #probe dt {
@@ -825,20 +878,30 @@ input[type='range']::-moz-range-thumb {
   color: #f6b3a7;
 }
 
+#tools,
 #zoom {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+#tools {
   margin-left: auto;
   pointer-events: auto;
 }
 
-#zoom .btn {
+#tools .btn {
   background: var(--glass);
 }
 
-#zoom .btn:hover {
+#tools .btn:hover,
+#tools .btn[aria-pressed='true'] {
   background: var(--raised-hi);
+}
+
+/* Only where the stage is too narrow to keep the map key out all the time. */
+#key-toggle {
+  display: none;
 }
 
 #timeline {
@@ -888,6 +951,7 @@ input[type='range']::-moz-range-thumb {
 }
 
 .track-head output {
+  white-space: nowrap;
   font-weight: 650;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -897,7 +961,7 @@ input[type='range']::-moz-range-thumb {
 .ticks {
   position: relative;
   height: 16px;
-  margin: 4px 8px 0;
+  margin: 4px calc(var(--thumb) / 2) 0;
   font-size: 11.5px;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
@@ -911,12 +975,12 @@ input[type='range']::-moz-range-thumb {
 }
 
 .ticks .start {
-  margin-left: -8px;
+  margin-left: calc(var(--thumb) / -2);
   transform: none;
 }
 
 .ticks .end {
-  margin-left: 8px;
+  margin-left: calc(var(--thumb) / 2);
   transform: translateX(-100%);
 }
 
@@ -963,6 +1027,19 @@ input[type='range']::-moz-range-thumb {
 
 .tabs button:hover {
   color: var(--ink);
+}
+
+/* Only where the panel can fold away. */
+.tabs .tabs-close {
+  display: none;
+  place-items: center;
+  width: 40px;
+  margin-left: auto;
+  padding: 0;
+}
+
+.panel-toggle {
+  display: none;
 }
 
 .tabs button[aria-selected='true'] {
@@ -1110,84 +1187,593 @@ input[type='range']::-moz-range-thumb {
   text-align: right;
 }
 
-/* ---- narrower windows ------------------------------------------------------------ */
+/* ---- narrower windows, tablets and phones ------------------------------------------
+   The planet stays on screen at every size. Below a laptop's width the pipeline
+   becomes a rail of numbered discs and the settings a panel that folds away:
+   beside the planet on a wide screen, under it on an upright one. */
 
-@media (max-width: 1180px) {
+@media (max-width: 1180px), (max-height: 560px) {
   #app {
-    grid-template-columns: 240px minmax(0, 1fr) 288px;
+    grid-template:
+      'top top top' auto
+      'pipeline stage settings' minmax(0, 1fr)
+      / auto minmax(0, 1fr) auto;
+  }
+
+  #stage {
+    --edge-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  #app[data-panel='closed'] #stage {
+    --edge-right: max(10px, env(safe-area-inset-right));
+  }
+
+  #topbar {
+    min-height: 52px;
+    padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+  }
+
+  .brand {
+    margin-right: 2px;
+  }
+
+  .brand h1 {
+    display: none;
   }
 
   .seed input {
     width: 132px;
   }
 
-  .brand h1 {
+  /* The rail: a disc and a name for each step, and the switch for the settings panel. */
+  #pipeline {
+    gap: 0;
+    width: calc(100px + env(safe-area-inset-left));
+    padding: 6px 0 0 env(safe-area-inset-left);
+    overflow: hidden;
+  }
+
+  .pipeline-head,
+  .pipeline-note,
+  .stages li:not(:last-child)::before {
+    display: none;
+  }
+
+  .stages {
+    flex: 1;
+    min-height: 0;
+    padding: 0 4px 6px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .stage-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 1px 6px;
+  }
+
+  .stage-text {
+    max-width: 100%;
+    text-align: center;
+  }
+
+  .stage-text b {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--ink-soft);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .stage-row[aria-current] .stage-text b {
+    color: var(--ink);
+  }
+
+  /* Still read out, just not drawn: the tooltip and the disc carry the state. */
+  .stage-text small,
+  .stage-row .chip {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .panel-toggle {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 9px 2px max(9px, env(safe-area-inset-bottom));
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--rule);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+
+  .panel-toggle:hover,
+  .panel-toggle[aria-expanded='true'] {
+    color: var(--ink);
+  }
+
+  .panel-toggle[aria-expanded='true'] svg {
+    color: var(--amber);
+  }
+
+  .panel-toggle:focus-visible,
+  .stage-row:focus-visible {
+    outline-offset: -2px;
+  }
+
+  #settings {
+    width: calc(min(288px, 46vw) + env(safe-area-inset-right));
+    padding-right: env(safe-area-inset-right);
+  }
+
+  #app[data-panel='closed'] #settings {
+    display: none;
+  }
+
+  .settings-foot {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .tabs .tabs-close {
+    display: grid;
+  }
+}
+
+/* Short and wide, a phone on its side: discs alone on the rail, and a slimmer top bar. */
+@media (max-height: 560px) {
+  #pipeline {
+    width: calc(56px + env(safe-area-inset-left));
+  }
+
+  .stage-row {
+    padding: 8px 1px;
+  }
+
+  .stage-text b,
+  .panel-toggle span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .panel-toggle {
+    padding-top: 12px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .settings-body {
+    padding: 14px 16px 18px;
+  }
+}
+
+/* No room for words on every button: icons for Open and Save, and one button where Generate and Cancel take turns. */
+@media (max-width: 900px) {
+  .seed > span,
+  .btn-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .seed {
+    flex: 0 1 132px;
+    min-width: 84px;
+  }
+
+  .seed input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #open,
+  #save {
+    gap: 3px;
+    padding: 0 9px;
+  }
+
+  #generate-count,
+  #cancel:disabled,
+  #generate:disabled {
+    display: none;
+  }
+
+  .pill {
+    flex: 0 1 auto;
+    margin-left: 0;
+  }
+}
+
+/* Upright tablets and phones: the planet on top, the settings under it, the rail along the bottom. */
+@media (max-width: 960px) and (orientation: portrait) {
+  #app {
+    grid-template:
+      'top' auto
+      'stage' minmax(0, 1fr)
+      'settings' auto
+      'pipeline' auto
+      / minmax(0, 1fr);
+  }
+
+  #stage {
+    --edge-bottom: 12px;
+    --edge-right: max(10px, env(safe-area-inset-right));
+    --edge-left: max(10px, env(safe-area-inset-left));
+  }
+
+  #settings {
+    width: auto;
+    height: min(46dvh, 430px);
+    padding-right: 0;
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+
+  .settings-body {
+    padding: 16px 16px 20px;
+  }
+
+  .settings-foot {
+    padding-bottom: 12px;
+  }
+
+  /* Side by side where the panel is wide enough for two sliders. */
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 21px 28px;
+  }
+
+  .about {
+    max-width: 62ch;
+  }
+
+  #pipeline {
+    flex-direction: row;
+    width: auto;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-top: 1px solid var(--rule);
+    border-right: 0;
+  }
+
+  .stages {
+    flex-direction: row;
+    padding: 4px 6px;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+  }
+
+  .stages li {
+    flex: none;
+  }
+
+  .stage-row {
+    min-width: 54px;
+    padding: 6px 8px 5px;
+  }
+
+  .stage-text b {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .panel-toggle {
+    justify-content: center;
+    padding: 0 14px;
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+  }
+}
+
+/* A phone held upright: two short rows in the top bar, and the Save menu as a sheet from the bottom. */
+@media (max-width: 640px) {
+  #topbar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .brand {
+    display: none;
+  }
+
+  .topbar-actions {
+    display: contents;
+  }
+
+  .seed {
+    flex: 1 1 0;
+  }
+
+  /* Breaks the line after Generate: the status and the file buttons go on the second row. */
+  #topbar::after {
+    content: '';
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .pill,
+  #open,
+  .menu-wrap {
+    order: 2;
+  }
+
+  .pill {
+    flex: 1 1 0;
+    margin-right: auto;
+  }
+
+  #open {
+    margin-left: auto;
+  }
+
+  .menu-wrap {
+    position: static;
+  }
+
+  .menu {
+    position: fixed;
+    top: auto;
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: max(8px, env(safe-area-inset-left));
+    width: auto;
+    max-height: calc(100dvh - 120px);
+  }
+}
+
+/* ---- what floats over the planet, by the room the stage has ---------------------- */
+
+/* A narrow stage, or a short one: the toolbar is one row that scrolls sideways, fading out where there is more to the right. */
+@container stage (max-width: 700px) or (max-height: 430px) {
+  #toolbar {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    max-width: 100%;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
+  }
+
+  #toolbar > * {
+    flex: none;
+  }
+
+  .toolbar-field > span:first-child {
     display: none;
   }
 }
 
-/* Small screens: the planet first, then the stages, then their settings, on one scrolling page. */
-@media (max-width: 960px) {
-  html {
-    height: auto;
-    overflow: auto;
+@container stage (max-width: 700px) {
+  .speed > span:first-child {
+    display: none;
   }
 
-  body {
-    height: auto;
-    overflow: visible;
+  #probe {
+    width: min(214px, 64cqw);
+    max-height: calc(100cqh - 132px);
+    overflow: hidden;
   }
 
-  #app {
-    display: flex;
-    flex-direction: column;
-    height: auto;
+  /* The map key comes up on its button, beside the zoom buttons; notes go under both. */
+  .dock-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
   }
 
-  #topbar {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    flex-wrap: wrap;
-    padding: 10px 12px;
+  #key-toggle {
+    display: inline-flex;
   }
 
-  .topbar-actions {
-    margin-left: 0;
-    padding-left: 0;
-    flex-wrap: wrap;
-  }
-
-  #stage {
-    order: 1;
-    height: 68dvh;
-    min-height: 380px;
-  }
-
-  #pipeline {
-    order: 2;
-    overflow: visible;
-    border-right: 0;
-    border-top: 1px solid var(--rule);
-  }
-
-  #settings {
-    order: 3;
-    border-left: 0;
-    border-top: 1px solid var(--rule);
-  }
-
-  .settings-body {
-    overflow: visible;
+  .dock-row:has(#legend[hidden]) #key-toggle,
+  #stage:not([data-key='open']) #legend {
+    display: none;
   }
 
   #legend {
+    grid-area: 1 / 1;
+    justify-self: start;
+    min-width: 0;
+    width: min(250px, 100%);
+    max-height: min(34vh, 100cqh - 250px);
+  }
+
+  #tools {
+    grid-area: 1 / 2;
+    margin-left: 0;
+  }
+
+  #status {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}
+
+@container stage (max-width: 520px) {
+  .ticks,
+  .track-head span {
     display: none;
   }
 
-  .speed > span:first-child,
+  .track-head {
+    justify-content: flex-end;
+  }
+
+  #timeline {
+    gap: 10px;
+    padding: 8px 10px;
+  }
+}
+
+/* A short stage: the zoom buttons lie in a row and the timeline takes one line. */
+@container stage (max-height: 430px) {
+  #stage-top {
+    top: 8px;
+  }
+
+  #tools,
+  #zoom {
+    flex-direction: row;
+  }
+
+  #timeline {
+    padding: 6px 10px;
+  }
+
+  .track {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .track input {
+    flex: 1;
+    min-width: 56px;
+  }
+
+  /* The readout lies flat, two facts to a line, and stops short of the buttons. */
+  #probe {
+    width: min(400px, 100%);
+    max-height: calc(100cqh - 176px);
+    padding: 8px 12px;
+    overflow: hidden;
+  }
+
+  .probe-where {
+    margin: 2px 0 6px;
+  }
+
+  #probe dl {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  #probe dd:nth-of-type(odd) {
+    padding-right: 10px;
+  }
+
+  .track-head {
+    order: 1;
+    margin: 0;
+  }
+
+  .track-head span,
   .ticks {
     display: none;
+  }
+
+  #legend {
+    max-height: min(34vh, 100cqh - 190px);
+  }
+}
+
+/* Short and narrow at once: the map key takes a row of its own above the buttons. */
+@container stage (max-width: 700px) and (max-height: 430px) {
+  #legend {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  #tools {
+    grid-area: 2 / 2;
+  }
+
+  #status {
+    grid-area: 2 / 1;
+  }
+
+  .speed {
+    display: none;
+  }
+}
+
+/* ---- fingers ------------------------------------------------------------------------
+   Larger targets, and type of 16px in anything that takes a keyboard or opens a
+   picker, which is what keeps a phone from zooming the page in on it. */
+
+@media (pointer: coarse) {
+  :root {
+    --thumb: 26px;
+  }
+
+  .btn {
+    height: 40px;
+  }
+
+  .btn.icon {
+    width: 40px;
+  }
+
+  .seg button {
+    height: 34px;
+    padding: 0 11px;
+  }
+
+  .select select,
+  #toolbar .select select,
+  .speed .select select {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .toolbar-field .select {
+    width: 150px;
+  }
+
+  .seed input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .num {
+    font-size: 16px;
+  }
+
+  input[type='range'] {
+    height: 34px;
+  }
+
+  input[type='range']::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tabs {
+    height: 48px;
+  }
+
+  .menu button {
+    padding: 11px 12px;
+  }
+
+  #timeline .play {
+    width: 40px;
+    height: 40px;
+  }
+
+  .advanced summary {
+    padding: 8px 0;
+  }
+
+  #legend li {
+    padding-top: 5px;
+    padding-bottom: 5px;
   }
 }
 
@@ -1293,6 +1879,17 @@ input[type='range']::-moz-range-thumb {
   font-style: italic;
 }
 
+/* A name along its river or range: each letter is set and turned on its own. */
+.map-label[data-curved] {
+  will-change: auto;
+}
+
+.map-label[data-curved] > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
 /* A line that splits the Save menu into what reopens here and what is for other programs. */
 .menu-heading {
   margin: 6px 0 2px;
@@ -1322,4 +1919,596 @@ input[type='range']::-moz-range-thumb {
 .map-label[data-sight='delta'],
 .map-label[data-sight='lake'] {
   color: #b6e3ff;
+}
+
+/* Deposits: a mark and a name, tinted by what is dug there. */
+.map-label[data-kind='deposit'] {
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffc796;
+}
+
+.map-label[data-deposit='coal'] {
+  color: #d2d9e4;
+}
+
+.map-label[data-deposit='salt'] {
+  color: #f7f4ec;
+}
+
+/* ---- finding, reading up on and measuring the planet ----------------------------- */
+
+/* The layer over the top of the planet ends above the timeline, so a long card scrolls instead of running under it. */
+#stage-top {
+  bottom: var(--dock-clear, 106px);
+}
+
+#toolbar {
+  flex: none;
+}
+
+/* The row under the toolbar: a country's card or the measure tool on the left, the readout on the right. */
+.stage-panels {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: 8px;
+  min-height: 0;
+}
+
+.stage-panels #probe {
+  align-self: flex-start;
+  margin-left: auto;
+}
+
+/* As tall as what it says, and no taller than the row has room for. */
+#card,
+#ruler,
+#editor {
+  flex: none;
+  align-self: stretch;
+  width: 272px;
+  padding: 12px 14px 13px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 10px;
+  pointer-events: auto;
+}
+
+#ruler,
+#editor {
+  width: 252px;
+}
+
+/* The map key steps aside while a card is open, where the stage is wide enough to hold both. */
+@container stage (min-width: 701px) {
+  #stage:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden])) #legend {
+    margin-left: 280px;
+  }
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.card-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 680;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.card-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+
+.card-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: -3px -5px -3px 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink-soft);
+}
+
+.card-close:hover {
+  background: var(--raised-hi);
+  color: var(--ink);
+}
+
+.card-capital {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+/* A name that flies the view to its place. */
+.card-link {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--amber) 65%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.card-link:hover {
+  color: var(--amber);
+}
+
+.card-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px 14px;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-hi);
+  font-size: 12.5px;
+}
+
+/* One name in a list of names, with its comma. */
+.card-item {
+  white-space: nowrap;
+}
+
+.card-facts dt {
+  color: var(--ink-soft);
+}
+
+.card-facts dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-facts small,
+.card-note {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.card-note {
+  margin: 10px 0 0;
+}
+
+#card h3 {
+  margin: 14px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-hi);
+}
+
+.card-cities {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.card-cities li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-cities span {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.card-chips button {
+  height: 25px;
+  padding: 0 9px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 13px;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.card-chips button:hover {
+  background: var(--raised-hi);
+  border-color: color-mix(in srgb, var(--amber) 60%, var(--rule-hi));
+}
+
+.ruler-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 8px 0 0;
+  font-size: 13.5px;
+}
+
+.ruler-pair span {
+  color: var(--amber);
+}
+
+#ruler .btn {
+  width: 100%;
+  margin-top: 13px;
+}
+
+/* While the measure tool is out, the pointer picks towns; with the edit tool, names and spots. */
+#stage[data-measure] #view,
+#stage[data-edit] #view {
+  cursor: crosshair;
+}
+
+/* The small pencil beside a name on a country's card. */
+.card-edit {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  vertical-align: middle;
+}
+
+.card-edit:hover {
+  background: var(--raised-hi);
+  color: var(--amber);
+}
+
+.card-edit svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The edit tool: what was picked, what can be done with it, and the edits made so far. */
+.edit-pick {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-hi);
+}
+
+.edit-pick p {
+  margin: 0;
+}
+
+.edit-name {
+  font-size: 13.5px;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+
+.edit-pick input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 7px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.edit-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+/* A country's name can be long: these buttons wrap instead of running out of the panel. */
+#editor .btn {
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding: 5px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#editor h3 {
+  margin: 14px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-hi);
+}
+
+.edit-list {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 9px;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.edit-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.edit-list span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.edit-list .card-close {
+  margin: 0 -5px 0 0;
+}
+
+.edit-list .card-close:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+.edit-list .card-close svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* The name of a place the search flew to, beside its ring. */
+#pin[data-label]:not([data-label=''])::after {
+  content: attr(data-label);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 8px);
+  padding: 3px 8px;
+  background: var(--glass);
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--rule-hi));
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 650;
+  color: var(--ink);
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+/* The search box lies over the toolbar while it is open. */
+#finder {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 12;
+  width: min(430px, calc(100% - 20px));
+  padding: 6px;
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 11px;
+  box-shadow: 0 16px 38px rgb(0 0 0 / 0.55);
+  transform: translateX(-50%);
+}
+
+.finder-box {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  background: var(--panel);
+  border: 1px solid var(--rule-hi);
+  border-radius: 7px;
+  color: var(--ink-soft);
+}
+
+.finder-box:focus-within {
+  border-color: var(--amber);
+}
+
+.finder-box span {
+  display: grid;
+}
+
+.finder-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.finder-box input::placeholder {
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+.finder-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink-soft);
+}
+
+.finder-close:hover {
+  background: var(--raised-hi);
+  color: var(--ink);
+}
+
+#finder ul {
+  max-height: min(360px, calc(100cqh - 120px));
+  margin: 5px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#finder li {
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#finder li[aria-selected='true'] {
+  background: var(--on);
+}
+
+#finder li b {
+  display: block;
+  font-weight: 620;
+}
+
+#finder li small {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finder-note {
+  margin: 0;
+  padding: 9px 10px 5px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+/* The preset in use is ticked. */
+.menu button[aria-checked='true'] b::after {
+  content: '✓';
+  margin-left: 8px;
+  color: var(--amber);
+}
+
+.menu > .menu-heading:first-child {
+  margin-top: 0;
+  padding-top: 5px;
+  border-top: 0;
+}
+
+#preset-menu {
+  width: 310px;
+}
+
+/* On a narrow stage there is room for one panel: a card or the measure tool takes the readout's place. */
+@container stage (max-width: 700px) {
+  #card,
+  #ruler,
+  #editor {
+    width: min(272px, 100%);
+  }
+
+  .stage-panels:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden])) #probe {
+    display: none;
+  }
+}
+
+/* A short stage: the timeline takes one line, so the card may reach further down. */
+@container stage (max-height: 430px) {
+  #stage-top {
+    bottom: 64px;
+  }
+
+  #finder {
+    top: 8px;
+  }
+}
+
+/* A phone held upright: Find joins the second row of the top bar, and the preset list rises from the bottom like the Save menu. */
+@media (max-width: 640px) {
+  #find {
+    order: 2;
+  }
+
+  #preset-menu {
+    width: auto;
+  }
+}
+
+@media (max-width: 900px) {
+  #find,
+  #presets {
+    gap: 3px;
+    padding: 0 9px;
+  }
+}
+
+@media (pointer: coarse) {
+  .card-close,
+  .finder-close {
+    width: 36px;
+    height: 36px;
+  }
+
+  .card-edit {
+    width: 34px;
+    height: 34px;
+  }
+
+  .edit-pick input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  #editor .btn {
+    min-height: 40px;
+  }
+
+  .card-chips button {
+    height: 34px;
+    padding: 0 12px;
+  }
+
+  .card-cities {
+    gap: 11px;
+  }
+
+  .finder-box {
+    height: 44px;
+  }
+
+  .finder-box input {
+    font-size: 16px;
+  }
+
+  #finder li {
+    padding: 10px 10px;
+  }
 }

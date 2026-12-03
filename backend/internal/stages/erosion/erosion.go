@@ -32,7 +32,7 @@ func (Stage) Name() string   { return "erosion" }
 func (Stage) Version() int   { return 3 }
 func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
-	return []string{"erosionIterations", "erodibility", "erosionM", "talusAngle"}
+	return []string{"planetRadius", "erosionIterations", "erodibility", "erosionM", "talusAngle", "seaLevelShift"}
 }
 
 const (
@@ -81,12 +81,19 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	ocean := sl.Ocean
 	sea := float64(sl.SeaLevel)
 
+	radiusKm := p.RadiusKm()
+
 	if p.ErosionIterations == 0 {
-		return &world.Erosion{Level: sf.Level, Elevation: append([]float32(nil), sf.Elevation...),
-			SeaLevel: sl.SeaLevel, Ocean: append([]uint8(nil), ocean...), LandFrac: sl.LandFrac, Basis: sl.Basis}, nil
+		out := &world.Erosion{Level: sf.Level, Elevation: append([]float32(nil), sf.Elevation...),
+			SeaLevel: sl.SeaLevel, Ocean: append([]uint8(nil), ocean...), LandFrac: sl.LandFrac, Basis: sl.Basis,
+			RadiusKm: radiusKm}
+		if shiftSea(g, out, p.SeaLevelShift) {
+			out.Basis = climate.BuildBasis(sf.Level, out.Ocean)
+		}
+		return out, nil
 	}
 
-	const r2 = geo.EarthRadiusKm * geo.EarthRadiusKm
+	r2 := radiusKm * radiusKm
 	rock := rockErodibility(g, dr, p.MasterSeed())
 	h := make([]float64, n)
 	weight := make([]float64, n)  // runoff-weighted cell area, km² at 1000 mm/yr
@@ -165,7 +172,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		par.For(n, func(lo, hi int) {
 			for i := lo; i < hi; i++ {
 				if r := rec[i]; r >= 0 {
-					lenKm[i] = geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
+					lenKm[i] = geo.Dist(g.Pos[i], g.Pos[r]) * radiusKm
 				}
 			}
 		})
@@ -257,7 +264,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			o := int(g.NbrOff[i])
 			best, bestDrop, bestLen := int32(-1), 0.0, 0.0
 			for k, j := range g.Neighbors(i) {
-				lenM := float64(g.Dist[o+k]) * geo.EarthRadiusKm * 1000
+				lenM := float64(g.Dist[o+k]) * radiusKm * 1000
 				if drop := h[i] - h[j] - talus*lenM; drop > bestDrop {
 					best, bestDrop, bestLen = j, drop, lenM
 				}
@@ -290,7 +297,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 
 	// Fill the shallow pits that are left; deeper ones stay to become lakes.
 	fl := flooder.Flood(h, floodEps)
-	out := &world.Erosion{Level: sf.Level, Elevation: make([]float32, n)}
+	out := &world.Erosion{Level: sf.Level, Elevation: make([]float32, n), RadiusKm: radiusKm}
 	for i := range h {
 		if ocean[i] == 0 {
 			if d := fl.Filled[i] - h[i]; d > 0 && d < shallowPit {
@@ -302,7 +309,22 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	// 9. Re-fit sea level so land % stays exact. Fjords cut below the sea
 	// flood here, and a delta that reached the surface becomes land.
 	out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandPct)
+	// 10. The sea level change, on the finished terrain.
+	shiftSea(g, out, p.SeaLevelShift)
 	out.Basis = climate.BuildBasis(sf.Level, out.Ocean)
 	progress(1, "done")
 	return out, ctx.Err()
+}
+
+// shiftSea is the sea level change: it moves the sea by shift metres on the
+// finished terrain and redoes the ocean mask and the land fraction, which
+// then no longer matches land %. It reports whether anything moved: a shift
+// of 0 leaves everything as it is. The current basis is the caller's to redo.
+func shiftSea(g *grid.Grid, out *world.Erosion, shift float64) bool {
+	if shift == 0 {
+		return false
+	}
+	out.SeaLevel += float32(shift)
+	out.Ocean, out.LandFrac = sealevel.Mask(g, out.Elevation, out.SeaLevel)
+	return true
 }

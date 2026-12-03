@@ -1,10 +1,12 @@
 // Package koppen sorts every place into a Köppen–Geiger climate class.
 //
-// Köppen's rules read monthly normals. The climate stage stores less: the mean
-// temperature and the rain of each half-year, and the warmest and the coldest
-// month. The missing months are filled in with a sine through what is known,
-// which is how a seasonal cycle mostly runs. That puts a place in the right
-// class except close to a boundary that turns on one dry month.
+// Köppen's rules read monthly normals. The final climate has them, and
+// ClassifyMonths applies the rules as written (Peel et al., 2007). The climate
+// before erosion stores less: the mean temperature and the rain of each
+// half-year, and the warmest and the coldest month. Classify fills in the
+// missing months with a sine through what is known, which is how a seasonal
+// cycle mostly runs. That puts a place in the right class except close to a
+// boundary that turns on one dry month.
 package koppen
 
 import (
@@ -180,9 +182,132 @@ func Classify(tA, tB, tWarm, tCold, pA, pB float64) uint8 {
 	return [3][4]uint8{{Dsa, Dsb, Dsc, Dsd}, {Dwa, Dwb, Dwc, Dwd}, {Dfa, Dfb, Dfc, Dfd}}[season][heat]
 }
 
-// Layer classifies every cell of a climate.
+// ClassifyMonths returns the class of one place from its twelve months: mean
+// temperatures in °C and rain in mm. Months 1…6 (counting from 0) are one
+// half-year and the other six the other; summer is the warmer of the two.
+func ClassifyMonths(t, p [12]float64) uint8 {
+	inFirst := func(m int) bool { return m >= 1 && m <= 6 }
+	tWarm, tCold := math.Inf(-1), math.Inf(1)
+	tYear, tFirst, pYear := 0.0, 0.0, 0.0
+	above10 := 0
+	for m := range t {
+		p[m] = math.Max(p[m], 0)
+		tWarm, tCold = math.Max(tWarm, t[m]), math.Min(tCold, t[m])
+		tYear += t[m]
+		pYear += p[m]
+		if inFirst(m) {
+			tFirst += t[m]
+		}
+		if t[m] >= 10 {
+			above10++
+		}
+	}
+	if tWarm < 10 {
+		if tWarm > 0 {
+			return ET
+		}
+		return EF
+	}
+	tMean := tYear / 12
+	summerFirst := tFirst >= tYear-tFirst
+
+	// Rain of the summer and of the winter, and the driest and the wettest
+	// month of each.
+	pSummer, pWinter := 0.0, 0.0
+	summerDry, winterDry := math.Inf(1), math.Inf(1)
+	summerWet, winterWet := 0.0, 0.0
+	for m := range p {
+		if inFirst(m) == summerFirst {
+			pSummer += p[m]
+			summerDry, summerWet = math.Min(summerDry, p[m]), math.Max(summerWet, p[m])
+		} else {
+			pWinter += p[m]
+			winterDry, winterWet = math.Min(winterDry, p[m]), math.Max(winterWet, p[m])
+		}
+	}
+	driest := math.Min(summerDry, winterDry)
+
+	// Dry climates: less rain than the warmth can evaporate. Rain that falls
+	// in the warm season counts for less.
+	threshold := 20 * tMean
+	switch {
+	case pWinter >= 0.7*pYear:
+	case pSummer >= 0.7*pYear:
+		threshold += 280
+	default:
+		threshold += 140
+	}
+	if pYear < threshold {
+		hot := tMean >= 18
+		switch {
+		case pYear < 0.5*threshold && hot:
+			return BWh
+		case pYear < 0.5*threshold:
+			return BWk
+		case hot:
+			return BSh
+		}
+		return BSk
+	}
+
+	if tCold >= 18 {
+		switch {
+		case driest >= 60:
+			return Af
+		case driest >= 100-pYear/25:
+			return Am
+		}
+		return Aw
+	}
+
+	// 0: hot summer, 1: warm summer, 2: cold summer, 3: severe winter.
+	heat := 2
+	switch {
+	case tWarm >= 22:
+		heat = 0
+	case above10 >= 4:
+		heat = 1
+	case tCold < -38:
+		heat = 3
+	}
+	// 0: dry summer, 1: dry winter, 2: no dry season. A place that is both
+	// goes by the season with less rain.
+	drySummer := summerDry < 40 && summerDry < winterWet/3
+	dryWinter := winterDry < summerWet/10
+	if drySummer && dryWinter {
+		drySummer = pSummer < pWinter
+		dryWinter = !drySummer
+	}
+	season := 2
+	switch {
+	case drySummer:
+		season = 0
+	case dryWinter:
+		season = 1
+	}
+	if tCold > 0 {
+		// The temperate group has no severe-winter class.
+		return [3][3]uint8{{Csa, Csb, Csc}, {Cwa, Cwb, Cwc}, {Cfa, Cfb, Cfc}}[season][min(heat, 2)]
+	}
+	return [3][4]uint8{{Dsa, Dsb, Dsc, Dsd}, {Dwa, Dwb, Dwc, Dwd}, {Dfa, Dfb, Dfc, Dfd}}[season][heat]
+}
+
+// Layer classifies every cell of a climate: from its months where it has
+// them, else from its half-years.
 func Layer(c *world.Climate) []uint8 {
 	out := make([]uint8, len(c.TempA))
+	if len(c.TempMonth) == 12 && len(c.PrecipMonth) == 12 {
+		par.For(len(out), func(lo, hi int) {
+			for i := lo; i < hi; i++ {
+				var t, p [12]float64
+				for m := range t {
+					t[m], p[m] = float64(c.TempMonth[m][i]), float64(c.PrecipMonth[m][i])
+				}
+				out[i] = ClassifyMonths(t, p)
+			}
+		})
+		return out
+	}
 	par.For(len(out), func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			out[i] = Classify(float64(c.TempA[i]), float64(c.TempB[i]), float64(c.TempWarm[i]), float64(c.TempCold[i]),

@@ -13,6 +13,9 @@ export interface Projector {
 
 const wrap = (lon: number) => ((((lon + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
 
+/** Whether the stretch between two longitudes crosses the edge of a flat map centred on lon0. Radians. */
+export const crossesEdge = (lonA: number, lonB: number, lon0: number): boolean => Math.abs(wrap(lonA - lon0) - wrap(lonB - lon0)) > Math.PI;
+
 /** elevation(lon, lat) is the displacement the globe shader applies, as a fraction of the radius. */
 export function globeProjector(elevation: (lon: number, lat: number) => number): Projector {
   return {
@@ -31,7 +34,7 @@ export function globeProjector(elevation: (lon: number, lat: number) => number):
 export function mapProjector(projection: Projection, lon0: number): Projector {
   return {
     depth: false,
-    jump: (a, b) => Math.abs(wrap(a - lon0) - wrap(b - lon0)) > Math.PI,
+    jump: (a, b) => crossesEdge(a, b, lon0),
     place(lon, lat, _lift, out, offset) {
       const [x, y] = project(projection, wrap(lon - lon0), lat);
       out[offset] = x;
