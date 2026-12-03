@@ -136,13 +136,13 @@ const trim = (v: string | number | undefined, digits: number): string => n(v, di
 export function summarize(id: string, p: ParamValues, customBiomes: boolean): string {
   switch (id) {
     case 'supercontinent':
-      return `${trim(p.landPct, 1)}% land · ${n(p.cratonCount)} cratons`;
+      return `${trim(p.landPct, 1)}% land${Number(p.holdSeaLevel) ? ' at the start' : ''} · ${n(p.cratonCount)} cratons`;
     case 'plates':
       return `${n(p.continentalPlates)} + ${n(p.oceanicPlates)} plates · ${trim(p.speedMin, 1)}–${trim(p.speedMax, 1)} cm/yr`;
     case 'drift':
       return `${n(p.driftSteps)} steps · ${trim(Number(p.driftSteps) * Number(p.myrPerStep), 1)} Myr`;
     case 'surface':
-      return `Level ${n(p.surfaceLevel)} · sea level for ${trim(p.landPct, 1)}% land`;
+      return Number(p.holdSeaLevel) ? `Level ${n(p.surfaceLevel)} · sea level held from the start` : `Level ${n(p.surfaceLevel)} · sea level for ${trim(p.landPct, 1)}% land`;
     case 'climate':
       return `${trim(p.axialTilt, 1)}° tilt · star ${n(p.starStrength, 2)}×`;
     case 'erosion':

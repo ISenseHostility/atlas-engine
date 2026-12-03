@@ -33,7 +33,7 @@ func (Stage) Version() int   { return 5 }
 func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "erosionIterations", "erodibility", "erosionM", "talusAngle", "seaLevelShift",
-		"lakeEvaporation"}
+		"lakeEvaporation", "holdSeaLevel"}
 }
 
 const (
@@ -316,9 +316,15 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		}
 		out.Elevation[i] = float32(h[i])
 	}
-	// 9. Re-fit sea level so land % stays exact. Fjords cut below the sea
-	// flood here, and a delta that reached the surface becomes land.
-	out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandPct)
+	// 9. Re-fit sea level so land % stays exact, or keep the held one. Either
+	// way fjords cut below the sea flood here, and a delta that reached the
+	// surface becomes land.
+	if p.HoldSeaLevel != 0 {
+		out.SeaLevel = sl.SeaLevel
+		out.Ocean, out.LandFrac = sealevel.Mask(g, out.Elevation, out.SeaLevel)
+	} else {
+		out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandPct)
+	}
 	// 10. The sea level change, on the finished terrain.
 	shiftSea(g, out, p.SeaLevelShift)
 	out.Basis = climate.BuildBasis(sf.Level, out.Ocean)

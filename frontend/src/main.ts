@@ -196,7 +196,7 @@ async function boot(): Promise<void> {
     textureSize: 2048,
   };
   const viewDefaults: ViewState = { ...view };
-  const world = { keys: {} as Record<string, string>, manifests: new Map<string, Manifest>(), liveMyr: [] as number[] };
+  const world = { keys: {} as Record<string, string>, manifests: new Map<string, Manifest>(), liveMyr: [] as number[], liveSea: [] as number[] };
   let plan: Plan | null = null;
   let job: { id: string; stop: () => void; started: number } | null = null;
   let frameIndex: number | null = null;
@@ -1183,7 +1183,7 @@ async function boot(): Promise<void> {
   });
   el('find').addEventListener('click', () => (finder.isOpen ? finder.close() : finder.open()));
 
-  /** Sea level for a live drift frame: the height that leaves the target land share above water. */
+  /** Sea level for a live drift frame the server sent no level with: the height that leaves the target land share above water. */
   function estimateSea(layer: Layer): number {
     const bins = new Float64Array(700);
     let total = 0;
@@ -1230,6 +1230,7 @@ async function boot(): Promise<void> {
       source = 'frame';
       elevationURL = api.frameURL(world.keys.drift, frameIndex!, 'elevation');
       if (driftFrames) sea = driftFrames.seaLevel[frameIndex!];
+      else sea = world.liveSea[frameIndex!] ?? Number.NaN;
     } else {
       source = ['erosion', 'surface', 'drift', 'plates', 'supercontinent'].find((s) => manifest(s)) ?? '';
       if (!source) return;
@@ -1269,7 +1270,10 @@ async function boot(): Promise<void> {
           dataURL = layerURL('climate', monthLayer('temperature', month));
           dataInfo = { min: -80, max: 80, log: false };
         }
-        const title = month === null ? 'Height above sea level' : `Height above sea level · snow and sea ice of month ${month + 1}`;
+        // How much of the planet is land: exactly land %, unless the sea level was held from the start.
+        const landPct = (manifest(source === 'surface' ? 'sealevel' : source)?.stats as { landPct?: number } | undefined)?.landPct;
+        const land = landPct === undefined ? '' : ` · ${landPct.toFixed(1)}% land`;
+        const title = month === null ? `Height above sea level${land}` : `Height above sea level · snow and sea ice of month ${month + 1}`;
         drawLegend = () =>
           // Colour stops sit where landColor() in shading.glsl puts them, on a 0 to 6 km scale.
           legend.ramp(title, ['#547f45 0%', '#80994f 5%', '#bdb370 15%', '#a1825e 30%', '#85706a 53%', '#dbdbdb 80%', '#f7f7f7 100%'], ['coast', '2 km', '4 km', '6 km']);
@@ -1793,6 +1797,7 @@ async function boot(): Promise<void> {
       }
       case 'frame':
         world.liveMyr[e.n] = e.myr;
+        world.liveSea[e.n] = e.seaLevel ?? Number.NaN;
         timeline.setFrames([...world.liveMyr], true);
         timelineMode = timeline.mode;
         frameIndex = e.n;
@@ -1840,6 +1845,7 @@ async function boot(): Promise<void> {
   function dropLiveFrames(): void {
     frameIndex = null;
     world.liveMyr = [];
+    world.liveSea = [];
     const kept = manifest('drift')?.frames?.myr ?? [];
     timeline.setFrames(kept, false);
     timeline.showFinal();
@@ -1874,6 +1880,7 @@ async function boot(): Promise<void> {
       adopt(started.keys);
       pending = recipe;
       world.liveMyr = [];
+      world.liveSea = [];
       frameIndex = null;
       setBusy(true);
       setStatus('');

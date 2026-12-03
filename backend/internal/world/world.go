@@ -146,8 +146,11 @@ type Frame struct {
 	Elevation []int16
 	Plate     []uint16
 	Crust     []uint8
-	SeaLevel  float32 // provisional, for display only
+	SeaLevel  float32 // provisional, for display only; the held one when the sea level is held
 }
+
+// Sea is the frame's sea level, sent along with a live frame.
+func (f *Frame) Sea() float32 { return f.SeaLevel }
 
 type DriftStats struct {
 	Substeps       int     `json:"substeps"`
