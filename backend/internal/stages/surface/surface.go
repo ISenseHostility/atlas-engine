@@ -13,6 +13,7 @@ import (
 	"planet/internal/par"
 	"planet/internal/pipeline"
 	"planet/internal/rng"
+	"planet/internal/sculpt"
 	"planet/internal/world"
 )
 
@@ -22,7 +23,7 @@ func (Stage) Name() string   { return "surface" }
 func (Stage) Version() int   { return 3 }
 func (Stage) Deps() []string { return []string{"drift"} }
 func (Stage) ParamKeys() []string {
-	return []string{"surfaceLevel", "detailAmplitude", "detailOctaves", "coastDetail"}
+	return []string{"surfaceLevel", "detailAmplitude", "detailOctaves", "coastDetail", "sketch", "brushes"}
 }
 
 const (
@@ -103,6 +104,14 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		return e
 	}
 
+	// What was drawn by hand: a land sketch, and brush strokes.
+	sketch, err := sculpt.ParseSketch(p.Sketch)
+	if err != nil {
+		sketch = nil
+	}
+	brushes := sculpt.PrepareBrushes(p.Brushes)
+	crest := noise.New(rng.Derive(seed, "surface/brush"))
+
 	out := &world.Surface{Level: level, Elevation: make([]float32, gs.N)}
 	par.For(gs.N, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
@@ -140,6 +149,15 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 				h += amp * n * (200 + 500*smoothstep(0, 2500, rel))
 				if m := smoothstep(500, 3000, rel); m > 0 {
 					h += amp * 900 * m * (ridge.Ridged(pos, 16, 5, 2, 0.5) - 0.45)
+				}
+			}
+			if sketch != nil || brushes != nil {
+				lon, lat := geo.LonLat(pos)
+				if sketch != nil {
+					h = sketch.Shape(h, float64(dr.SeaLevel), lon, lat)
+				}
+				if brushes != nil {
+					h += brushes.Offset(pos, crest.Ridged(pos, 30, 4, 2, 0.5))
 				}
 			}
 			out.Elevation[i] = float32(h)

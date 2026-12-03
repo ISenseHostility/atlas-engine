@@ -263,6 +263,24 @@ func (r *Runner) run(ctx context.Context, j *Job) {
 	start := time.Now()
 	memo := map[string]Output{}
 	_, err = r.ensure(ctx, j, j.Through, memo)
+	// Side stages (hazards, trade) feed nothing the target reads, so it does
+	// not pull them in: run them too, every one that comes before it. The
+	// target's own ancestors are left alone: ensure skipped those because a
+	// later stage was cached.
+	ancestors := r.pipe.Ancestors(j.Through)
+	for _, name := range r.pipe.Order() {
+		if err != nil || name == j.Through {
+			break
+		}
+		if ancestors[name] {
+			continue
+		}
+		if _, seen := memo[name]; !seen {
+			if _, ok := r.cache.Get(j.Keys[name]); !ok {
+				_, err = r.ensure(ctx, j, name, memo)
+			}
+		}
+	}
 	if err == nil {
 		// ensure stops at the first cached stage, so stages upstream of it
 		// were never visited. Announce the ones that are cached: the client

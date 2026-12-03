@@ -128,6 +128,15 @@ func main() {
 			for _, s := range o.Sites {
 				fmt.Printf("  site       %-5s %-7s %7.1f° %6.1f°  richness %.3f\n", s.Kind, s.What, s.Lon, s.Lat, s.Richness)
 			}
+		case *world.Faiths:
+			fmt.Printf("faiths: %+v\n", o.Stats)
+			for _, f := range o.Faiths {
+				fmt.Printf("  faith      %-32s from %-2d %5d years ago %12.0f people\n", f.Name, f.Parent, f.YearsAgo, f.People)
+			}
+		case *world.Trade:
+			fmt.Printf("trade: %+v\n", o.Stats)
+		case *world.Nature:
+			fmt.Printf("nature: %+v\n", o.Stats)
 		case *world.Countries:
 			fmt.Printf("countries: %+v\n", o.Stats)
 			for _, c := range o.Cultures {

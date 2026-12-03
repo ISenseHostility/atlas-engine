@@ -28,6 +28,7 @@ import (
 
 	"planet/internal/export"
 	"planet/internal/grid"
+	"planet/internal/heraldry"
 	"planet/internal/koppen"
 	"planet/internal/pipeline"
 	"planet/internal/planetfile"
@@ -57,6 +58,8 @@ type Server struct {
 	// Link pictures are drawn one world at a time, with a short line behind it.
 	picturing chan struct{}
 	pictures  atomic.Int32
+	// The seed explorer looks at one world at a time.
+	exploring chan struct{}
 	// The regional zoom's last few regions.
 	regions *regions
 
@@ -80,7 +83,7 @@ func New(runner *pipeline.Runner, static fs.FS, logger *log.Logger) *Server {
 		logger = log.New(io.Discard, "", 0)
 	}
 	return &Server{runner: runner, static: static, log: logger, MaxUpload: 100 << 20, importing: make(chan struct{}, 1),
-		picturing: make(chan struct{}, 1), PictureTimeout: time.Minute, regions: newRegions()}
+		picturing: make(chan struct{}, 1), exploring: make(chan struct{}, 1), PictureTimeout: time.Minute, regions: newRegions()}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -99,11 +102,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/rivers", s.rivers)
 	mux.HandleFunc("GET /api/stages/{key}/roads", s.roads)
 	mux.HandleFunc("GET /api/stages/{key}/route", s.route)
+	mux.HandleFunc("GET /api/stages/{key}/climate", s.climate)
+	mux.HandleFunc("GET /api/stages/{key}/flags/{id}", s.flag)
 	mux.HandleFunc("GET /api/preview.png", s.preview)
+	mux.HandleFunc("POST /api/explore", s.explore)
 	mux.HandleFunc("GET /api/export", s.export)
 	mux.HandleFunc("GET /api/export/heightmap", s.exportHeightmap)
 	mux.HandleFunc("GET /api/export/vector", s.exportVector)
 	mux.HandleFunc("GET /api/export/atlas", s.exportAtlas)
+	mux.HandleFunc("GET /api/export/gazetteer", s.exportGazetteer)
 	mux.HandleFunc("POST /api/import", s.importFile)
 	mux.HandleFunc("POST /api/regions", s.startRegion)
 	mux.HandleFunc("GET /api/regions/{id}", s.regionSummary)
@@ -310,6 +317,13 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		m["level"], m["stats"] = o.Level, o.Stats
 	case *world.Resources:
 		m["level"], m["stats"], m["resources"] = o.Level, o.Stats, world.ResourceTable
+	case *world.Faiths:
+		m["level"], m["stats"] = o.Level, o.Stats
+		m["faiths"] = map[string]any{"faiths": o.Faiths, "steps": o.Steps, "countries": o.Countries}
+	case *world.Trade:
+		m["stats"], m["trade"], m["goods"] = o.Stats, o, world.TradeGoods
+	case *world.Nature:
+		m["level"], m["stats"], m["hazards"], m["ecosystems"] = o.Level, o.Stats, world.HazardTable, world.EcoTable
 	case *world.Countries:
 		m["level"], m["countries"], m["stats"] = o.Level, o.Table, o.Stats
 		m["cities"] = o.Cities
@@ -694,7 +708,7 @@ func (s *Server) exportVector(w http.ResponseWriter, r *http.Request) {
 // paper as an SVG sized in mm.
 func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	o := export.AtlasOptions{Style: q.Get("style"), Paper: q.Get("paper"), Orient: q.Get("orient"), Title: q.Get("title")}
+	o := export.AtlasOptions{Style: q.Get("style"), Paper: q.Get("paper"), Orient: q.Get("orient"), Title: q.Get("title"), Flags: q.Get("flags") == "1"}
 	if v := q.Get("hexes"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -728,7 +742,15 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
 		return
 	}
-	svg, err := export.Atlas(export.NewAtlasWorld(p.Seed, er, hy, bi, co), o)
+	aw := export.NewAtlasWorld(p.Seed, er, hy, bi, co)
+	if o.Flags {
+		lands := heraldry.CountryLands(co, bi)
+		aw.Flags = make([]string, len(co.Table))
+		for k := range co.Table {
+			aw.Flags[k] = heraldry.Decide(heraldry.ForCountry(p.MasterSeed(), co, lands, k)).Inner()
+		}
+	}
+	svg, err := export.Atlas(aw, o)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

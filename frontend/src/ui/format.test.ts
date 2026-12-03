@@ -75,20 +75,23 @@ describe('stage summaries', () => {
 
 describe('what a server without the resources stage shows', () => {
   const old = ['supercontinent', 'plates', 'drift', 'surface', 'sealevel', 'climate1', 'erosion', 'climate', 'hydrology', 'biomes', 'habitability', 'countries'];
-  const now = [...old.slice(0, -1), 'resources', 'countries', 'history'];
+  const now = [...old.slice(0, -1), 'resources', 'countries', 'nature', 'trade', 'history', 'faiths'];
 
   it('has the Resources step between habitability and countries, where the server runs it', () => {
     const ids = groupsFor(now).map((g) => g.id);
     expect(ids).toEqual(GROUPS.map((g) => g.id));
-    expect(ids.slice(-4)).toEqual(['habitability', 'resources', 'countries', 'history']);
+    expect(ids.slice(-7)).toEqual(['habitability', 'resources', 'countries', 'nature', 'trade', 'history', 'faiths']);
   });
 
   it('leaves the step out on an older server, and keeps every other', () => {
     const ids = groupsFor(old).map((g) => g.id);
     expect(ids).not.toContain('resources');
-    // Nor has it the history, which came later still.
+    // Nor has it the history or the hazards, which came later still.
     expect(ids).not.toContain('history');
-    expect(ids).toHaveLength(GROUPS.length - 2);
+    expect(ids).not.toContain('nature');
+    expect(ids).not.toContain('trade');
+    expect(ids).not.toContain('faiths');
+    expect(ids).toHaveLength(GROUPS.length - 5);
     // A step that covers two stages stays while the server runs one of them.
     expect(groupsFor(['sealevel']).map((g) => g.id)).toEqual(['surface']);
   });
@@ -97,6 +100,7 @@ describe('what a server without the resources stage shows', () => {
     const at = LAYERS.findIndex(([id]) => id === 'resources');
     expect(LAYERS[at - 1][0]).toBe('population');
     expect(layersFor(now)).toEqual(LAYERS);
-    expect(layersFor(old).map(([id]) => id)).toEqual(LAYERS.map(([id]) => id).filter((id) => id !== 'resources'));
+    const later = ['resources', 'hazards', 'ecosystems', 'religion'];
+    expect(layersFor(old).map(([id]) => id)).toEqual(LAYERS.map(([id]) => id).filter((id) => !later.includes(id)));
   });
 });

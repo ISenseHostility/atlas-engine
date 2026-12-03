@@ -39,6 +39,9 @@ type AtlasOptions struct {
 	BBox  *[4]float64
 	Hexes int    // hex columns across the map; 0 for 40
 	Title string // "" for the seed
+	// Flags sets each country's flag over its name, where the world comes
+	// with flags (AtlasWorld.Flags).
+	Flags bool
 }
 
 // AtlasWorld is what an atlas page is drawn from.
@@ -49,6 +52,9 @@ type AtlasWorld struct {
 	Biome     []uint8
 	Biomes    []world.BiomeDef
 	RadiusKm  float64
+	// Flags holds each country's flag, by its row in the country table, as
+	// the shapes of a 60 × 40 picture (heraldry's Design.Inner); nil for none.
+	Flags []string
 }
 
 // ErrNoWorld is what Atlas answers for options that are fine but no world
@@ -802,11 +808,29 @@ func (d *atlasDraw) countryLabels(b *strings.Builder) {
 			}
 			for _, dy := range []float64{0, -0.9, 0.9, -1.8, 1.8} {
 				if d.pointLabel(b, styleCountry, c.Name, x, y+(0.35+dy)*s, s, "middle") {
+					d.flagOver(b, i, x, y+(0.35+dy)*s, s)
 					break tries
 				}
 			}
 		}
 	}
+}
+
+// flagOver sets the flag of the country in row i over its name, written at
+// (x, y) in the given size, if the page asks for flags and there is room.
+func (d *atlasDraw) flagOver(b *strings.Builder, i int, x, y, size float64) {
+	if !d.o.Flags || i >= len(d.aw.Flags) || d.aw.Flags[i] == "" {
+		return
+	}
+	fw := math.Max(1.6*size, 3.2*d.pg.u)
+	fh := fw * 2 / 3
+	fx, fy := x-fw/2, y-0.78*size-0.35*size-fh
+	bx := box{fx, fy, fx + fw, fy + fh}
+	if !d.place.fits(bx) {
+		return
+	}
+	d.place.take(bx)
+	fmt.Fprintf(b, `<g class="flag" transform="translate(%s %s) scale(%s)">%s</g>`+"\n", mm(fx), mm(fy), strconv.FormatFloat(fw/60, 'g', 5, 64), d.aw.Flags[i])
 }
 
 // ---- the hand-drawn page ------------------------------------------------------

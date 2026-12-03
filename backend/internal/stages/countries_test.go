@@ -267,7 +267,7 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 	edited := base
 	edited.Edits = `{"names":{"c1":"Monora"}}`
 	for stage, k := range pipe.Keys(edited) {
-		if changed := k0[stage] != k; changed != (stage == "countries" || stage == "history") {
+		if changed := k0[stage] != k; changed != (stage == "countries" || stage == "trade" || stage == "history" || stage == "faiths") {
 			t.Fatalf("stage %s: key changed = %v after a hand edit", stage, changed)
 		}
 	}
@@ -280,7 +280,7 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 		for _, v := range []float64{spec.Min, spec.Max} {
 			k1 := pipe.Keys(with(t, base, spec.Key, v))
 			for stage := range k0 {
-				if changed := k0[stage] != k1[stage]; changed != (stage == "countries" || stage == "history") {
+				if changed := k0[stage] != k1[stage]; changed != (stage == "countries" || stage == "trade" || stage == "history" || stage == "faiths") {
 					t.Fatalf("stage %s: key changed = %v after setting %s to %v", stage, changed, spec.Key, v)
 				}
 			}

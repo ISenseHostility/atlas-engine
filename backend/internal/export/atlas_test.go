@@ -296,3 +296,37 @@ func TestPlacerKeepsNamesApart(t *testing.T) {
 		t.Error("the placer lets names overlap, spill off the frame, or refuses one that only touches")
 	}
 }
+
+func TestAtlasFlagsOverCountryNames(t *testing.T) {
+	aw := atlasWorld()
+	if len(aw.Countries.Table) == 0 {
+		t.Skip("the test world has no countries")
+	}
+	flag := `<rect width="60" height="40" fill="#c0262d"/>`
+	// The test world's names stand at the edge of the map: move them in.
+	co := *aw.Countries
+	co.Table = append([]world.CountryInfo(nil), co.Table...)
+	for k := range co.Table {
+		co.Table[k].LabelLon, co.Table[k].LabelLat = -120+float64(k)*70, 20
+	}
+	aw.Countries = &co
+	for _, style := range []string{StyleParchment, StyleInk, StyleHex} {
+		plain, _ := Atlas(aw, AtlasOptions{Style: style, Paper: "a2"})
+		if bytes.Contains(plain, []byte(`class="flag"`)) {
+			t.Fatalf("%s: flags without asking", style)
+		}
+		aw.Flags = make([]string, len(aw.Countries.Table))
+		for k := range aw.Flags {
+			aw.Flags[k] = flag
+		}
+		with, err := Atlas(aw, AtlasOptions{Style: style, Paper: "a2", Flags: true})
+		aw.Flags = nil
+		if err != nil {
+			t.Fatal(err)
+		}
+		wellFormed(t, with)
+		if n := bytes.Count(with, []byte(`class="flag"`)); n == 0 {
+			t.Fatalf("%s: no flag set over any of %d countries", style, len(aw.Countries.Table))
+		}
+	}
+}

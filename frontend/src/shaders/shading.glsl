@@ -31,6 +31,17 @@ uniform float uSelected;    // country id in uBorder to outline, -1 for none
 uniform vec3 uSun;          // unit vector toward the star, world space
 uniform float uSunAmount;   // globe: 0 = evenly lit, 1 = full day and night
 uniform float uNight;       // 1 = a dark night side with a sharp edge and the lights of the towns
+uniform float uCvd;         // 1 = the colour-blind safe ramps
+uniform sampler2D uPatternAtlas; // 4 × 4 glyph tiles, white on clear (alpha)
+uniform sampler2D uPatternMap;   // 256×1: glyph index + 1 per category id in R, 0 for none
+uniform float uPatterns;    // 1 = lay the glyphs over category layers
+uniform float uPatternScale; // glyph tiles per degree at the middle of the view
+uniform float uClouds;      // 1 = draw clouds
+uniform sampler2D uCloudRain; // rainfall, the year's or a month's, in real units
+uniform float uCloudRainScale; // → mm per year
+uniform sampler2D uCloudWind; // wind: east, north (scaled to ±1), speed
+uniform float uCloudHasWind;
+uniform float uCloudTime;   // seconds, for the drift
 
 const float PI = 3.141592653589793;
 
@@ -64,13 +75,27 @@ vec3 seaColor(float depth) {
 }
 
 vec3 temperatureColor(float t) {
-  return ramp5((t + 40.0) / 80.0, vec3(0.27, 0.12, 0.52), vec3(0.24, 0.47, 0.82),
-               vec3(0.80, 0.92, 0.88), vec3(0.97, 0.83, 0.36), vec3(0.72, 0.13, 0.10));
+  vec3 c;
+  if (uCvd > 0.5) {
+    c = ramp5((t + 40.0) / 80.0, vec3(0.165, 0.094, 0.424), vec3(0.184, 0.427, 0.710),
+                 vec3(0.949, 0.941, 0.922), vec3(0.902, 0.627, 0.235), vec3(0.549, 0.176, 0.016));
+  } else {
+    c = ramp5((t + 40.0) / 80.0, vec3(0.27, 0.12, 0.52), vec3(0.24, 0.47, 0.82),
+                 vec3(0.80, 0.92, 0.88), vec3(0.97, 0.83, 0.36), vec3(0.72, 0.13, 0.10));
+  }
+  return c;
 }
 
 vec3 precipitationColor(float mm) {
-  return ramp5(sqrt(max(mm, 0.0) / 4000.0), vec3(0.87, 0.74, 0.52), vec3(0.86, 0.84, 0.56),
-               vec3(0.45, 0.72, 0.45), vec3(0.13, 0.48, 0.60), vec3(0.20, 0.12, 0.50));
+  vec3 c;
+  if (uCvd > 0.5) {
+    c = ramp5(sqrt(max(mm, 0.0) / 4000.0), vec3(1.0, 0.953, 0.769), vec3(0.780, 0.890, 0.706),
+                 vec3(0.255, 0.714, 0.769), vec3(0.173, 0.498, 0.722), vec3(0.110, 0.153, 0.400));
+  } else {
+    c = ramp5(sqrt(max(mm, 0.0) / 4000.0), vec3(0.87, 0.74, 0.52), vec3(0.86, 0.84, 0.56),
+                 vec3(0.45, 0.72, 0.45), vec3(0.13, 0.48, 0.60), vec3(0.20, 0.12, 0.50));
+  }
+  return c;
 }
 
 vec3 sequentialColor(float t) {
@@ -202,6 +227,29 @@ vec2 borderLine(vec2 uv) {
   return vec2(smoothstep(0.5, 3.0, full), smoothstep(0.5, 3.0, faint));
 }
 
+// The glyph of a category id at a point, 0 to 1: how much of the pixel its
+// strokes cover. Tiles repeat over the planet at uPatternScale per degree,
+// narrowed in longitude toward the poles so they keep their shape.
+float patternMask(float id, vec2 ll) {
+  float g = floor(texture2D(uPatternMap, vec2((id + 0.5) / 256.0, 0.5)).r * 255.0 + 0.5);
+  if (g < 0.5) return 0.0;
+  g -= 1.0;
+  vec2 p = vec2(ll.x * cos(ll.y), ll.y) * (180.0 / PI) * uPatternScale;
+  vec2 f = fract(p);
+  // The atlas canvas is flipped on upload: its top row of tiles is at v = 1.
+  vec2 tile = vec2(mod(g, 4.0), 3.0 - floor(g / 4.0));
+  vec2 uv = (tile + clamp(f, 0.02, 0.98)) / 4.0;
+  return textureLod(uPatternAtlas, uv, 0.0).a;
+}
+
+// Lays the glyph over a colour in ink that reads on it.
+vec3 withPattern(vec3 color, float id, vec2 ll) {
+  if (uPatterns < 0.5) return color;
+  float m = patternMask(id, ll);
+  vec3 ink = dot(color, vec3(0.299, 0.587, 0.114)) > 0.45 ? vec3(0.07, 0.08, 0.10) : vec3(0.96, 0.96, 0.94);
+  return mix(color, ink, 0.55 * m);
+}
+
 float graticule(vec2 ll) {
   if (uGraticule < 0.5) return 0.0;
   vec2 g = ll * (180.0 / PI) / 30.0;
@@ -212,6 +260,69 @@ float graticule(vec2 ll) {
 }
 
 // Returns the colour for a point; alpha is 1 over open water.
+// ---- clouds ----------------------------------------------------------------
+// Cloud cover follows the rain: where it rains much the sky is mostly cloud,
+// over deserts it is mostly clear. The clouds themselves are fractal noise on
+// the sphere, carried along by the wind: two copies of the noise drift from
+// staggered starts and fade into each other, so the pattern moves with the
+// wind for ever without being stretched out.
+
+float cloudHash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float cloudNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(cloudHash(i), cloudHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+                 mix(cloudHash(i + vec3(0.0, 1.0, 0.0)), cloudHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(cloudHash(i + vec3(0.0, 0.0, 1.0)), cloudHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+                 mix(cloudHash(i + vec3(0.0, 1.0, 1.0)), cloudHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+
+float cloudFBM(vec3 p) {
+  float sum = 0.0;
+  float amp = 0.5;
+  for (int o = 0; o < 5; o++) {
+    sum += amp * cloudNoise(p);
+    p = p * 2.03 + vec3(1.7, 9.2, 3.1);
+    amp *= 0.5;
+  }
+  return sum / 0.96875;
+}
+
+// How cloudy the sky is over a point, 0 clear to about 0.9 overcast.
+float cloudCover(vec3 dir) {
+  vec2 ll = vec2(atan(dir.x, dir.z), asin(clamp(dir.y, -1.0, 1.0)));
+  vec2 uv = lonLatToUV(ll);
+  float rain = max(texture2D(uCloudRain, uv).r * uCloudRainScale, 0.0);
+  // The share of the sky under cloud: a little even over the driest desert.
+  float cover = mix(0.14, 0.62, smoothstep(150.0, 2600.0, rain));
+  vec3 east = normalize(vec3(cos(ll.x), 0.0, -sin(ll.x)));
+  vec3 north = cross(dir, east);
+  // The trades blow from the east, the westerlies from the west: without a
+  // wind layer, a band of each.
+  vec2 wind = vec2(cos(ll.y * 3.0) < 0.0 ? 0.6 : -0.5, 0.0);
+  if (uCloudHasWind > 0.5) wind = texture2D(uCloudWind, uv).rg;
+  vec3 flow = east * wind.x + north * wind.y;
+  const float period = 40.0; // seconds before a copy of the noise starts over
+  float t1 = fract(uCloudTime / period);
+  float t2 = fract(uCloudTime / period + 0.5);
+  vec3 p = dir * 9.0;
+  float a = cloudFBM(p - flow * (t1 * 1.4) + vec3(0.0, 0.0, floor(uCloudTime / period) * 3.7));
+  float b = cloudFBM(p - flow * (t2 * 1.4) + vec3(5.3, 1.1, floor(uCloudTime / period + 0.5) * 3.7));
+  float n = mix(a, b, abs(2.0 * t1 - 1.0));
+  // Fine streaks along the wind.
+  n += 0.16 * (cloudNoise(dir * 40.0 - flow * 1.4 * t1) - 0.5);
+  return 0.92 * smoothstep(1.0 - cover - 0.04, 1.0 - cover + 0.13, n);
+}
+
+// Set by shade(): the cloud over the point last shaded, for the night lights.
+float gCloud = 0.0;
+
 vec4 shade(vec2 ll, vec3 dir) {
   vec2 uv = lonLatToUV(ll);
   float h = texture2D(uElev, uv).r - uSeaLevel;
@@ -248,7 +359,8 @@ vec4 shade(vec2 ll, vec3 dir) {
   } else if (uMode == 1) {
     float id = categoryAt(uCat, uv);
     vec4 p = texture2D(uPalette, vec2((id + 0.5) / 256.0, 0.5));
-    color = (p.a < 0.5 || (uLandOnly > 0.5 && water)) ? seaColor(max(-h, 0.0)) : p.rgb;
+    bool open = p.a < 0.5 || (uLandOnly > 0.5 && water);
+    color = open ? seaColor(max(-h, 0.0)) : withPattern(p.rgb, id, ll);
     if (lake) color = vec3(0.27, 0.54, 0.79);
   } else if (uMode == 2) {
     color = temperatureColor(texture2D(uData, uv).r);
@@ -261,6 +373,7 @@ vec4 shade(vec2 ll, vec3 dir) {
     vec4 p = texture2D(uPalette, vec2((id + 0.5) / 256.0, 0.5));
     float gray = dot(terrain, vec3(0.299, 0.587, 0.114));
     color = mix(mix(terrain, vec3(gray), 0.65) * 0.8, mix(vec3(gray), p.rgb, 0.82), p.a);
+    if (p.a > 0.5) color = withPattern(color, id, ll);
     relief = 0.6;
   } else if (uMode == 5) {
     float speed = texture2D(uVec, uv).b;
@@ -313,6 +426,16 @@ vec4 shade(vec2 ll, vec3 dir) {
   float s = mix(1.0, clamp(lit, 0.4, 1.35), uShade * relief * ((water || lake) ? 0.3 : 1.0));
   color *= s;
 
+  gCloud = 0.0;
+  if (uClouds > 0.5) {
+    // The cloud's shadow falls on the ground a little away from the star.
+    vec3 toSun = uSun - dot(uSun, dir) * dir;
+    float shadow = cloudCover(normalize(dir + toSun * 0.03));
+    color *= 1.0 - 0.5 * shadow;
+    gCloud = cloudCover(dir);
+    color = mix(color, vec3(0.97, 0.98, 1.0), gCloud);
+  }
+
   if (uHighlight >= 0.0 && (uMode == 1 || uMode == 4)) {
     // Everything else steps back, so it is clear which side of the line is meant.
     if (categoryAt(uCat, uv) != uHighlight) {
@@ -341,7 +464,7 @@ vec4 shade(vec2 ll, vec3 dir) {
 
   color = mix(color, vec3(1.0), 0.16 * graticule(ll));
   // Ice does not glint.
-  return vec4(color, (water || lake) ? 1.0 - frozen : 0.0);
+  return vec4(color, (water || lake) ? (1.0 - frozen) * (1.0 - gCloud) : 0.0);
 }
 
 // How much of the star's light a point gets, 0 on the night side to 1 by day.
@@ -357,7 +480,8 @@ vec3 sunlight(vec3 color, vec2 uv, vec3 dir) {
   if (uNight < 0.5) return color * mix(1.0, 0.22 + 0.78 * day, uSunAmount);
   float gray = dot(color, vec3(0.299, 0.587, 0.114));
   vec3 night = mix(vec3(gray), color, 0.5) * vec3(0.055, 0.075, 0.125);
-  float lamp = texture2D(uLights, uv).r;
+  // Cloud hides the lamps below it.
+  float lamp = texture2D(uLights, uv).r * (1.0 - 0.8 * gCloud);
   // Amber where the lamps are few, near white in the heart of a city.
   vec3 lamps = mix(vec3(1.0, 0.66, 0.30), vec3(1.0, 0.92, 0.74), lamp) * lamp * 1.35;
   float dusk = 1.0 - smoothstep(-0.16, 0.02, dot(dir, uSun));

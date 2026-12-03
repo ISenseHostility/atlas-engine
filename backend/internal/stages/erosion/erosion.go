@@ -322,11 +322,11 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	// 9. Re-fit sea level so land % stays exact, or keep the held one. Either
 	// way fjords cut below the sea flood here, and a delta that reached the
 	// surface becomes land.
-	if p.HoldSeaLevel != 0 {
+	if p.HoldSeaLevel != 0 && p.Sketch == "" {
 		out.SeaLevel = sl.SeaLevel
 		out.Ocean, out.LandFrac = sealevel.Mask(g, out.Elevation, out.SeaLevel)
 	} else {
-		out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandPct)
+		out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandTarget())
 	}
 	// 10. The sea level change, on the finished terrain.
 	shiftSea(g, out, p.SeaLevelShift)

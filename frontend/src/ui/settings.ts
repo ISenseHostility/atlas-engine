@@ -237,7 +237,7 @@ export class Settings {
       this.controls.push(control);
       fields.append(control.element);
     };
-    const choice = <K extends 'projection' | 'flowStyle' | 'textureSize'>(key: K, label: string, options: [ViewState[K], string][], hint = '') => {
+    const choice = <K extends 'projection' | 'flowStyle' | 'textureSize' | 'palette'>(key: K, label: string, options: [ViewState[K], string][], hint = '') => {
       const control = select<ViewState[K]>(
         label,
         options,
@@ -274,6 +274,35 @@ export class Settings {
       ['arrows', 'Arrows'],
     ]);
     choice(
+      'palette',
+      'Colours',
+      [
+        ['standard', 'Standard'],
+        ['cvd', 'Colour-blind safe'],
+      ],
+      'Recolours the climate ramps and the category layers so they read with any colour vision.',
+    );
+    {
+      const control = segmented<'off' | 'on'>(
+        'Patterns',
+        [
+          ['off', 'Off'],
+          ['on', 'On'],
+        ],
+        () => (view.patterns ? 'on' : 'off'),
+        (value) => {
+          view.patterns = value === 'on';
+          handlers.viewChanged('patterns');
+        },
+      );
+      this.controls.push(control);
+      const field = h('div', 'field');
+      const head = h('div', 'field-head');
+      head.append(h('span', '', 'Patterns'));
+      field.append(head, control.element, h('p', 'hint', 'Trees on forest, tufts on grassland, dots on desert: category layers can be told apart by shape too.'));
+      fields.append(field);
+    }
+    choice(
       'textureSize',
       'Texture size',
       [
@@ -288,7 +317,7 @@ export class Settings {
     const reset = h('button', 'btn', 'Reset display');
     reset.type = 'button';
     reset.addEventListener('click', () => {
-      for (const key of ['exaggeration', 'hillshade', 'sunlight', 'projection', 'flowStyle', 'textureSize'] as const) {
+      for (const key of ['exaggeration', 'hillshade', 'sunlight', 'projection', 'flowStyle', 'textureSize', 'palette', 'patterns'] as const) {
         if (view[key] === this.viewDefaults[key]) continue;
         (view as unknown as Record<string, unknown>)[key] = this.viewDefaults[key];
         handlers.viewChanged(key);

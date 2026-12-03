@@ -19,10 +19,28 @@ export class Probe {
   private heading = h('p', 'eyebrow');
   private where = h('p', 'probe-where');
   private list = h('dl');
+  private chart = h('figure', 'probe-chart');
+  private chartFor = '';
 
   constructor(private root: HTMLElement) {
-    root.replaceChildren(this.heading, this.where, this.list);
+    this.chart.hidden = true;
+    root.replaceChildren(this.heading, this.where, this.list, this.chart);
     root.hidden = true;
+  }
+
+  /** The climate chart under the rows: SVG text and a caption, or null to take it away. key names what it shows, so the same chart is not drawn twice. */
+  setChart(key: string, svg: string | null, caption = ''): void {
+    if (key === this.chartFor && !!svg === !this.chart.hidden) return;
+    this.chartFor = key;
+    if (!svg) {
+      this.chart.hidden = true;
+      this.chart.replaceChildren();
+      return;
+    }
+    const pic = h('div', 'probe-chart-svg');
+    pic.innerHTML = svg;
+    this.chart.replaceChildren(pic, h('figcaption', '', caption));
+    this.chart.hidden = false;
   }
 
   /** pinned says the spot was picked with a tap and stays until it is let go. */

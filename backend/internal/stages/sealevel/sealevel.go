@@ -176,12 +176,13 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	var sea float32
 	var ocean []uint8
 	var land float64
-	if p.HoldSeaLevel != 0 {
+	if p.HoldSeaLevel != 0 && p.Sketch == "" {
 		sea = Held(in.Get("plates").(*world.Plates), p.LandPct)
 		ocean, land = Mask(g, sf.Elevation, sea)
 		progress(0.3, "sea level held from the start")
 	} else {
-		sea, ocean, land = Fit(g, sf.Elevation, p.LandPct)
+		// A drawn sketch sets the land share itself.
+		sea, ocean, land = Fit(g, sf.Elevation, p.LandTarget())
 		progress(0.3, "sea level fitted")
 	}
 	out := &world.SeaLevel{Level: sf.Level, SeaLevel: sea, Ocean: ocean, LandFrac: land,

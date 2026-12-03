@@ -83,6 +83,26 @@ func (pl *Pipeline) Order() []string {
 	return out
 }
 
+// Ancestors is every stage a stage reads, directly or through others.
+func (pl *Pipeline) Ancestors(name string) map[string]bool {
+	out := map[string]bool{}
+	var visit func(string)
+	visit = func(n string) {
+		s, ok := pl.byName[n]
+		if !ok {
+			return
+		}
+		for _, d := range s.Deps() {
+			if !out[d] {
+				out[d] = true
+				visit(d)
+			}
+		}
+	}
+	visit(name)
+	return out
+}
+
 // Stage looks a stage up by name.
 func (pl *Pipeline) Stage(name string) (Stage, bool) {
 	s, ok := pl.byName[name]

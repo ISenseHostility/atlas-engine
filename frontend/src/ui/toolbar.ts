@@ -88,6 +88,7 @@ export class Toolbar {
     const borders = bind('borders');
     const roads = bind('roads');
     const lanes = bind('lanes');
+    const trade = bind('trade');
     const names = bind('names');
     const sights = bind('sights');
     const deposits = bind('deposits');
@@ -95,8 +96,13 @@ export class Toolbar {
     const currents = bind('currents');
     const grid = bind('graticule');
     const night = bind('night');
+    const clouds = bind('clouds');
+    const cloudy = toggle('Clouds', clouds.get, clouds.set);
+    cloudy.element.title = 'Clouds where the rain falls, drifting with the wind, with their shadows on the ground. They follow the month picked.';
     const seaRoutes = toggle('Sea routes', lanes.get, lanes.set);
     seaRoutes.element.title = 'The sea lanes between the ports.';
+    const traded = toggle('Trade', trade.get, trade.set);
+    traded.element.title = 'The trade routes: each leg in the colour of the good it carries most of, wider for more.';
     const dug = toggle('Resources', deposits.get, deposits.set);
     dug.element.title = 'Pin the deposits: the named mines, coalfields and saltworks.';
     const toggles = [
@@ -104,12 +110,14 @@ export class Toolbar {
       toggle('Borders', borders.get, borders.set),
       toggle('Roads', roads.get, roads.set),
       seaRoutes,
+      traded,
       toggle('Names', names.get, names.set),
       toggle('Sights', sights.get, sights.set),
       dug,
       toggle('Wind', flow.get, flow.set),
       toggle('Currents', currents.get, currents.set),
       toggle('Grid', grid.get, grid.set),
+      cloudy,
       toggle('Night', night.get, night.set),
     ];
     toggles[toggles.length - 1].element.title = 'A night side with the lights of the towns. Turn the planet to move the edge of the day.';
