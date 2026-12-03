@@ -26,7 +26,7 @@ import { CapitalOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overl
 import { createUniforms, hexToRGB, Mode, paletteTexture, plateColor } from './shading';
 import { decodeHash, encodeHash, type ParamValues } from './state';
 import { sampleCategory, sampleScalar, TextureStore, type Layer } from './textures';
-import { fillIcons } from './ui/icons';
+import { fillIcons, ICONS } from './ui/icons';
 import { Legend } from './ui/legend';
 import { Pipeline } from './ui/pipeline';
 import { formatWhole, Probe } from './ui/probe';
@@ -344,15 +344,25 @@ async function boot(): Promise<void> {
     climateStage: '',
   };
   let pointer: { x: number; y: number } | null = null;
+  // A spot picked with a tap, as lon/lat in radians. A finger has no hover, so the spot stays read out until it is let go.
+  let pin: [number, number] | null = null;
+  const pinEl = el('pin');
+
+  /** lon/lat under a point given in canvas pixels, or null off the planet. */
+  const pick = (x: number, y: number) =>
+    view.view === 'map' ? map.pick(x, y) : globe.pick(new THREE.Vector2((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2), lift);
+
+  /** Where the pinned spot is on screen right now, in canvas pixels, or null when it is out of sight. */
+  const pinScreen = () => {
+    if (!pin || !shown.elevation) return null;
+    return view.view === 'globe' ? globe.screen(pin[0], pin[1], lift(pin[0], pin[1]) + 0.012) : map.screen(pin[0], pin[1]);
+  };
 
   function readProbe(): void {
     const { elevation, sea } = shown;
-    if (!pointer || !elevation) return probe.hide();
-    const at =
-      view.view === 'map'
-        ? map.pick(pointer.x, pointer.y)
-        : globe.pick(new THREE.Vector2((pointer.x / canvas.clientWidth) * 2 - 1, 1 - (pointer.y / canvas.clientHeight) * 2), lift);
-    if (!at) return probe.hide();
+    const hovered = pointer ? pick(pointer.x, pointer.y) : null;
+    const at = hovered ?? pin;
+    if (!at || !elevation) return probe.hide();
     const [lon, lat] = at;
     const rows: [string, string][] = [];
     const height = sampleScalar(elevation, lon, lat) - sea;
@@ -408,7 +418,7 @@ async function boot(): Promise<void> {
       const plate = world.manifests.get(probeData.plateStage)?.plates?.find((p) => p.id === id);
       rows.push(['Plate', plate ? `${id} · ${plate.continental ? 'continental' : 'oceanic'}` : String(id)]);
     }
-    probe.show(lon, lat, rows);
+    probe.show(lon, lat, rows, !hovered);
   }
 
   let probeQueued = false;
@@ -429,6 +439,36 @@ async function boot(): Promise<void> {
     queueProbe();
   });
 
+  // A tap pins the spot under the finger; a tap on the pin, or on its readout, lets it go.
+  let tap: { id: number; x: number; y: number; at: number } | null = null;
+  let fingers = 0;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    fingers++;
+    tap = fingers === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+  });
+  const liftFinger = (e: PointerEvent) => {
+    if (e.pointerType !== 'touch') return;
+    fingers = Math.max(0, fingers - 1);
+    const began = tap;
+    if (!began || began.id !== e.pointerId) return;
+    tap = null;
+    // A drag or a long press is not a tap.
+    if (e.type !== 'pointerup' || e.timeStamp - began.at > 500 || Math.hypot(e.clientX - began.x, e.clientY - began.y) > 10) return;
+    const box = canvas.getBoundingClientRect();
+    const x = e.clientX - box.left;
+    const y = e.clientY - box.top;
+    const old = pinScreen();
+    pin = old && Math.hypot(old[0] - x, old[1] - y) < 28 ? null : pick(x, y);
+    queueProbe();
+  };
+  canvas.addEventListener('pointerup', liftFinger);
+  canvas.addEventListener('pointercancel', liftFinger);
+  el('probe').addEventListener('click', () => {
+    pin = null;
+    queueProbe();
+  });
+
   function renderFrame(): void {
     windOverlay.update();
     currentOverlay.update();
@@ -437,6 +477,9 @@ async function boot(): Promise<void> {
     // After the render, so the names follow the camera as it stands in this frame.
     if (view.view === 'globe') labelOverlay.update((lon, lat) => globe.screen(lon, lat, lift(lon, lat) + 0.012), globe.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight);
     else labelOverlay.update((lon, lat) => map.screen(lon, lat), map.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight);
+    const at = pinScreen();
+    pinEl.hidden = !at;
+    if (at) pinEl.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
   }
   renderer.setAnimationLoop(renderFrame);
 
@@ -1118,12 +1161,34 @@ async function boot(): Promise<void> {
     queueProbe();
   }
 
+  // ---- the settings panel, which folds away on small screens -----------------
+  const appEl = el('app');
+  // The same test as the rail layout in style.css.
+  const railLayout = matchMedia('(max-width: 1180px), (max-height: 560px)');
+  const panelButton = document.createElement('button');
+  panelButton.type = 'button';
+  panelButton.className = 'panel-toggle';
+  panelButton.innerHTML = `${ICONS.sliders}<span>Settings</span>`;
+  panelButton.setAttribute('aria-controls', 'settings');
+  const showPanel = (open: boolean) => {
+    appEl.dataset.panel = open ? 'open' : 'closed';
+    panelButton.setAttribute('aria-expanded', String(open));
+    panelButton.title = open ? 'Hide settings' : 'Show settings';
+  };
+  const panelOpen = () => appEl.dataset.panel === 'open';
+  panelButton.addEventListener('click', () => showPanel(!panelOpen()));
+  // A phone starts with the whole screen for the planet; a tablet has room for both.
+  showPanel(Math.min(innerWidth, innerHeight) >= 600);
+
   const pipeline = new Pipeline(el('pipeline'), (id) => {
+    // On the rail, a step opens its settings, and the open step's own disc folds them away again.
+    showPanel(!(railLayout.matches && id === selected && panelOpen()));
     selected = id;
     pipeline.select(id);
     settings.showStage(id);
     syncChrome();
   });
+  el('pipeline').append(panelButton);
 
   const settings = new Settings(el('settings'), schema, params, defaults, view, viewDefaults, {
     paramsChanged: (final, key) => {
@@ -1152,6 +1217,10 @@ async function boot(): Promise<void> {
       const url = URL.createObjectURL(blob);
       download(url, 'habitability.json');
       URL.revokeObjectURL(url);
+    },
+    hidePanel: () => {
+      showPanel(false);
+      panelButton.focus();
     },
   });
 
@@ -1260,6 +1329,14 @@ async function boot(): Promise<void> {
   el('zoom-in').addEventListener('click', () => (view.view === 'globe' ? globe.zoomBy(0.8) : map.zoomBy(1.35)));
   el('zoom-out').addEventListener('click', () => (view.view === 'globe' ? globe.zoomBy(1.25) : map.zoomBy(1 / 1.35)));
   el('zoom-reset').addEventListener('click', () => (view.view === 'globe' ? globe.reset() : map.reset()));
+
+  // Where the stage is too narrow to keep the map key out, this button brings it up.
+  const keyButton = el<HTMLButtonElement>('key-toggle');
+  keyButton.addEventListener('click', () => {
+    const open = el('stage').dataset.key !== 'open';
+    el('stage').dataset.key = open ? 'open' : 'closed';
+    keyButton.setAttribute('aria-pressed', String(open));
+  });
 
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files?.[0];

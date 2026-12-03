@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#0b111a">
     <title>Planet generator</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%231c4f8a'/%3E%3Cpath d='M9 9c4-3 9-2 10 2s-3 5-2 9-6 5-9 1-3-9 1-12z' fill='%235f9a4c'/%3E%3C/svg%3E">
   </head>
@@ -22,10 +23,10 @@
         <button id="copy-link" class="btn icon" type="button" aria-label="Copy a link to this planet" title="Copy a link to this planet" data-icon="link"></button>
         <p id="pill" class="pill" data-state="idle"><i></i><span id="pill-text"></span></p>
         <div class="topbar-actions">
-          <button id="open" class="btn" type="button"><span data-icon="upload"></span>Open…</button>
+          <button id="open" class="btn" type="button"><span data-icon="upload"></span><span class="btn-text">Open…</span></button>
           <div class="menu-wrap">
             <button id="save" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="save-menu">
-              <span data-icon="download"></span>Save<span data-icon="chevron"></span>
+              <span data-icon="download"></span><span class="btn-text">Save</span><span data-icon="chevron"></span>
             </button>
             <div id="save-menu" class="menu" role="menu" hidden>
               <button type="button" role="menuitem" data-save="full"><b>World</b><small>.planet, about 6 MB. Opens exactly as it is now.</small></button>
@@ -48,6 +49,7 @@
 
       <main id="stage">
         <canvas id="view" aria-label="The generated planet"></canvas>
+        <i id="pin" hidden></i>
         <div id="stage-top">
           <div id="toolbar" role="toolbar" aria-label="View"></div>
           <section id="probe" aria-label="Under the cursor" hidden></section>
@@ -56,10 +58,13 @@
           <div class="dock-row">
             <section id="legend" aria-label="Map key" hidden></section>
             <p id="status" role="status" aria-live="polite"></p>
-            <div id="zoom" role="group" aria-label="Zoom">
-              <button id="zoom-in" class="btn icon" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
-              <button id="zoom-out" class="btn icon" type="button" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
-              <button id="zoom-reset" class="btn icon" type="button" aria-label="Show the whole planet" title="Show the whole planet" data-icon="recentre"></button>
+            <div id="tools">
+              <button id="key-toggle" class="btn icon" type="button" aria-label="Map key" title="Map key" aria-pressed="false" aria-controls="legend" data-icon="key"></button>
+              <div id="zoom" role="group" aria-label="Zoom">
+                <button id="zoom-in" class="btn icon" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
+                <button id="zoom-out" class="btn icon" type="button" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
+                <button id="zoom-reset" class="btn icon" type="button" aria-label="Show the whole planet" title="Show the whole planet" data-icon="recentre"></button>
+              </div>
             </div>
           </div>
           <footer id="timeline" aria-label="Drift timeline"></footer>

@@ -35,29 +35,49 @@ export class Map2D {
   }
 
   private listen(): void {
-    let dragging = false;
+    // Every pointer that is down: one drags the map, two pinch it.
+    const down = new Map<number, { x: number; y: number }>();
+    // Where the fingers were at the last move: their midpoint and how far apart they are.
     let lastX = 0;
     let lastY = 0;
+    let lastSpread = 0;
+    const measure = () => {
+      const points = [...down.values()];
+      lastX = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+      lastY = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+      lastSpread = points.length > 1 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) : 0;
+    };
     this.dom.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
-      dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      measure();
       this.dom.setPointerCapture(e.pointerId);
     });
     this.dom.addEventListener('pointermove', (e) => {
-      if (!dragging || !this.active) return;
+      const point = down.get(e.pointerId);
+      if (!point || !this.active) return;
+      point.x = e.clientX;
+      point.y = e.clientY;
+      const fromX = lastX;
+      const fromY = lastY;
+      const fromSpread = lastSpread;
+      measure();
+      if (fromSpread > 0 && lastSpread > 0) {
+        const box = this.dom.getBoundingClientRect();
+        this.zoomAt(lastSpread / fromSpread, lastX - box.left, lastY - box.top);
+      }
       const [hx, hy] = this.half();
-      const dx = ((e.clientX - lastX) / this.width) * 2 * hx;
-      const dy = ((e.clientY - lastY) / this.height) * 2 * hy;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      this.lon0 = ((((this.lon0 - dx + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+      const dx = ((lastX - fromX) / this.width) * 2 * hx;
+      const dy = ((lastY - fromY) / this.height) * 2 * hy;
+      this.turn(-dx);
       this.centerY += dy;
       this.clamp();
       this.onMove();
     });
-    const stop = () => (dragging = false);
+    const stop = (e: PointerEvent) => {
+      // The fingers still down carry on from where they are, without a jump.
+      if (down.delete(e.pointerId) && down.size) measure();
+    };
     this.dom.addEventListener('pointerup', stop);
     this.dom.addEventListener('pointercancel', stop);
     this.dom.addEventListener(
@@ -81,9 +101,26 @@ export class Map2D {
     this.centerY = Math.max(-limit, Math.min(limit, this.centerY));
   }
 
+  /** Spins the planet under the map by a number of radians, keeping the central meridian in −π…π. */
+  private turn(by: number): void {
+    this.lon0 = ((((this.lon0 + by + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+  }
+
   /** Zooms about the middle of the view: factor > 1 moves in. */
   zoomBy(factor: number): void {
     this.zoom = Math.max(1, Math.min(24, this.zoom * factor));
+    this.clamp();
+  }
+
+  /** Zooms about a point given in canvas pixels, so what is under it stays under it. */
+  private zoomAt(factor: number, px: number, py: number): void {
+    const nx = (px / this.width) * 2 - 1;
+    const ny = 1 - (py / this.height) * 2;
+    const [beforeX, beforeY] = this.half();
+    this.zoom = Math.max(1, Math.min(24, this.zoom * factor));
+    const [afterX, afterY] = this.half();
+    this.turn(nx * (beforeX - afterX));
+    this.centerY += ny * (beforeY - afterY);
     this.clamp();
   }
 

@@ -14,17 +14,21 @@ export function formatWhole(value: number): string {
   return `${rounded < 0 ? '−' : ''}${Math.abs(rounded).toLocaleString('en-US')}`;
 }
 
-/** The card that reads out the world under the pointer. */
+/** The card that reads out the world under the pointer, or at a spot picked by touch. */
 export class Probe {
+  private heading = h('p', 'eyebrow');
   private where = h('p', 'probe-where');
   private list = h('dl');
 
   constructor(private root: HTMLElement) {
-    root.replaceChildren(h('p', 'eyebrow', 'Under cursor'), this.where, this.list);
+    root.replaceChildren(this.heading, this.where, this.list);
     root.hidden = true;
   }
 
-  show(lon: number, lat: number, rows: [string, string][]): void {
+  /** pinned says the spot was picked with a tap and stays until it is let go. */
+  show(lon: number, lat: number, rows: [string, string][], pinned = false): void {
+    this.heading.textContent = pinned ? 'At this spot' : 'Under cursor';
+    this.root.toggleAttribute('data-pinned', pinned);
     this.where.textContent = formatPosition(lon, lat);
     const nodes: HTMLElement[] = [];
     for (const [name, value] of rows) nodes.push(h('dt', '', name), h('dd', '', value));

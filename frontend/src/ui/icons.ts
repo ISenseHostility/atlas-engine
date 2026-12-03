@@ -20,6 +20,9 @@ export const ICONS: Record<string, string> = {
   minus: stroke('<path d="M5.5 12h13"/>'),
   recentre: stroke('<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.500v4M2.500 12h4M17.500 12h4"/>'),
   check: stroke('<path d="M5.5 12.5l4.200 4.200l8.800 -9.200"/>'),
+  close: stroke('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
+  sliders: stroke('<path d="M4 7.5h8M17 7.5h3M4 16.5h3M12 16.5h8"/><circle cx="14.5" cy="7.5" r="2.5"/><circle cx="9.500" cy="16.500" r="2.500"/>'),
+  key: stroke('<rect x="4" y="5" width="4" height="4" rx="1"/><rect x="4" y="15" width="4" height="4" rx="1"/><path d="M12 7h8M12 17h8"/>'),
 };
 
 export function fillIcons(root: ParentNode = document): void {

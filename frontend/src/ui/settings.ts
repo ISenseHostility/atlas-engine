@@ -1,6 +1,7 @@
 import type { ParamSpec, Schema } from '../api/client';
 import type { ParamValues } from '../state';
 import { h, select, slider, splitUnit, type Control } from './controls';
+import { ICONS } from './icons';
 import { GROUPS, STATUS_TEXT, type Status, type ViewState } from './stages';
 
 export interface SettingsHandlers {
@@ -10,6 +11,8 @@ export interface SettingsHandlers {
   resetBiomeTable(): void;
   downloadBiomeTable(): void;
   downloadHabitabilitySettings(): void;
+  /** Folds the panel away, where the layout lets it fold. */
+  hidePanel(): void;
 }
 
 type Tab = 'stage' | 'display';
@@ -47,6 +50,14 @@ export class Settings {
       return b;
     };
     this.tabs = { stage: make('stage', 'Stage settings'), display: make('display', 'Display') };
+    // Only shown where the panel can fold away: on small screens.
+    const close = h('button', 'tabs-close');
+    close.type = 'button';
+    close.innerHTML = ICONS.close;
+    close.setAttribute('aria-label', 'Hide settings');
+    close.title = 'Hide settings';
+    close.addEventListener('click', () => this.handlers.hidePanel());
+    bar.append(close);
     this.body.setAttribute('role', 'tabpanel');
     root.replaceChildren(bar, this.body, this.foot);
     this.render();

@@ -61,6 +61,14 @@ habitability, country and plate there. The **Display** tab holds relief, shading
 bottom replays the drift. The seed and settings live in the URL, so a link is
 a recipe; the link button copies it.
 
+On a tablet or a phone the planet stays on screen and the rest folds around it.
+The pipeline becomes a rail of numbered steps, down the side on a wide screen
+and along the bottom on an upright one. Tap a step to open its settings in a
+panel beside or under the planet; tap it again, or the ✕, to fold the panel
+away. Drag with one finger to turn the planet, pinch to zoom, and tap a spot to
+pin its readout (tap the pin or the readout to let it go). Where there is no
+room to keep the map key out, a button above the zoom buttons brings it up.
+
 **Save** downloads the full world (`.planet`, about 6 MB; drift frames
 optional) or the recipe (`.planet.json`, about 1 KB). **Open…** reads either.
 The same menu exports the world for use elsewhere: see
