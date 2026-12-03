@@ -13,13 +13,14 @@ import (
 	"planet/internal/hydro"
 	"planet/internal/par"
 	"planet/internal/pipeline"
+	"planet/internal/stages/erosion"
 	"planet/internal/world"
 )
 
 type Stage struct{}
 
 func (Stage) Name() string   { return "hydrology" }
-func (Stage) Version() int   { return 1 }
+func (Stage) Version() int   { return 2 }
 func (Stage) Deps() []string { return []string{"erosion", "climate"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "riverThreshold", "lakeEvaporation"}
@@ -27,6 +28,7 @@ func (Stage) ParamKeys() []string {
 
 const (
 	floodEps   = 1e-3
+	flatCells  = 12.0     // as erosion's: the same steps find the same ways
 	lakeDepth  = 0.5      // m of standing water that makes a cell part of a depression
 	m3sPerMMkm = 3.171e-5 // 1 mm/yr over 1 km² in m³/s
 )
@@ -59,7 +61,8 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 
 	// 1–3. Priority-flood again, this time to find depressions, and balance
 	// each one when all of its inflow has arrived.
-	bs := hydro.Balance(g, h, ocean, runoff, evap, floodEps, lakeDepth)
+	steps := hydro.FlatSteps(g, erosion.FlatSeed(p), flatCells)
+	bs := hydro.Balance(g, h, ocean, steps, runoff, evap, floodEps, lakeDepth)
 	fl, rec, dep, deps, q, lake := bs.Flood, bs.Receiver, bs.Basin, bs.List, bs.Q, bs.Lake
 	stats := world.HydroStats{}
 	progress(0.3, "depressions balanced")

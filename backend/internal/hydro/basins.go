@@ -43,10 +43,11 @@ type Basins struct {
 // all its inflow has arrived: a basin whose inflow outdoes the evaporation
 // over its whole floor fills to its spill height and overflows; any other
 // holds a lake that grows from the bottom until evaporation takes all that
-// arrives. runoff and evap are per cell, in one unit of flow.
-func Balance(g *grid.Grid, h []float64, ocean []uint8, runoff, evap []float64, eps, depth float64) *Basins {
+// arrives. runoff and evap are per cell, in one unit of flow; steps is as for
+// PriorityFlood.
+func Balance(g *grid.Grid, h []float64, ocean []uint8, steps, runoff, evap []float64, eps, depth float64) *Basins {
 	n := g.N
-	fl := PriorityFlood(g, h, ocean, eps)
+	fl := PriorityFlood(g, h, ocean, steps, eps)
 	rec := Receivers(g, fl, ocean)
 	pos := make([]int32, n) // flood order index per land cell
 	for k, i := range fl.Order {

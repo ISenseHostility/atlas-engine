@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"planet/internal/grid"
+	"planet/internal/noise"
 	"planet/internal/par"
 	"planet/internal/pq"
 )
@@ -18,9 +19,35 @@ type Flood struct {
 }
 
 // PriorityFlood fills pits with an epsilon gradient (Barnes, Lehman & Mulla,
-// 2014), so every land cell has a strictly lower neighbour on Filled.
-func PriorityFlood(g *grid.Grid, h []float64, ocean []uint8, eps float64) *Flood {
-	return NewFlooder(g, ocean).Flood(h, eps)
+// 2014), so every land cell has a strictly lower neighbour on Filled. steps,
+// from FlatSteps, varies the epsilon per cell; nil keeps it even.
+func PriorityFlood(g *grid.Grid, h []float64, ocean []uint8, steps []float64, eps float64) *Flood {
+	return NewFlooder(g, ocean, steps).Flood(h, eps)
+}
+
+// FlatSteps is a per-cell factor on the priority-flood's epsilon, so water
+// finds a winding way across a filled hollow or a plain. With an even step
+// the filled surface rises in rings around the spill point and every cell
+// drains straight back along a grid axis: a flat comes out as a fan of
+// parallel, ruler-straight streams. With an uneven step the flood is a
+// shortest-path tree over a noisy cost: flow gathers into the cheap
+// corridors and winds along them, as rivers across a marsh or an alluvial
+// plain do. The corridors are cells wide at their coarsest; a grain on every
+// cell breaks the grid's own directions. Only flats are touched: wherever
+// the ground falls by more than the steps, it decides the way.
+func FlatSteps(g *grid.Grid, seed int64, cells float64) []float64 {
+	nz := noise.New(seed)
+	f0 := 1 / (cells * g.Spacing)
+	steps := make([]float64, g.N)
+	par.For(g.N, func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			c := nz.FBM(g.Pos[i], f0, 4, 2.2, 0.6)
+			u := uint32(i)*2654435761 ^ uint32(seed)
+			grain := float64(u>>8&0xffff) / 65535
+			steps[i] = 0.05 + 3*c*c + 0.6*grain
+		}
+	})
+	return steps
 }
 
 // Flooder runs the priority-flood again and again over one ocean mask, as
@@ -28,16 +55,20 @@ func PriorityFlood(g *grid.Grid, h []float64, ocean []uint8, eps float64) *Flood
 type Flooder struct {
 	g      *grid.Grid
 	ocean  []uint8
-	shore  []int32 // ocean cells that touch land, in index order
+	shore  []int32   // ocean cells that touch land, in index order
+	steps  []float64 // per-cell factor on epsilon; nil for an even one
 	land   int
 	closed []bool
 	heap   *pq.MinHeap
 	out    Flood
 }
 
-func NewFlooder(g *grid.Grid, ocean []uint8) *Flooder {
+// NewFlooder sets up a flood from the cells where ocean is set (the sea, or
+// any other outlet). steps, from FlatSteps, varies the epsilon per cell; nil
+// keeps it even.
+func NewFlooder(g *grid.Grid, ocean []uint8, steps []float64) *Flooder {
 	n := g.N
-	fl := &Flooder{g: g, ocean: ocean, closed: make([]bool, n), heap: pq.New(n / 8)}
+	fl := &Flooder{g: g, ocean: ocean, steps: steps, closed: make([]bool, n), heap: pq.New(n / 8)}
 	for i := 0; i < n; i++ {
 		if ocean[i] == 0 {
 			fl.land++
@@ -79,7 +110,11 @@ func (fl *Flooder) Flood(h []float64, eps float64) *Flood {
 				continue
 			}
 			closed[j] = true
-			v := max(h[j], f.Filled[c]+eps)
+			step := eps
+			if fl.steps != nil {
+				step *= fl.steps[j]
+			}
+			v := max(h[j], f.Filled[c]+step)
 			f.Filled[j] = v
 			f.Parent[j] = c
 			heap.Push(pq.Item{Key: v, Idx: j})
