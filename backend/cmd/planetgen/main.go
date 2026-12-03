@@ -5,17 +5,24 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"planet/internal/pipeline"
+	"planet/internal/region"
 	"planet/internal/render"
 	"planet/internal/stages"
 	"planet/internal/world"
@@ -30,6 +37,8 @@ func main() {
 	surf := flag.Int("surf", 0, "surface grid level (default from params)")
 	only := flag.String("layers", "", "comma-separated layer names (default: all)")
 	paramsJSON := flag.String("params", "", "JSON object of param overrides")
+	regionSpec := flag.String("region", "", "also work out the region lon,lat,km and write its pictures")
+	regionSize := flag.Int("region-size", region.DefaultSize, "the region's raster, pixels a side")
 	flag.Parse()
 
 	p := pipeline.Defaults()
@@ -181,5 +190,105 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if *regionSpec != "" {
+		writeRegion(runner, p, *regionSpec, *regionSize, *out)
+	}
 	fmt.Println("wrote", *out)
+}
+
+// writeRegion works out the region "lon,lat,km" and writes its pictures,
+// with its rivers drawn on the terrain.
+func writeRegion(runner *pipeline.Runner, p pipeline.Params, spec string, size int, out string) {
+	w, err := region.Assemble(p, func(stage string) pipeline.Output {
+		o, err := runner.Compute(context.Background(), p, stage)
+		if err != nil {
+			return nil
+		}
+		return o
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	req := region.Request{Size: size, SizeKm: region.DefaultSizeKm}
+	if _, err := fmt.Sscanf(spec, "%g,%g,%g", &req.Lon, &req.Lat, &req.SizeKm); err != nil {
+		// A name: a sight or a town of the world, and optionally ",km".
+		name, sizeKm, _ := strings.Cut(spec, ",")
+		if sizeKm != "" {
+			fmt.Sscanf(sizeKm, "%g", &req.SizeKm)
+		}
+		found := false
+		if c := w.Countries; c != nil {
+			for _, s := range c.Sights {
+				if !found && strings.EqualFold(s.Name, name) {
+					req.Lon, req.Lat, found = s.Lon, s.Lat, true
+				}
+			}
+			for _, t := range c.Table {
+				if !found && strings.EqualFold(t.CapitalName, name) {
+					req.Lon, req.Lat, found = t.CapitalLon, t.CapitalLat, true
+				}
+			}
+			for _, t := range c.Cities {
+				if !found && strings.EqualFold(t.Name, name) {
+					req.Lon, req.Lat, found = t.Lon, t.Lat, true
+				}
+			}
+		}
+		if !found {
+			log.Fatalf("bad -region %q: want lon,lat,km or the name of a sight or a town", spec)
+		}
+	}
+	t0 := time.Now()
+	r, err := region.Build(context.Background(), w, req, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("region %+v: %s", req, time.Since(t0).Round(time.Millisecond))
+	fmt.Printf("region: %.2f km/px, world %.1f km, stats %+v\n", r.KmPerPixel, r.WorldKm, r.Stats)
+	fmt.Printf("  %d rivers, %d towns, %d roads, %d labels\n", len(r.Rivers), len(r.Towns), len(r.Roads), len(r.Labels))
+	for _, s := range r.Sights {
+		fmt.Printf("  sight %-9s fine=%-5v %-24s %s\n", s.Kind, s.Fine, s.Name, s.Note)
+	}
+	for _, layer := range region.Layers {
+		png, err := r.Picture(layer)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if layer == "terrain" {
+			png = withRivers(png, r)
+		}
+		if err := os.WriteFile(filepath.Join(out, "region_"+layer+".png"), png, 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+
+// withRivers draws a region's rivers on a picture of it, for a quick look.
+func withRivers(pic []byte, r *region.Region) []byte {
+	src, err := png.Decode(bytes.NewReader(pic))
+	if err != nil {
+		return pic
+	}
+	img := image.NewNRGBA(src.Bounds())
+	draw.Draw(img, img.Bounds(), src, image.Point{}, draw.Src)
+	blue := color.NRGBA{40, 90, 200, 255}
+	for _, rv := range r.Rivers {
+		for k := 1; k < len(rv.Points); k++ {
+			a, b := rv.Points[k-1], rv.Points[k]
+			steps := int(math.Hypot(float64(b[0]-a[0]), float64(b[1]-a[1]))*2) + 1
+			for s := 0; s <= steps; s++ {
+				t := float32(s) / float32(steps)
+				img.Set(int(a[0]+(b[0]-a[0])*t), int(a[1]+(b[1]-a[1])*t), blue)
+			}
+		}
+	}
+	for _, s := range r.Sights {
+		for d := -2; d <= 2; d++ {
+			img.Set(int(s.X)+d, int(s.Y), color.NRGBA{220, 30, 30, 255})
+			img.Set(int(s.X), int(s.Y)+d, color.NRGBA{220, 30, 30, 255})
+		}
+	}
+	var buf bytes.Buffer
+	png.Encode(&buf, img)
+	return buf.Bytes()
 }

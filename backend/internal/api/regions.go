@@ -1,0 +1,260 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+
+	"planet/internal/pipeline"
+	"planet/internal/region"
+)
+
+// regions keeps the last few regions built, by id. An id is a hash of the
+// world's stage keys and the request, so a region is the same whoever asks.
+type regions struct {
+	mu    sync.Mutex
+	byID  map[string]*region.Region
+	order []string // least recently used first
+	limit int
+	build singleflight.Group
+	// Regions are built one at a time, with a short line behind it.
+	slot    chan struct{}
+	waiting int
+}
+
+const (
+	regionsKept    = 4
+	regionsWaiting = 4
+	regionTimeout  = 2 * time.Minute
+)
+
+func newRegions() *regions {
+	return &regions{byID: map[string]*region.Region{}, limit: regionsKept, slot: make(chan struct{}, 1)}
+}
+
+func (c *regions) get(id string) (*region.Region, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.byID[id]
+	if ok {
+		c.order = append(slices.DeleteFunc(c.order, func(k string) bool { return k == id }), id)
+	}
+	return r, ok
+}
+
+func (c *regions) put(id string, r *region.Region) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.byID[id]; !ok {
+		c.order = append(c.order, id)
+	}
+	c.byID[id] = r
+	for len(c.order) > c.limit {
+		delete(c.byID, c.order[0])
+		c.order = c.order[1:]
+	}
+}
+
+// errRegionsBusy says the line for building regions is full.
+var errRegionsBusy = fmt.Errorf("the server is busy working out other regions; try again in a moment")
+
+// regionBody is what a client sends to ask for a region: any stage key of
+// the finished world, and the square.
+type regionBody struct {
+	Key string `json:"key"`
+	region.Request
+}
+
+func (s *Server) startRegion(w http.ResponseWriter, r *http.Request) {
+	var body regionBody
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "the request body is not valid JSON: "+err.Error())
+		return
+	}
+	e, ok := s.runner.Cache().Get(body.Key)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "this world is not in the cache any more; generate it again, then zoom in")
+		return
+	}
+	p := e.Params
+	req := body.Request.Normalize(p.RadiusKm())
+	keys := s.runner.Pipeline().Keys(p)
+	h := sha256.New()
+	for _, stage := range region.Stages {
+		fmt.Fprintf(h, "%s\x00", keys[stage])
+	}
+	canon, _ := json.Marshal(req)
+	h.Write(canon)
+	id := hex.EncodeToString(h.Sum(nil)[:16])
+	if reg, ok := s.regions.get(id); ok {
+		writeJSON(w, summary(id, reg))
+		return
+	}
+	v, err, _ := s.regions.build.Do(id, func() (any, error) {
+		// Not the request's context: a region others wait on is finished
+		// even if the first to ask goes away. It has its own time limit.
+		ctx, cancel := context.WithTimeout(context.Background(), regionTimeout)
+		defer cancel()
+		c := s.regions
+		c.mu.Lock()
+		if c.waiting >= regionsWaiting {
+			c.mu.Unlock()
+			return nil, errRegionsBusy
+		}
+		c.waiting++
+		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			c.waiting--
+			c.mu.Unlock()
+		}()
+		select {
+		case c.slot <- struct{}{}:
+			defer func() { <-c.slot }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		wd, err := region.Assemble(p, func(stage string) pipeline.Output {
+			out, err := s.runner.Compute(ctx, p, stage)
+			if err != nil {
+				return nil
+			}
+			return out
+		})
+		if err != nil {
+			return nil, err
+		}
+		t0 := time.Now()
+		reg, err := region.Build(ctx, wd, req, nil)
+		if err != nil {
+			return nil, err
+		}
+		s.log.Printf("region %s of %q at %.3f,%.3f, %g km on %d px: %s", id[:12], p.Seed, req.Lon, req.Lat, req.SizeKm, req.Size,
+			time.Since(t0).Round(time.Millisecond))
+		c.put(id, reg)
+		return reg, nil
+	})
+	switch {
+	case err == errRegionsBusy:
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+	case err == context.DeadlineExceeded:
+		writeErr(w, http.StatusServiceUnavailable, "this region took too long to work out; try a smaller one")
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, summary(id, v.(*region.Region)))
+	}
+}
+
+// summary is everything about a region but its pictures.
+func summary(id string, r *region.Region) map[string]any {
+	m := map[string]any{
+		"id": id, "lon": r.Lon, "lat": r.Lat, "sizeKm": r.SizeKm, "size": r.Size, "kmPerPixel": r.KmPerPixel,
+		"radiusKm": r.RadiusKm, "worldKm": r.WorldKm, "corners": r.Corners(), "layers": region.Layers,
+		"biomes": r.BiomeTable, "stats": r.Stats, "countries": r.Country != nil,
+		"rivers": r.Rivers, "towns": r.Towns, "roads": r.Roads, "lanes": r.Lanes, "sights": r.Sights, "labels": r.Labels,
+	}
+	// Lists go out as [], never null.
+	if r.Rivers == nil {
+		m["rivers"] = []region.River{}
+	}
+	if r.Towns == nil {
+		m["towns"] = []region.Town{}
+	}
+	if r.Roads == nil {
+		m["roads"] = []region.Line{}
+	}
+	if r.Lanes == nil {
+		m["lanes"] = []region.Line{}
+	}
+	if r.Sights == nil {
+		m["sights"] = []region.Sight{}
+	}
+	if r.Labels == nil {
+		m["labels"] = []region.Label{}
+	}
+	return m
+}
+
+func (s *Server) regionOf(w http.ResponseWriter, r *http.Request) (*region.Region, bool) {
+	reg, ok := s.regions.get(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "this region is not kept any more; zoom in on it again")
+	}
+	return reg, ok
+}
+
+func (s *Server) regionSummary(w http.ResponseWriter, r *http.Request) {
+	if reg, ok := s.regionOf(w, r); ok {
+		writeJSON(w, summary(r.PathValue("id"), reg))
+	}
+}
+
+func (s *Server) regionLayer(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.regionOf(w, r)
+	if !ok {
+		return
+	}
+	layer := r.PathValue("layer")
+	if !slices.Contains(region.Layers, layer) {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("a region has no layer %q", layer))
+		return
+	}
+	png, err := reg.Picture(layer)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writePNG(w, png)
+}
+
+func (s *Server) regionProbe(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.regionOf(w, r)
+	if !ok {
+		return
+	}
+	x, errX := strconv.Atoi(r.URL.Query().Get("x"))
+	y, errY := strconv.Atoi(r.URL.Query().Get("y"))
+	if errX != nil || errY != nil {
+		writeErr(w, http.StatusBadRequest, "x and y must be whole pixel numbers")
+		return
+	}
+	p, ok := reg.At(x, y)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("x and y must lie between 0 and %d", reg.Size-1))
+		return
+	}
+	w.Header().Set("Cache-Control", immutable)
+	writeJSON(w, p)
+}
+
+func (s *Server) regionHeightmap(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.regionOf(w, r)
+	if !ok {
+		return
+	}
+	png, err := reg.Heightmap()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	place := func(v float64, pos, neg string) string {
+		d := pos
+		if v < 0 {
+			d = neg
+		}
+		return strconv.FormatFloat(math.Abs(v), 'f', 2, 64) + d
+	}
+	name := fmt.Sprintf("region-%s%s-%gkm-heightmap.png", place(reg.Lat, "N", "S"), place(reg.Lon, "E", "W"), reg.SizeKm)
+	attach(w, "image/png", name, png)
+}

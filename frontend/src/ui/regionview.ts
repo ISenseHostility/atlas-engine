@@ -1,0 +1,669 @@
+import { api, type RegionData } from '../api/client';
+import { kmText, latLonText, probeLines, RegionCamera, regionBiomes, riverWidth, scaleBar, whole, type RegionProbe } from '../region';
+import { h } from './controls';
+import { ICONS } from './icons';
+
+export interface RegionViewActions {
+  /** Back to the planet. */
+  close(): void;
+  /** Say something on the status line. */
+  status(text: string, tone?: 'info' | 'error', seconds?: number): void;
+  /** Save a file. */
+  download(url: string, name?: string): void;
+}
+
+const LAYERS: { id: string; name: string }[] = [
+  { id: 'terrain', name: 'Terrain' },
+  { id: 'biome', name: 'Biomes' },
+  { id: 'temperature', name: 'Temperature' },
+  { id: 'precipitation', name: 'Rain' },
+];
+
+type Switch = 'rivers' | 'borders' | 'towns' | 'sights' | 'names';
+const SWITCHES: { id: Switch; name: string; title: string }[] = [
+  { id: 'rivers', name: 'Rivers', title: 'Rivers' },
+  { id: 'borders', name: 'Borders', title: 'Country borders and names' },
+  { id: 'towns', name: 'Towns', title: 'Towns, roads and sea lanes' },
+  { id: 'sights', name: 'Sights', title: 'Peaks, falls, gorges, lakes and islands' },
+  { id: 'names', name: 'Names', title: 'Names of seas, rivers, ranges and lands' },
+];
+
+/** Rivers are drawn in a few widths: each class is one path. */
+const RIVER_CLASSES = [0.5, 2, 8, 30, 120, 500, 2000, Infinity];
+const WATER_KINDS = new Set(['ocean', 'sea', 'lake', 'river', 'strait', 'trench']);
+
+type Box = [number, number, number, number];
+const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** A region full-screen over the planet: its pictures, its rivers, towns and sights, and a readout under the pointer. */
+export class RegionView {
+  private data: RegionData | null = null;
+  private cam = new RegionCamera(1);
+  private layer = 'terrain';
+  private on: Record<Switch, boolean> = { rivers: true, borders: true, towns: true, sights: true, names: true };
+  private images = new Map<string, HTMLImageElement>();
+  private rivers: { q: number; path: Path2D }[] = [];
+  private roads = new Path2D();
+  private lanes = new Path2D();
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private title: HTMLElement;
+  private subtitle: HTMLElement;
+  private layerBar: HTMLElement;
+  private switchBar: HTMLElement;
+  private facts: HTMLElement;
+  private readout: HTMLElement;
+  private scale: HTMLElement;
+  private loading: HTMLElement;
+  private queued = false;
+  private dpr = 1;
+  private pointers = new Map<number, { x: number; y: number; moved: boolean }>();
+  private pinch: { dist: number; mid: [number, number] } | null = null;
+  private probeTimer = 0;
+  private probeAbort: AbortController | null = null;
+  private probeAt = '';
+  private probes = new Map<string, RegionProbe>();
+
+  constructor(
+    private root: HTMLElement,
+    private actions: RegionViewActions,
+  ) {
+    root.hidden = true;
+    this.canvas = h('canvas', 'region-canvas');
+    this.canvas.setAttribute('aria-label', 'The region, worked out at fine detail');
+    this.canvas.tabIndex = 0;
+    this.ctx = this.canvas.getContext('2d')!;
+
+    const bar = h('header', 'region-bar');
+    const back = h('button', 'btn region-back');
+    back.type = 'button';
+    back.innerHTML = ICONS.planet;
+    back.append(h('span', '', 'Planet'));
+    back.setAttribute('aria-label', 'Back to the planet');
+    back.title = 'Back to the planet (Esc)';
+    back.addEventListener('click', () => this.actions.close());
+    const heading = h('div', 'region-heading');
+    this.title = h('h2', '');
+    this.subtitle = h('p', '');
+    heading.append(this.title, this.subtitle);
+    this.layerBar = h('div', 'seg');
+    this.layerBar.setAttribute('role', 'radiogroup');
+    this.layerBar.setAttribute('aria-label', 'Layer');
+    this.switchBar = h('div', 'seg');
+    this.switchBar.setAttribute('role', 'group');
+    this.switchBar.setAttribute('aria-label', 'Show');
+    const saves = h('div', 'region-saves');
+    const savePicture = h('button', 'btn');
+    savePicture.type = 'button';
+    savePicture.innerHTML = ICONS.download;
+    savePicture.append(h('span', '', 'Picture'));
+    savePicture.setAttribute('aria-label', 'Save a picture');
+    savePicture.title = 'Save this layer, with what is drawn over it, as a PNG';
+    savePicture.addEventListener('click', () => void this.savePicture());
+    const saveHeight = h('button', 'btn');
+    saveHeight.type = 'button';
+    saveHeight.innerHTML = ICONS.download;
+    saveHeight.append(h('span', '', 'Heightmap'));
+    saveHeight.setAttribute('aria-label', 'Save the heightmap');
+    saveHeight.title = 'Save the ground as a 16-bit greyscale heightmap: −12,000 m black, +12,000 m white';
+    saveHeight.addEventListener('click', () => this.data && this.actions.download(api.regionHeightmapURL(this.data.id)));
+    saves.append(savePicture, saveHeight);
+    bar.append(back, heading, this.layerBar, this.switchBar, saves);
+
+    this.facts = h('aside', 'region-facts');
+    this.facts.setAttribute('aria-label', 'About this region');
+    this.readout = h('div', 'region-readout');
+    this.readout.setAttribute('aria-live', 'polite');
+    this.readout.hidden = true;
+    this.scale = h('div', 'region-scale');
+    this.loading = h('p', 'region-loading', 'Drawing…');
+    this.loading.hidden = true;
+
+    const zoom = h('div', 'region-zoom');
+    zoom.setAttribute('role', 'group');
+    zoom.setAttribute('aria-label', 'Zoom');
+    const zoomButton = (icon: string, label: string, act: () => void) => {
+      const b = h('button', 'btn icon');
+      b.type = 'button';
+      b.innerHTML = ICONS[icon];
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      b.addEventListener('click', () => {
+        act();
+        this.queue();
+      });
+      return b;
+    };
+    zoom.append(
+      zoomButton('plus', 'Zoom in', () => this.cam.zoomAt(1.5, this.cam.width / 2, this.cam.height / 2)),
+      zoomButton('minus', 'Zoom out', () => this.cam.zoomAt(1 / 1.5, this.cam.width / 2, this.cam.height / 2)),
+      zoomButton('recentre', 'Show the whole region', () => this.cam.fit()),
+    );
+
+    root.append(this.canvas, bar, this.facts, this.readout, this.scale, zoom, this.loading);
+    this.listen();
+    new ResizeObserver(() => this.resize()).observe(root);
+    new ResizeObserver(() => root.style.setProperty('--bar', `${bar.offsetHeight}px`)).observe(bar);
+  }
+
+  get isOpen(): boolean {
+    return !this.root.hidden;
+  }
+
+  open(data: RegionData): void {
+    this.data = data;
+    this.images.clear();
+    this.probes.clear();
+    this.probeAt = '';
+    this.readout.hidden = true;
+    this.cam = new RegionCamera(data.size, this.cam.width, this.cam.height);
+    this.title.textContent = `${kmText(data.sizeKm)} km around ${latLonText(data.lon, data.lat)}`;
+    this.subtitle.textContent = `${kmText(data.kmPerPixel)} km a pixel · ${data.stats.finer >= 10 ? whole(data.stats.finer) : kmText(data.stats.finer)} times finer than the world`;
+    this.buildLines(data);
+    this.paintBars();
+    this.paintFacts();
+    this.root.hidden = false;
+    this.resize();
+    this.load(this.layer);
+    if (data.countries) this.load('borders');
+    this.canvas.focus({ preventScroll: true });
+  }
+
+  close(): void {
+    this.root.hidden = true;
+    this.probeAbort?.abort();
+    window.clearTimeout(this.probeTimer);
+  }
+
+  // ---- what is drawn -------------------------------------------------------
+
+  private buildLines(data: RegionData): void {
+    const classes = RIVER_CLASSES.map(() => new Path2D());
+    const classOf = (q: number) => RIVER_CLASSES.findIndex((top) => q < top);
+    for (const river of data.rivers) {
+      const pts = river.points;
+      for (let i = 1; i < pts.length; i++) {
+        const path = classes[classOf(pts[i - 1][2])];
+        path.moveTo(pts[i - 1][0], pts[i - 1][1]);
+        path.lineTo(pts[i][0], pts[i][1]);
+      }
+    }
+    // A class is drawn as wide as the water at its middle.
+    this.rivers = classes.map((path, k) => {
+      const lo = k === 0 ? 0 : RIVER_CLASSES[k - 1];
+      const hi = Number.isFinite(RIVER_CLASSES[k]) ? RIVER_CLASSES[k] : lo * 4;
+      return { q: Math.sqrt(Math.max(lo, 0.1) * hi), path };
+    });
+    const lines = (list: [number, number][][]) => {
+      const path = new Path2D();
+      for (const line of list) {
+        line.forEach(([x, y], i) => (i === 0 ? path.moveTo(x, y) : path.lineTo(x, y)));
+      }
+      return path;
+    };
+    this.roads = lines(data.roads);
+    this.lanes = lines(data.lanes);
+  }
+
+  private load(layer: string): void {
+    const data = this.data;
+    if (!data || this.images.has(layer)) return;
+    const img = new Image();
+    this.images.set(layer, img);
+    if (layer !== 'borders') this.loading.hidden = false;
+    img.onload = () => {
+      if (this.data !== data) return;
+      if (layer === this.layer) this.loading.hidden = true;
+      this.queue();
+    };
+    img.onerror = () => {
+      if (this.data !== data) return;
+      this.images.delete(layer);
+      this.loading.hidden = true;
+      this.actions.status('The server did not send that picture of the region. Zoom in on it again.', 'error', 8);
+    };
+    img.src = api.regionLayerURL(data.id, layer);
+  }
+
+  private ready(layer: string): HTMLImageElement | null {
+    const img = this.images.get(layer);
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  private queue(): void {
+    if (this.queued || !this.isOpen) return;
+    this.queued = true;
+    requestAnimationFrame(() => {
+      this.queued = false;
+      this.draw(this.ctx, this.cam, this.dpr);
+      this.paintScale();
+    });
+  }
+
+  /** Draws the region as cam sees it onto ctx, whose canvas is cam's size times ratio. */
+  private draw(ctx: CanvasRenderingContext2D, cam: RegionCamera, ratio: number): void {
+    const data = this.data;
+    if (!data) return;
+    const s = cam.scale;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.fillStyle = '#090e15';
+    ctx.fillRect(0, 0, cam.width, cam.height);
+    // From here on, raster pixels.
+    const [ox, oy] = cam.toScreen(0, 0);
+    ctx.setTransform(ratio * s, 0, 0, ratio * s, ratio * ox, ratio * oy);
+    ctx.imageSmoothingEnabled = s < 2.5;
+    const base = this.ready(this.layer) ?? this.ready('terrain') ?? [...this.images.values()].find((i) => i.complete && i.naturalWidth > 0 && i !== this.images.get('borders'));
+    if (base) ctx.drawImage(base, 0, 0, data.size, data.size);
+    const borders = this.on.borders && data.countries ? this.ready('borders') : null;
+    if (borders) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(borders, 0, 0, data.size, data.size);
+      ctx.globalAlpha = 1;
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, data.size, data.size);
+    ctx.clip();
+    ctx.lineCap = ctx.lineJoin = 'round';
+    if (this.on.rivers) {
+      ctx.strokeStyle = this.layer === 'terrain' || this.layer === 'biome' ? '#2c6fb5' : 'rgba(20, 50, 110, 0.8)';
+      for (const r of this.rivers) {
+        ctx.lineWidth = riverWidth(r.q, s) / s;
+        ctx.stroke(r.path);
+      }
+    }
+    if (this.on.towns) {
+      ctx.setLineDash([6 / s, 5 / s]);
+      ctx.strokeStyle = 'rgba(10, 34, 56, 0.85)';
+      ctx.lineWidth = 2.6 / s;
+      ctx.stroke(this.lanes);
+      ctx.strokeStyle = '#cdeaff';
+      ctx.lineWidth = 1.1 / s;
+      ctx.stroke(this.lanes);
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(36, 24, 15, 0.9)';
+      ctx.lineWidth = 2.8 / s;
+      ctx.stroke(this.roads);
+      ctx.strokeStyle = '#ecc98e';
+      ctx.lineWidth = 1.2 / s;
+      ctx.stroke(this.roads);
+    }
+    ctx.restore();
+    // Names and marks in screen pixels, the most important first; a name that would cover another is left out.
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.drawNames(ctx, cam, data);
+  }
+
+  private drawNames(ctx: CanvasRenderingContext2D, cam: RegionCamera, data: RegionData): void {
+    const taken: Box[] = [];
+    const fit = cam.fitScale();
+    const zoomed = cam.scale / fit;
+    const onScreen = (x: number, y: number) => x > -40 && y > -20 && x < cam.width + 40 && y < cam.height + 20;
+    const label = (text: string, x: number, y: number, font: string, fill: string, align: CanvasTextAlign = 'left', spacing = 0) => {
+      ctx.font = font;
+      ctx.letterSpacing = `${spacing}px`;
+      const w = ctx.measureText(text).width;
+      const size = parseFloat(/(\d+(\.\d+)?)px/.exec(font)?.[1] ?? '12');
+      const left = align === 'center' ? x - w / 2 : x;
+      const box: Box = [left - 2, y - size * 0.8, left + w + 2, y + size * 0.35];
+      if (taken.some((b) => overlaps(b, box))) return false;
+      taken.push(box);
+      ctx.textAlign = align;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(5, 8, 13, 0.78)';
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = fill;
+      ctx.fillText(text, x, y);
+      return true;
+    };
+    ctx.textBaseline = 'alphabetic';
+
+    if (this.on.borders) {
+      for (const l of data.labels) {
+        if (l.kind !== 'country') continue;
+        const [x, y] = cam.toScreen(l.x, l.y);
+        if (onScreen(x, y)) label(l.name.toUpperCase(), x, y, '650 13px Inter Variable, system-ui, sans-serif', '#fff4d8', 'center', 1.6);
+      }
+    }
+    if (this.on.towns) {
+      const towns = [...data.towns].sort((a, b) => Number(!!b.capital) - Number(!!a.capital) || b.population - a.population);
+      for (const t of towns) {
+        const [x, y] = cam.toScreen(t.x, t.y);
+        if (!onScreen(x, y)) continue;
+        ctx.beginPath();
+        ctx.arc(x, y, t.capital ? 4.5 : 3.2, 0, 2 * Math.PI);
+        ctx.fillStyle = t.capital ? '#fff4d8' : '#ecc98e';
+        ctx.strokeStyle = '#10131a';
+        ctx.lineWidth = 1.6;
+        ctx.fill();
+        ctx.stroke();
+        if (t.capital) {
+          ctx.beginPath();
+          ctx.arc(x, y, 7, 0, 2 * Math.PI);
+          ctx.strokeStyle = '#fff4d8';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        label(t.name, x + 9, y + 4, `${t.capital ? 650 : 550} 12.5px Inter Variable, system-ui, sans-serif`, '#ffffff');
+      }
+    }
+    if (this.on.sights) {
+      // The world's own sights first, then what only this raster finds; the first of each kind from furthest out.
+      const sights = [...data.sights].sort((a, b) => Number(!!b.major) - Number(!!a.major) || Number(!!a.fine) - Number(!!b.fine));
+      for (const s of sights) {
+        if (!s.major && zoomed < 1.6) continue;
+        const [x, y] = cam.toScreen(s.x, s.y);
+        if (!onScreen(x, y)) continue;
+        const color = s.fine ? '#f3a73b' : '#ffffff';
+        if (!label(s.name, x + 8, y + 4, 'italic 550 11.5px Inter Variable, system-ui, sans-serif', color)) continue;
+        ctx.beginPath();
+        if (s.kind === 'peak' || s.kind === 'volcano') {
+          ctx.moveTo(x, y - 5);
+          ctx.lineTo(x + 4.5, y + 3);
+          ctx.lineTo(x - 4.5, y + 3);
+          ctx.closePath();
+        } else {
+          ctx.arc(x, y, 3, 0, 2 * Math.PI);
+        }
+        ctx.fillStyle = color;
+        ctx.strokeStyle = '#10131a';
+        ctx.lineWidth = 1.4;
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    if (this.on.names) {
+      for (const l of data.labels) {
+        if (l.kind === 'country') continue;
+        const [x, y] = cam.toScreen(l.x, l.y);
+        if (onScreen(x, y)) label(l.name, x, y, 'italic 500 12px Inter Variable, system-ui, sans-serif', WATER_KINDS.has(l.kind) ? '#cfe8ff' : '#f4ead2', 'center', 0.4);
+      }
+    }
+    ctx.letterSpacing = '0px';
+  }
+
+  private paintScale(): void {
+    const data = this.data;
+    if (!data) return;
+    const bar = scaleBar(data.kmPerPixel / this.cam.scale);
+    const line = h('i', '');
+    line.style.width = `${bar.px.toFixed(1)}px`;
+    this.scale.replaceChildren(line, h('span', '', bar.text));
+  }
+
+  // ---- the bars and the facts ------------------------------------------------
+
+  private paintBars(): void {
+    const data = this.data!;
+    const layers = LAYERS.filter((l) => data.layers.includes(l.id));
+    this.layerBar.replaceChildren(
+      ...layers.map((l) => {
+        const b = h('button', '', l.name);
+        b.type = 'button';
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(l.id === this.layer));
+        b.addEventListener('click', () => {
+          this.layer = l.id;
+          this.load(l.id);
+          if (this.ready(l.id)) this.loading.hidden = true;
+          this.paintBars();
+          this.queue();
+        });
+        return b;
+      }),
+    );
+    this.switchBar.replaceChildren(
+      ...SWITCHES.filter((s) => s.id !== 'borders' || data.countries).map((s) => {
+        const b = h('button', '', s.name);
+        b.type = 'button';
+        b.title = s.title;
+        b.setAttribute('aria-pressed', String(this.on[s.id]));
+        b.addEventListener('click', () => {
+          this.on[s.id] = !this.on[s.id];
+          b.setAttribute('aria-pressed', String(this.on[s.id]));
+          this.queue();
+        });
+        return b;
+      }),
+    );
+  }
+
+  private paintFacts(): void {
+    const data = this.data!;
+    const st = data.stats;
+    const facts = h('dl', 'card-facts');
+    const row = (name: string, value: string | HTMLElement, note = '') => {
+      const dd = h('dd', '');
+      dd.append(value);
+      if (note) dd.append(h('small', '', note));
+      facts.append(h('dt', '', name), dd);
+    };
+    const goTo = (text: string, x: number, y: number) => {
+      const b = h('button', 'card-link', text);
+      b.type = 'button';
+      b.title = 'Show it';
+      b.addEventListener('click', () => this.flyTo(x, y));
+      return b;
+    };
+    row('Land', `${whole(st.landPct)} %`, Math.abs(st.landPct - st.worldLandPct) >= 1 ? `${whole(st.worldLandPct)} % on the world's map` : '');
+    if (st.landPct > 0) row('Highest', goTo(`${whole(st.highest)} m`, st.highestX, st.highestY));
+    if (st.deepest > 0) row('Deepest sea', `${whole(st.deepest)} m`);
+    row('Rivers', `${whole(st.riverKm)} km`, `${whole(data.rivers.length)} drawn`);
+    if (st.lakes) row('Lakes', whole(st.lakes));
+    if (st.islands) row('Islands', whole(st.islands));
+    const parts: HTMLElement[] = [h('h3', '', 'This region'), facts];
+
+    const fine = data.sights.filter((s) => s.fine);
+    if (fine.length) {
+      parts.push(h('h3', '', `Found at this detail · ${fine.length}`));
+      const list = h('ul', 'region-sights');
+      for (const s of fine) {
+        const li = h('li', '');
+        li.append(goTo(s.name, s.x, s.y), h('small', '', s.note));
+        list.append(li);
+      }
+      parts.push(list);
+    }
+
+    const biomes = regionBiomes(data.biomes, st.biomePct ?? {}).slice(0, 8);
+    if (biomes.length) {
+      parts.push(h('h3', '', 'Biomes'));
+      const key = h('ul', 'region-biomes');
+      for (const b of biomes) {
+        const li = h('li', '');
+        const sw = h('i', '');
+        sw.style.background = b.color;
+        li.append(sw, h('span', '', b.name), h('small', '', `${b.pct >= 10 ? whole(b.pct) : b.pct.toFixed(1)} %`));
+        key.append(li);
+      }
+      parts.push(key);
+    }
+    this.facts.replaceChildren(...parts);
+  }
+
+  private flyTo(x: number, y: number): void {
+    this.cam.cx = x;
+    this.cam.cy = y;
+    this.cam.scale = Math.max(this.cam.scale, this.cam.fitScale() * 4);
+    this.queue();
+  }
+
+  // ---- pointer, wheel and keys ---------------------------------------------
+
+  private resize(): void {
+    const w = this.root.clientWidth;
+    const hgt = this.root.clientHeight;
+    if (!w || !hgt) return;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.round(w * this.dpr);
+    this.canvas.height = Math.round(hgt * this.dpr);
+    this.cam.resize(w, hgt);
+    this.queue();
+  }
+
+  private local(e: { clientX: number; clientY: number }): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  private listen(): void {
+    const c = this.canvas;
+    c.addEventListener('pointerdown', (e) => {
+      c.setPointerCapture(e.pointerId);
+      const [x, y] = this.local(e);
+      this.pointers.set(e.pointerId, { x, y, moved: false });
+      this.pinch = null;
+    });
+    c.addEventListener('pointermove', (e) => {
+      const [x, y] = this.local(e);
+      const p = this.pointers.get(e.pointerId);
+      if (!p) {
+        if (e.pointerType === 'mouse') this.queueProbe(x, y);
+        return;
+      }
+      if (this.pointers.size === 1) {
+        if (Math.hypot(x - p.x, y - p.y) > 2 || p.moved) {
+          p.moved = true;
+          this.cam.pan(x - p.x, y - p.y);
+          p.x = x;
+          p.y = y;
+          this.queue();
+        }
+        return;
+      }
+      p.x = x;
+      p.y = y;
+      p.moved = true;
+      const [a, b] = [...this.pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const mid: [number, number] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      if (this.pinch && this.pinch.dist > 0) {
+        this.cam.pan(mid[0] - this.pinch.mid[0], mid[1] - this.pinch.mid[1]);
+        this.cam.zoomAt(dist / this.pinch.dist, mid[0], mid[1]);
+        this.queue();
+      }
+      this.pinch = { dist, mid };
+    });
+    const up = (e: PointerEvent) => {
+      const p = this.pointers.get(e.pointerId);
+      this.pointers.delete(e.pointerId);
+      this.pinch = null;
+      // A tap reads the ground there: under a finger there is no hover.
+      if (p && !p.moved && e.type === 'pointerup') this.queueProbe(p.x, p.y, 0);
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && !this.pointers.size) {
+        window.clearTimeout(this.probeTimer);
+        this.readout.hidden = true;
+      }
+    });
+    c.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const [x, y] = this.local(e);
+        const k = e.deltaMode === 1 ? 0.05 : 0.0018;
+        this.cam.zoomAt(Math.exp(-e.deltaY * k), x, y);
+        this.queue();
+      },
+      { passive: false },
+    );
+    c.addEventListener('dblclick', (e) => {
+      const [x, y] = this.local(e);
+      this.cam.zoomAt(e.shiftKey ? 0.5 : 2, x, y);
+      this.queue();
+    });
+    c.addEventListener('keydown', (e) => {
+      const step = 60;
+      const act: Record<string, () => void> = {
+        '+': () => this.cam.zoomAt(1.5, this.cam.width / 2, this.cam.height / 2),
+        '=': () => this.cam.zoomAt(1.5, this.cam.width / 2, this.cam.height / 2),
+        '-': () => this.cam.zoomAt(1 / 1.5, this.cam.width / 2, this.cam.height / 2),
+        '0': () => this.cam.fit(),
+        ArrowLeft: () => this.cam.pan(step, 0),
+        ArrowRight: () => this.cam.pan(-step, 0),
+        ArrowUp: () => this.cam.pan(0, step),
+        ArrowDown: () => this.cam.pan(0, -step),
+      };
+      const f = act[e.key];
+      if (!f || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      f();
+      this.queue();
+    });
+  }
+
+  // ---- the readout -----------------------------------------------------------
+
+  private queueProbe(sx: number, sy: number, wait = 70): void {
+    const data = this.data;
+    if (!data) return;
+    const [rx, ry] = this.cam.toRaster(sx, sy);
+    const x = Math.floor(rx);
+    const y = Math.floor(ry);
+    if (x < 0 || y < 0 || x >= data.size || y >= data.size) {
+      window.clearTimeout(this.probeTimer);
+      this.readout.hidden = true;
+      return;
+    }
+    const at = `${x},${y}`;
+    if (at === this.probeAt && !this.readout.hidden) return;
+    this.probeAt = at;
+    const known = this.probes.get(at);
+    if (known) return this.paintReadout(known);
+    window.clearTimeout(this.probeTimer);
+    this.probeTimer = window.setTimeout(() => {
+      this.probeAbort?.abort();
+      const abort = new AbortController();
+      this.probeAbort = abort;
+      api.regionProbe(data.id, x, y, abort.signal).then(
+        (p) => {
+          if (this.data !== data) return;
+          if (this.probes.size > 4000) this.probes.clear();
+          this.probes.set(at, p);
+          if (this.probeAt === at) this.paintReadout(p);
+        },
+        () => {
+          // Aborted, or the region was let go on the server: nothing to read.
+        },
+      );
+    }, wait);
+  }
+
+  private paintReadout(p: RegionProbe): void {
+    const [first, ...rest] = probeLines(p);
+    this.readout.replaceChildren(h('strong', '', first), ...rest.map((line) => h('span', '', line)));
+    this.readout.hidden = false;
+  }
+
+  // ---- saving ----------------------------------------------------------------
+
+  private async savePicture(): Promise<void> {
+    const data = this.data;
+    if (!data || !this.ready(this.layer)) {
+      this.actions.status('The picture is still being drawn. Try again in a moment.', 'info', 5);
+      return;
+    }
+    // Twice the raster, so the rivers and names are crisp, but no more than 2,048 pixels a side.
+    const k = Math.min(2, 2048 / data.size);
+    const side = Math.round(data.size * k);
+    const out = document.createElement('canvas');
+    out.width = out.height = side;
+    const cam = new RegionCamera(data.size, side, side);
+    cam.scale = k;
+    cam.cx = cam.cy = data.size / 2;
+    this.draw(out.getContext('2d')!, cam, 1);
+    const blob = await new Promise<Blob | null>((done) => out.toBlob(done, 'image/png'));
+    if (!blob) {
+      this.actions.status('The picture could not be made.', 'error', 6);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const place = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(2)}${v >= 0 ? pos : neg}`;
+    this.actions.download(url, `region-${place(data.lat, 'N', 'S')}${place(data.lon, 'E', 'W')}-${data.sizeKm}km-${this.layer}.png`);
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  }
+}

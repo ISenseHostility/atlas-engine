@@ -225,6 +225,36 @@ func (s site) cell() cell {
 		s.tSummer, s.tWinter}
 }
 
+// Place is the climate and ground of one place, for classifying it outside
+// the stage (the regional zoom). Temperatures are °C, rain mm per half-year,
+// heights m above the sea, slope m/km at the world grid's scale, discharge m³/s
+// and ice m. The half-years may come in either order.
+type Place struct {
+	Ocean, Lake      bool
+	Height           float64
+	TWarm, TCold     float64
+	TSummer, TWinter float64
+	PSummer, PWinter float64
+	Slope            float64
+	Discharge        float64
+	Ice              float64
+}
+
+// Classify runs the table's rules on one place.
+func (t *Table) Classify(p Place) uint8 {
+	s := site{ocean: p.Ocean, lake: p.Lake, height: p.Height, tWarm: p.TWarm, tCold: p.TCold,
+		tSummer: p.TSummer, tWinter: p.TWinter, pSummer: p.PSummer, pWinter: p.PWinter,
+		slope: p.Slope, discharge: p.Discharge, ice: p.Ice}
+	if s.tWinter > s.tSummer {
+		s.tSummer, s.tWinter, s.pSummer, s.pWinter = s.tWinter, s.tSummer, s.pWinter, s.pSummer
+	}
+	v := s.cell()
+	return t.classify(&v)
+}
+
+// TableFor is the biome table a recipe uses: its own, or the default.
+func TableFor(p pipeline.Params) []byte { return tableFor(p) }
+
 type Stage struct{}
 
 func (Stage) Name() string        { return "biomes" }

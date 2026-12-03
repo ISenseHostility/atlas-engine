@@ -310,6 +310,25 @@ func NewStateNamer(out *world.Countries, base uint64) *StateNamer {
 	return sn
 }
 
+// Taken marks names as used, so Place never hands them out.
+func (sn *StateNamer) Taken(names ...string) {
+	for _, s := range names {
+		sn.names.used[s] = true
+	}
+}
+
+// Place draws a place name, such as that of a lake or a summit too small for
+// the world's map, in a culture's language (0 or out of range: the first).
+// stream says what kind of thing it is and id which one, so the same thing
+// always draws the same name.
+func (sn *StateNamer) Place(culture int, stream uint64, id int32) string {
+	lg := sn.langs[0]
+	if culture >= 1 && culture <= len(sn.langs) {
+		lg = sn.langs[culture-1]
+	}
+	return sn.names.unique(sn.names.of(200+stream, id), lg.place, lg)
+}
+
 // Name draws a new state's name in a culture's language (0 or out of range:
 // the first), from a stream of its own: what the state is and the cell and
 // moment it rose at.

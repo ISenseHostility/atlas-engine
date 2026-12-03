@@ -44,7 +44,9 @@ address the site is reached at, for the pictures of shared links; see
 [Shared links](#shared-links)).
 
 **Headless:** `go run ./cmd/planetgen -seed terra -out out` runs the pipeline
-and writes a coloured PNG of every layer, plus `preview.png`.
+and writes a coloured PNG of every layer, plus `preview.png`. Add
+`-region "lon,lat,km"` (or the name of a sight or town, with an optional `,km`)
+and `-region-size 768` for the regional zoom of that square as `region_*.png`.
 
 ## Using it
 
@@ -101,6 +103,28 @@ and by road and sea, the towns passed on the way, and how long the journey is
 drawn on the planet in their own styles. Two towns with no way between them
 get the straight distance only.
 
+The square-and-glass button beside the ruler is the **regional zoom**. With
+it out, click the planet to place a square there, pick how wide it is (150 to
+2,400 km, up to half the planet's radius) and how fine (512, 768 or 1,024
+pixels a side), then press **Zoom in**. A few seconds later the square fills
+the stage, worked out again at a fraction of a kilometre a pixel: often thirty
+or more times finer than the world's grid of about 30 km. Its ground is the
+world's at the world's scale, with finer relief laid on and worn down again by
+rain and rivers, so it has valleys, ridges, a coast with coves and islands,
+and rivers that branch all the way up. Lakes stay where the world has a basin
+or where ice once scoured the ground. Temperature follows the finer height,
+and rain the finer slopes, keeping the region's total. The biomes are read
+again from both. The world's towns, roads, sea lanes, borders, names and
+sights are laid on top, and what only the finer raster shows is found and
+named in the local language: peaks, falls, gorges, lakes and small islands,
+listed beside the map. Drag to pan, scroll or pinch to zoom, and point at the
+ground for its height, climate, biome, water and people. The layer buttons
+switch between terrain, biomes, temperature and rain; the switches show or
+hide the rivers, borders, towns, sights and names. **Picture** saves what is
+on screen at twice the raster's size, and **Heightmap** the ground as a 16-bit
+PNG. **Planet** or Escape goes back. A region is built from the world, not
+saved with it: the same square of the same world always comes out the same.
+
 The pencil button beside the ruler is the **Edit tool**. Click a town or a
 name to rename it, or click land to put a new capital there or move the
 capital of the country you clicked. Every edit reruns the Countries stage at
@@ -139,6 +163,7 @@ backend/
     render          fields → equirectangular PNG layers, normals, frames, preview, heightmap, the link picture
     export          the finished map as GeoJSON and SVG
     planetfile      .planet ZIP and recipe, with validation
+    region          the regional zoom: a square of the world on a fine raster, its erosion, water, climate, biomes, sights and pictures
     api             HTTP handlers, the WebSocket progress stream, link pictures and page tags
     web             the embedded frontend build (build tag `embed`)
   testdata/golden   per-stage output hashes for three fixed seeds
@@ -146,10 +171,11 @@ frontend/src/
   api               REST + WebSocket client, 16-bit PNG decoder
   shaders           shading.glsl (shared), projections.glsl, globe.vert/frag, map.frag
   globe map2d       the two views
-  overlays          rivers, roads, sea lanes, wind/current arrows and particles, plate arrows, capital and city rings, name labels, the measured lines
+  overlays          rivers, roads, sea lanes, wind/current arrows and particles, plate arrows, capital and city rings, name labels, the measured lines, the region square
   countries.ts      country colours, readout, legend and card text, marker shape, which names show
   history.ts        an era as rows for the names and rings, its colours, readout and key, the timeline's stops and events
   search.ts         every name in one list, and how a typed word ranks them
+  region.ts         the regional zoom: its square on the planet, sizes, readout, scale bar and pan-and-zoom camera
   measure.ts        which town a click means, the distance as the crow flies, the road and sea legs, the journey time
   months.ts         the month slider: which layer, season and sun a month means
   resources.ts      the Resources layer's key and readout, deposit pins and notes
@@ -160,7 +186,7 @@ frontend/src/
   state.ts          the recipe in the address, and what a preset changes
   zones.ts          share of the land each climate zone covers
   capture.ts        the planet view with its names as a PNG
-  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout, finder, country card, measure panel, edit panel
+  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout, finder, country card, measure panel, edit panel, region panel and region view
 ```
 
 ## Pipeline
@@ -213,6 +239,11 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | POST | `/api/import` | multipart upload of a `.planet` or recipe |
 | GET | `/api/biomes/default` | the biome table in use |
 | GET | `/api/habitability/default` | the habitability curves file in use |
+| POST | `/api/regions` | work out a region: `{key, lon, lat, sizeKm, size}` with any stage key of a world run through its biomes. Answers its id, frame, corners, rivers, towns, roads, lanes, sights, labels, biome table and stats. The last four regions are kept; they are built one at a time, and 503 means the line is full |
+| GET | `/api/regions/{id}` | the same answer again |
+| GET | `/api/regions/{id}/layers/{layer}` | PNG of `terrain`, `biome`, `temperature`, `precipitation`, or `borders` (transparent but for the borders) |
+| GET | `/api/regions/{id}/probe?x=…&y=…` | what lies at one pixel: height, water and depth, temperatures, rain, biome, discharge, ice, country, culture, people per km² |
+| GET | `/api/regions/{id}/heightmap` | 16-bit PNG heightmap of the region, −12,000 m black, +12,000 m white |
 
 Layer responses are addressed by stage key and served `immutable`.
 
@@ -582,7 +613,7 @@ kind shows from far out, the rest as you zoom in.
 | ▲ Peaks | The highest point of the world and the highest summit of each named range, ten in all |
 | ▲ Volcanoes | Summits on the mountain arcs, island arcs and hotspots the drift built: the highest three of each, ten in all |
 | ▼ Deeps | The deepest points of the sea, below 6,000 m, at least 2,000 km apart |
-| ◆ Falls | Where a river of some size comes down 150 m or more within one cell. A cell is about 30 km, so these are stretches of falls and rapids, not a single drop |
+| ◆ Falls | Where a river of some size comes down 150 m or more within one cell. A cell is about 30 km, so these are stretches of falls and rapids, not a single drop: the [regional zoom](#using-it) finds the falls themselves |
 | ◆ Canyons | A large river lying 700 m or more under the ground beside it |
 | ◆ Passes | The highest point of a road, where it climbs at least 400 m over high ground |
 | ● Straits | The narrowest water between two named seas, up to 300 km wide |
@@ -708,8 +739,12 @@ height and brightness are stood in for by a fixed margin, not computed.
 
 Smaller gaps: the night side is a picture, not a clock: there is no time of
 day, and the lights do not differ by country; cultures have no families or
-dialects, and no history of migration behind them; the sights are read off a
-grid of about 30 km, so nothing smaller than that is found; plates keep their
+dialects, and no history of migration behind them; the planet's sights are read
+off its grid of about 30 km, so nothing smaller is found on the planet itself
+(the regional zoom finds finer peaks, falls, gorges, lakes and islands, but
+only in the square it works out, and what it finds is not fed back into the
+world: its rivers, lakes and sights do not change the planet's, and a
+region's towns are the world's, not new ones); plates keep their
 speed in cm a year whatever the planet's size, so very small planets are not
 offered; a month's rain is fitted from three states of the moisture model
 rather than run twelve times, so it rises and falls once a half-year and

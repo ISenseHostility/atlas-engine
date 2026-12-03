@@ -1,0 +1,240 @@
+// The regional zoom: a square of the planet worked out again on a fine
+// raster. This file holds what the browser needs to know about one without
+// touching the page: where its square lies on the planet, how big it may be,
+// what its readout says, and how its view pans and zooms.
+
+import type { BiomeDef } from './api/client';
+
+const RAD = Math.PI / 180;
+
+/** Widths a region comes in, km. Those over the planet's limit are left out. */
+export const REGION_SIZES_KM = [150, 300, 600, 1200, 2400];
+/** The rasters a region comes in, pixels a side, with their names. */
+export const REGION_DETAILS = [
+  { size: 512, name: 'Fine' },
+  { size: 768, name: 'Finer' },
+  { size: 1024, name: 'Finest' },
+];
+export const DEFAULT_REGION = { sizeKm: 600, size: 768 };
+
+/** The widest region a planet allows, km: half its radius, at most 3,000 km. The server holds to the same. */
+export function maxRegionKm(radiusKm: number): number {
+  return Math.max(100, Math.min(3000, Math.floor(0.5 * radiusKm)));
+}
+
+/** The sizes on offer for a planet: the fixed steps under its limit. */
+export function regionSizes(radiusKm: number): number[] {
+  const most = maxRegionKm(radiusKm);
+  const sizes = REGION_SIZES_KM.filter((km) => km <= most);
+  return sizes.length ? sizes : [most];
+}
+
+/** About how far apart the cells of a world's grid lie, km: an icosphere of this level, its cells hexagons. */
+export function worldCellKm(level: number, radiusKm: number): number {
+  const cells = 10 * 4 ** level + 2;
+  return radiusKm * Math.sqrt((8 * Math.PI) / (Math.sqrt(3) * cells));
+}
+
+type Vec = [number, number, number];
+const unit = (lon: number, lat: number): Vec => [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
+const norm = (v: Vec): Vec => {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+
+/**
+ * The region's frame as the server sets it up: a gnomonic projection about
+ * the centre, x east and y south. Degrees in, a function from raster
+ * position (0…size) to lon/lat in degrees out.
+ */
+export function regionFrame(lonDeg: number, latDeg: number, sizeKm: number, radiusKm: number, size = 1): (x: number, y: number) => [number, number] {
+  const c = unit(lonDeg * RAD, latDeg * RAD);
+  // East along increasing longitude; at a pole any tangent will do.
+  let east: Vec = [-c[1], c[0], 0];
+  east = Math.hypot(east[0], east[1]) < 1e-9 ? [0, 1, 0] : norm(east);
+  const north: Vec = norm([c[1] * east[2] - c[2] * east[1], c[2] * east[0] - c[0] * east[2], c[0] * east[1] - c[1] * east[0]]);
+  const half = Math.tan(sizeKm / 2 / radiusKm);
+  return (x, y) => {
+    const u = ((x / size) * 2 - 1) * half;
+    const v = (1 - (y / size) * 2) * half;
+    const p = norm([c[0] + east[0] * u + north[0] * v, c[1] + east[1] * u + north[1] * v, c[2] + east[2] * u + north[2] * v]);
+    return [Math.atan2(p[1], p[0]) / RAD, Math.asin(Math.max(-1, Math.min(1, p[2]))) / RAD];
+  };
+}
+
+/** The outline of a region on the planet: a closed loop of lon/lat in degrees, perSide points to a side. */
+export function regionOutline(lonDeg: number, latDeg: number, sizeKm: number, radiusKm: number, perSide = 12): [number, number][] {
+  const at = regionFrame(lonDeg, latDeg, sizeKm, radiusKm);
+  const out: [number, number][] = [];
+  const corners: [number, number][] = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  for (let k = 0; k < 4; k++) {
+    const [ax, ay] = corners[k];
+    const [bx, by] = corners[(k + 1) % 4];
+    for (let i = 0; i < perSide; i++) {
+      const t = i / perSide;
+      out.push(at(ax + (bx - ax) * t, ay + (by - ay) * t));
+    }
+  }
+  out.push(out[0]);
+  // Longitudes are unwrapped so a loop across the antimeridian stays one loop.
+  for (let i = 1; i < out.length; i++) {
+    let lon = out[i][0];
+    while (lon - out[i - 1][0] > 180) lon -= 360;
+    while (lon - out[i - 1][0] < -180) lon += 360;
+    out[i] = [lon, out[i][1]];
+  }
+  return out;
+}
+
+/** A whole number with thousands separators. */
+export const whole = (v: number): string => Math.round(v).toLocaleString('en-US').replace('-', '−');
+
+/** km with one decimal under ten. */
+export const kmText = (v: number): string => (v < 10 ? (Math.round(v * 10) / 10).toString() : whole(v));
+
+/** What a region's detail means: the size of a pixel and how much finer that is than the world's grid. */
+export function describeDetail(sizeKm: number, size: number, worldKm: number): string {
+  const px = sizeKm / size;
+  const finer = worldKm / px;
+  const pixel = px < 1 ? `${whole(px * 1000)} m` : `${kmText(px)} km`;
+  return `About ${pixel} a pixel: ${finer >= 10 ? whole(finer) : kmText(finer)} times finer than the world's grid.`;
+}
+
+/** A latitude and longitude in words: 12.34° N, 56.78° W. */
+export function latLonText(lon: number, lat: number): string {
+  const f = (v: number) => Math.abs(v).toFixed(2);
+  return `${f(lat)}° ${lat >= 0 ? 'N' : 'S'}, ${f(lon)}° ${lon >= 0 ? 'E' : 'W'}`;
+}
+
+/** The scale bar: a round length in km and how many screen pixels it spans, about target long. */
+export function scaleBar(kmPerScreenPixel: number, target = 110): { km: number; px: number; text: string } {
+  const want = kmPerScreenPixel * target;
+  const pow = 10 ** Math.floor(Math.log10(want));
+  const step = [1, 2, 5, 10].map((k) => k * pow).filter((k) => k <= want).pop() ?? pow;
+  const text = step < 1 ? `${whole(step * 1000)} m` : `${whole(step)} km`;
+  return { km: step, px: step / kmPerScreenPixel, text };
+}
+
+/** How wide a river is drawn, in screen pixels, from its discharge in m³/s. */
+export function riverWidth(q: number, zoom = 1): number {
+  const base = 0.55 + 0.55 * Math.log10(1 + Math.max(0, q));
+  return Math.max(0.6, Math.min(7, base * Math.min(2, Math.sqrt(Math.max(zoom, 0.25)))));
+}
+
+/** What the server reads at a pixel of a region. */
+export interface RegionProbe {
+  lon: number;
+  lat: number;
+  height: number;
+  water?: 'sea' | 'lake';
+  depth?: number;
+  tempMean: number;
+  tempWarm: number;
+  tempCold: number;
+  precip: number;
+  biome: string;
+  discharge?: number;
+  ice?: number;
+  country?: string;
+  culture?: string;
+  density?: number;
+}
+
+const deg = (v: number) => `${v.toFixed(1).replace('-', '−')} °C`;
+
+/** The readout of a pixel, a line each: ground, climate, water, people, where. */
+export function probeLines(p: RegionProbe): string[] {
+  const lines: string[] = [];
+  if (p.water === 'sea') lines.push(`Sea · ${whole(p.depth ?? -p.height)} m deep`);
+  else if (p.water === 'lake') lines.push(`Lake · ${whole(p.depth ?? 0)} m deep · its bed ${whole(p.height)} m`);
+  else lines.push(`${whole(p.height)} m · ${p.biome}`);
+  if (p.ice && p.ice > 0) lines.push(`Ice sheet · ${whole(p.ice)} m thick`);
+  lines.push(`${deg(p.tempMean)} a year (${deg(p.tempCold)} to ${deg(p.tempWarm)}) · ${whole(p.precip)} mm of rain`);
+  if (p.discharge && p.discharge >= 1) lines.push(`A river of ${p.discharge >= 10 ? whole(p.discharge) : p.discharge.toFixed(1)} m³/s`);
+  const people = [p.country, p.culture ? `${p.culture} lands` : '', p.density && p.density >= 0.1 ? `${p.density >= 10 ? whole(p.density) : p.density.toFixed(1)} people per km²` : '']
+    .filter((s) => s)
+    .join(' · ');
+  if (people) lines.push(people);
+  lines.push(latLonText(p.lon, p.lat));
+  return lines;
+}
+
+/** The biomes a region holds, most first, with their share; those under 0.5 % are left out. */
+export function regionBiomes(table: BiomeDef[], pct: Record<string, number>): (BiomeDef & { pct: number })[] {
+  return table
+    .map((b) => ({ ...b, pct: pct[String(b.id)] ?? 0 }))
+    .filter((b) => b.pct >= 0.5)
+    .sort((a, b) => b.pct - a.pct);
+}
+
+/**
+ * The region view's camera: which raster point is in the middle of the
+ * screen and how many screen pixels a raster pixel spans.
+ */
+export class RegionCamera {
+  cx = 0;
+  cy = 0;
+  scale = 1;
+  constructor(
+    public size: number,
+    public width = 1,
+    public height = 1,
+  ) {
+    this.fit();
+  }
+
+  /** The scale that shows the whole raster. */
+  fitScale(): number {
+    return (Math.min(this.width, this.height) / this.size) * 0.96;
+  }
+
+  fit(): void {
+    this.cx = this.cy = this.size / 2;
+    this.scale = this.fitScale();
+  }
+
+  resize(width: number, height: number): void {
+    const fitted = Math.abs(this.scale - this.fitScale()) < 1e-9;
+    this.width = width;
+    this.height = height;
+    if (fitted) this.scale = this.fitScale();
+    this.clamp();
+  }
+
+  /** The raster position under a screen point. */
+  toRaster(sx: number, sy: number): [number, number] {
+    return [this.cx + (sx - this.width / 2) / this.scale, this.cy + (sy - this.height / 2) / this.scale];
+  }
+
+  /** The screen point of a raster position. */
+  toScreen(x: number, y: number): [number, number] {
+    return [(x - this.cx) * this.scale + this.width / 2, (y - this.cy) * this.scale + this.height / 2];
+  }
+
+  /** Slides the view by a drag of dx, dy screen pixels. */
+  pan(dx: number, dy: number): void {
+    this.cx -= dx / this.scale;
+    this.cy -= dy / this.scale;
+    this.clamp();
+  }
+
+  /** Zooms by factor about a screen point, which stays where it is. */
+  zoomAt(factor: number, sx: number, sy: number): void {
+    const [x, y] = this.toRaster(sx, sy);
+    this.scale = Math.max(this.fitScale() * 0.8, Math.min(24, this.scale * factor));
+    this.cx = x - (sx - this.width / 2) / this.scale;
+    this.cy = y - (sy - this.height / 2) / this.scale;
+    this.clamp();
+  }
+
+  /** The middle of the view stays on the raster. */
+  private clamp(): void {
+    this.cx = Math.max(0, Math.min(this.size, this.cx));
+    this.cy = Math.max(0, Math.min(this.size, this.cy));
+  }
+}

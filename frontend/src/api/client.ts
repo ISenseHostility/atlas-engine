@@ -1,6 +1,8 @@
 // REST + WebSocket client for the Go server. The browser never computes
 // simulation data: it asks for textures by stage key and shades them.
 
+import type { RegionProbe } from '../region';
+
 export interface ParamSpec {
   key: string;
   label: string;
@@ -380,6 +382,51 @@ export interface ImportResult {
   warning?: string;
 }
 
+/** A thing placed on a region's raster: x, y in its pixels. */
+interface RegionPlace {
+  name: string;
+  x: number;
+  y: number;
+}
+
+/** A square of the planet worked out again on a fine raster. */
+export interface RegionData {
+  id: string;
+  lon: number;
+  lat: number;
+  sizeKm: number;
+  size: number;
+  kmPerPixel: number;
+  radiusKm: number;
+  /** The world's own cell spacing, km. */
+  worldKm: number;
+  corners: [number, number][];
+  layers: string[];
+  biomes: BiomeDef[];
+  countries: boolean;
+  /** Every vertex: x, y and the discharge in m³/s. */
+  rivers: { points: [number, number, number][] }[];
+  towns: (RegionPlace & { country?: string; capital?: boolean; port?: boolean; population: number })[];
+  roads: [number, number][][];
+  lanes: [number, number][][];
+  sights: (RegionPlace & { kind: string; note: string; fine?: boolean; major?: boolean })[];
+  labels: (RegionPlace & { kind: string })[];
+  stats: {
+    landPct: number;
+    worldLandPct: number;
+    highest: number;
+    highestX: number;
+    highestY: number;
+    deepest: number;
+    lakes: number;
+    islands: number;
+    riverKm: number;
+    fineSights: number;
+    finer: number;
+    biomePct: Record<string, number>;
+  };
+}
+
 async function unwrap<T>(resp: Response): Promise<T> {
   if (!resp.ok) {
     let message = `The server answered ${resp.status}.`;
@@ -420,6 +467,19 @@ export const api = {
     `/api/export?key=${key}&kind=${kind}${frames ? '&frames=1' : ''}`,
   defaultBiomeTable: () => fetch('/api/biomes/default').then((r) => r.text()),
   habitabilitySettings: () => fetch('/api/habitability/default').then((r) => r.text()),
+
+  /** Works out a region of the world a stage key names. lon, lat in degrees, sizeKm across, size pixels a side. */
+  region: (key: string, lon: number, lat: number, sizeKm: number, size: number, signal?: AbortSignal) =>
+    fetch('/api/regions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, lon, lat, sizeKm, size }),
+      signal,
+    }).then((r) => unwrap<RegionData>(r)),
+  regionLayerURL: (id: string, layer: string) => `/api/regions/${id}/layers/${layer}`,
+  regionHeightmapURL: (id: string) => `/api/regions/${id}/heightmap`,
+  regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>
+    fetch(`/api/regions/${id}/probe?x=${x}&y=${y}`, { signal }).then((r) => unwrap<RegionProbe>(r)),
 
   importFile(file: File): Promise<ImportResult> {
     const form = new FormData();

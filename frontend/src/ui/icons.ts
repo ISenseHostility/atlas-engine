@@ -26,6 +26,7 @@ export const ICONS: Record<string, string> = {
   ruler: stroke('<path d="M3.5 16.5l13-13l4 4l-13 13z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>'),
   pencil: stroke('<path d="M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19z"/><path d="M14 6.5l3.5 3.5"/>'),
   shapes: stroke('<circle cx="8" cy="8" r="4.5"/><circle cx="16.5" cy="16.5" r="4"/><path d="M15.5 4.5l4 4M19.5 4.5l-4 4M4.500 19.500h7"/>'),
+  region: stroke('<path d="M3.5 8V4.5a1 1 0 0 1 1-1H8M13 3.5h3.5a1 1 0 0 1 1 1V8M3.5 13v3.5a1 1 0 0 0 1 1H8"/><circle cx="14.5" cy="14.5" r="3.5"/><path d="M17 17l3.5 3.5"/>'),
   key: stroke('<rect x="4" y="5" width="4" height="4" rx="1"/><rect x="4" y="15" width="4" height="4" rx="1"/><path d="M12 7h8M12 17h8"/>'),
 };
 

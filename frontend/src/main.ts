@@ -34,7 +34,9 @@ import { greatCircle, listTowns, nearestTown, RADIUS_KM, routeLegs, worldRadiusK
 import { MONTH_RAIN_SCALE, monthDeclination, monthLayer, monthRainLabels, MONTHS, monthShown } from './months';
 import { LabelOverlay } from './overlays/labels';
 import { MeasureOverlay } from './overlays/measure';
+import { RegionOverlay } from './overlays/region';
 import { CapitalOverlay, LaneOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overlays/rivers';
+import { DEFAULT_REGION, regionOutline, regionSizes, worldCellKm } from './region';
 import { namedNear, namedThings, thingsByKey, type Named } from './renames';
 import { depositNear, RESOURCE_KEYS, resourceLegend, resourceReadout } from './resources';
 import { createUniforms, hexToRGB, Mode, paletteTexture, plateColor } from './shading';
@@ -50,6 +52,8 @@ import { Legend } from './ui/legend';
 import { attachMenu } from './ui/menu';
 import { Pipeline } from './ui/pipeline';
 import { formatWhole, Probe } from './ui/probe';
+import { RegionPanel } from './ui/regionpanel';
+import { RegionView } from './ui/regionview';
 import { Ruler, type RoadAnswer } from './ui/ruler';
 import { Settings } from './ui/settings';
 import { GROUPS, groupOf, groupsFor, layersFor, summarize, type Group, type Status, type ViewState } from './ui/stages';
@@ -224,6 +228,8 @@ async function boot(): Promise<void> {
   const canEdit = schema.params.some((s) => s.key === 'edits' && s.kind === 'text');
   // The edit tool: whether it is out, what was picked, the names things had before they were renamed here, and the list of edits in words.
   const edit = { on: false, target: null as EditTarget | null, before: {} as Record<string, string>, lines: [] as EditLine[], linesFor: null as string | null };
+  // The regional zoom: whether its tool is out, the middle of the square picked (degrees), how big and how fine, and the request on its way.
+  const regionTool = { on: false, centre: null as [number, number] | null, sizeKm: DEFAULT_REGION.sizeKm, size: DEFAULT_REGION.size, busy: null as AbortController | null, error: '' };
   const RAD = Math.PI / 180;
 
   /** The history of the world on screen, once its stage has run. */
@@ -260,6 +266,7 @@ async function boot(): Promise<void> {
   const roadOverlay = new RoadOverlay();
   const laneOverlay = new LaneOverlay();
   const measureOverlay = new MeasureOverlay();
+  const regionOverlay = new RegionOverlay();
   // Names sit in their own layer between the picture and the controls.
   const labelRoot = document.createElement('div');
   labelRoot.className = 'map-labels';
@@ -283,7 +290,7 @@ async function boot(): Promise<void> {
 
   function rebuildOverlays(): void {
     const parent = view.view === 'globe' ? globe.overlays : map.overlays;
-    parent.add(riverOverlay.group, laneOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, windOverlay.group, currentOverlay.group);
+    parent.add(riverOverlay.group, laneOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, regionOverlay.group, windOverlay.group, currentOverlay.group);
     const proj = projector();
     const final = frameIndex === null;
 
@@ -323,6 +330,12 @@ async function boot(): Promise<void> {
       measureOverlay.build(measure.ends, b ? greatCircle(a, b) : [], legs, proj, resolution);
     } else {
       measureOverlay.clear();
+    }
+    if (regionTool.on && regionTool.centre) {
+      const [lon, lat] = regionTool.centre;
+      regionOverlay.build(regionOutline(lon, lat, regionSizeKm(), radiusKm()), proj, resolution);
+    } else {
+      regionOverlay.clear();
     }
     // Countries and towns are named with their borders; the geography by its own switch.
     const withBorders = !!political?.countries && final && (shown.borders || measuring || editing);
@@ -413,6 +426,7 @@ async function boot(): Promise<void> {
     roadOverlay.setResolution(resolution);
     laneOverlay.setResolution(resolution);
     measureOverlay.setResolution(resolution);
+    regionOverlay.setResolution(resolution);
   }
   new ResizeObserver(resize).observe(canvas.parentElement!);
   resize();
@@ -777,7 +791,10 @@ async function boot(): Promise<void> {
       setStatus(toPresent('measure between its towns'), 'info', 8);
       return;
     }
-    if (on) setEditing(false);
+    if (on) {
+      setEditing(false);
+      setRegioning(false);
+    }
     measure.on = on;
     measure.ends = [];
     measure.road = null;
@@ -909,7 +926,10 @@ async function boot(): Promise<void> {
       setStatus(toPresent('edit its names and capitals'), 'info', 8);
       return;
     }
-    if (on) setMeasuring(false);
+    if (on) {
+      setMeasuring(false);
+      setRegioning(false);
+    }
     if (edit.target) dropPin();
     edit.on = on;
     edit.target = null;
@@ -998,9 +1018,124 @@ async function boot(): Promise<void> {
     queueProbe();
   }
 
+  // ---- the regional zoom: a square of the planet worked out again at finer detail ----
+  const regionButton = el<HTMLButtonElement>('region-toggle');
+  const regionPanel = new RegionPanel(el('region-tool'), {
+    close: () => setRegioning(false),
+    change: (sizeKm, size) => {
+      regionTool.sizeKm = sizeKm;
+      regionTool.size = size;
+      regionTool.error = '';
+      paintRegionTool();
+    },
+    zoom: () => void zoomIntoRegion(),
+    cancel: () => {
+      regionTool.busy?.abort();
+      regionTool.busy = null;
+      paintRegionTool();
+    },
+  });
+  const regionView = new RegionView(el('region-view'), {
+    close: () => closeRegionView(),
+    status: setStatus,
+    download,
+  });
+
+  /** How far apart the cells of the world on screen lie, km. */
+  const worldKm = () => worldCellKm(manifest('erosion')?.level ?? 8, radiusKm());
+
+  /** The size picked, held to what this planet allows. */
+  function regionSizeKm(): number {
+    const sizes = regionSizes(radiusKm());
+    const want = regionTool.sizeKm;
+    return sizes.includes(want) ? want : sizes.reduce((best, km) => (Math.abs(km - want) < Math.abs(best - want) ? km : best), sizes[0]);
+  }
+
+  function paintRegionTool(): void {
+    if (!regionTool.on) regionPanel.hide();
+    else
+      regionPanel.show({
+        centre: regionTool.centre,
+        sizeKm: regionSizeKm(),
+        size: regionTool.size,
+        radiusKm: radiusKm(),
+        worldKm: worldKm(),
+        busy: !!regionTool.busy,
+        error: regionTool.error,
+      });
+    queueOverlays();
+  }
+
+  function setRegioning(on: boolean): void {
+    if (on === regionTool.on) return;
+    if (on && !(manifest('biomes') && world.keys.biomes)) {
+      setStatus('A region is worked out from the finished world. Generate the planet through its biomes first.', 'info', 8);
+      return;
+    }
+    if (on && !atPresent()) {
+      setStatus(toPresent('zoom in on a region'), 'info', 8);
+      return;
+    }
+    if (on) {
+      setMeasuring(false);
+      setEditing(false);
+      closeCard();
+      dropPin();
+    } else {
+      regionTool.busy?.abort();
+      regionTool.busy = null;
+    }
+    regionTool.on = on;
+    regionTool.error = '';
+    regionButton.setAttribute('aria-pressed', String(on));
+    stageEl.toggleAttribute('data-region', on);
+    paintRegionTool();
+    queueProbe();
+  }
+  regionButton.addEventListener('click', () => setRegioning(!regionTool.on));
+
+  /** A click with the regional zoom out: the square moves there. Degrees. */
+  function regionAt(lonDeg: number, latDeg: number): void {
+    if (regionTool.busy) return;
+    regionTool.centre = [lonDeg, latDeg];
+    regionTool.error = '';
+    paintRegionTool();
+  }
+
+  async function zoomIntoRegion(): Promise<void> {
+    const centre = regionTool.centre;
+    const key = world.keys.biomes;
+    if (!centre || !key || regionTool.busy) return;
+    const abort = new AbortController();
+    regionTool.busy = abort;
+    regionTool.error = '';
+    paintRegionTool();
+    try {
+      const data = await api.region(key, centre[0], centre[1], regionSizeKm(), regionTool.size, abort.signal);
+      if (regionTool.busy !== abort) return;
+      regionView.open(data);
+      stageEl.toggleAttribute('data-region-open', true);
+    } catch (err) {
+      if (!abort.signal.aborted) regionTool.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (regionTool.busy === abort) regionTool.busy = null;
+      paintRegionTool();
+    }
+  }
+
+  function closeRegionView(): void {
+    regionView.close();
+    stageEl.removeAttribute('data-region-open');
+    canvas.focus({ preventScroll: true });
+  }
+
   /** A click or a tap on the planet, in canvas pixels: a town for the measure tool, a name or a spot for the edit tool, else the country under it. */
   function clickAt(x: number, y: number): void {
     const at = pick(x, y);
+    if (regionTool.on) {
+      if (at) regionAt(at[0] / RAD, at[1] / RAD);
+      return;
+    }
     if (measure.on) {
       if (at) measureAt(at[0] / RAD, at[1] / RAD);
       return;
@@ -2027,9 +2162,13 @@ async function boot(): Promise<void> {
     presetMenu.append(item);
   }
 
-  // "/" or Ctrl+K opens the search; Escape puts away the mark, the measure tool, the edit tool or the card, in that order.
+  // "/" or Ctrl+K opens the search; Escape leaves a region, or puts away the mark, a tool or the card, in that order.
   document.addEventListener('keydown', (e) => {
     const typing = !!(e.target as HTMLElement | null)?.closest?.('input, textarea, select');
+    if (regionView.isOpen) {
+      if (e.key === 'Escape' && !e.defaultPrevented && !typing) closeRegionView();
+      return;
+    }
     const slash = e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (slash || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey)) {
       e.preventDefault();
@@ -2038,6 +2177,7 @@ async function boot(): Promise<void> {
     }
     if (e.key !== 'Escape' || e.defaultPrevented || typing) return;
     if (pinLabel) dropPin();
+    else if (regionTool.on) setRegioning(false);
     else if (measure.on) setMeasuring(false);
     else if (edit.on) setEditing(false);
     else closeCard();

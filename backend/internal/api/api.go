@@ -56,6 +56,8 @@ type Server struct {
 	// Link pictures are drawn one world at a time, with a short line behind it.
 	picturing chan struct{}
 	pictures  atomic.Int32
+	// The regional zoom's last few regions.
+	regions *regions
 
 	// MaxUpload caps the size of an imported file in bytes.
 	MaxUpload int64
@@ -77,7 +79,7 @@ func New(runner *pipeline.Runner, static fs.FS, logger *log.Logger) *Server {
 		logger = log.New(io.Discard, "", 0)
 	}
 	return &Server{runner: runner, static: static, log: logger, MaxUpload: 100 << 20, importing: make(chan struct{}, 1),
-		picturing: make(chan struct{}, 1), PictureTimeout: time.Minute}
+		picturing: make(chan struct{}, 1), PictureTimeout: time.Minute, regions: newRegions()}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -101,6 +103,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/export/heightmap", s.exportHeightmap)
 	mux.HandleFunc("GET /api/export/vector", s.exportVector)
 	mux.HandleFunc("POST /api/import", s.importFile)
+	mux.HandleFunc("POST /api/regions", s.startRegion)
+	mux.HandleFunc("GET /api/regions/{id}", s.regionSummary)
+	mux.HandleFunc("GET /api/regions/{id}/layers/{layer}", s.regionLayer)
+	mux.HandleFunc("GET /api/regions/{id}/probe", s.regionProbe)
+	mux.HandleFunc("GET /api/regions/{id}/heightmap", s.regionHeightmap)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "no such endpoint") })
 	if s.static != nil {
 		files := http.FileServerFS(s.static)
