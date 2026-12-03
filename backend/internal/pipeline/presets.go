@@ -27,7 +27,7 @@ var presets = []Preset{
 	{ID: "iceage", Name: "Ice age", About: "A dimmer star and a lower sea: ice covers about a third of the land and people keep to the warm belt.",
 		Params: map[string]any{"starStrength": 0.92, "landPct": 33.0, "countryCount": 30, "cityCount": 100, "worldPopulation": 120.0}},
 	{ID: "pangaea", Name: "One supercontinent", About: "All the land on one plate that never rifts: one vast continent with a dry heart, and a single ocean around it.",
-		Params: map[string]any{"continentalPlates": 1, "oceanicPlates": 9, "cratonCount": 7, "monsoon": 1.5, "seaReach": 200.0}},
+		Params: map[string]any{"continentalPlates": 1, "oceanicPlates": 9, "cratonCount": 7, "plateReorg": 0.0, "monsoon": 1.5, "seaReach": 200.0}},
 	{ID: "small", Name: "Many small countries", About: "200 countries of much the same size, 20 cultures and a town every few hundred km.",
 		Params: map[string]any{"countryCount": 200, "capitalSpread": 0.9, "heartlandAdvantage": 0.1, "cityCount": 400, "cityPull": 60.0,
 			"cultureCount": 20, "naturalBorders": 60.0, "wilderness": 0.05, "roadDensity": 0.6}},

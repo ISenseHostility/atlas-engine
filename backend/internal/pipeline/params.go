@@ -38,6 +38,7 @@ type Params struct {
 	DriftErosion       float64 `json:"driftErosion"`
 	SnapshotInterval   int     `json:"snapshotInterval"`
 	SlabPull           float64 `json:"slabPull"`
+	PlateReorg         float64 `json:"plateReorg"`
 	Hotspots           int     `json:"hotspots"`
 	IslandHeight       float64 `json:"islandHeight"`
 
@@ -157,6 +158,7 @@ var specs = []ParamSpec{
 	{Key: "collisionStrength", Label: "Collision strength", Stage: "drift", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.0},
 	{Key: "driftErosion", Label: "Drift erosion rate", Stage: "drift", Kind: "number", Min: 0, Max: 5, Step: 0.05, Default: 1.0},
 	{Key: "snapshotInterval", Label: "Snapshot every N steps", Stage: "drift", Kind: "int", Min: 1, Max: 50, Step: 1, Default: 1},
+	{Key: "plateReorg", Label: "Plate reorganisation every (Myr)", Stage: "drift", Kind: "number", Min: 0, Max: 200, Step: 5, Default: 50.0, Hint: "big plates rift in two and every plate takes a new heading, away from its neighbours; 0 keeps the first headings, and the continents then gather again on the far side of the planet"},
 	{Key: "slabPull", Label: "Slab pull", Stage: "drift", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.0, Advanced: true, Hint: "plates accelerate toward their subducting edges"},
 	{Key: "hotspots", Label: "Hotspots", Stage: "drift", Kind: "int", Min: 0, Max: 24, Step: 1, Default: 6, Advanced: true, Hint: "mantle plumes that leave island chains"},
 	{Key: "islandHeight", Label: "Island height", Stage: "drift", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.5, Hint: "how high hotspot and island-arc volcanoes build; 0 keeps them all under water"},

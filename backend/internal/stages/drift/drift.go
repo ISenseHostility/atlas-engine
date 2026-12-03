@@ -15,20 +15,23 @@ import (
 
 	"planet/internal/geo"
 	"planet/internal/grid"
+	"planet/internal/noise"
 	"planet/internal/par"
 	"planet/internal/pipeline"
 	"planet/internal/pq"
+	"planet/internal/rng"
 	"planet/internal/world"
 )
 
 type Stage struct{}
 
 func (Stage) Name() string   { return "drift" }
-func (Stage) Version() int   { return 2 }
+func (Stage) Version() int   { return 3 }
 func (Stage) Deps() []string { return []string{"plates"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "driftSteps", "myrPerStep", "subductionStrength", "collisionStrength",
-		"driftErosion", "snapshotInterval", "slabPull", "hotspots", "islandHeight"}
+		"driftErosion", "snapshotInterval", "slabPull", "hotspots", "islandHeight",
+		"plateReorg", "speedMin", "speedMax", "riftWiggle"}
 }
 
 // Tunables. Distances are km, rates per Myr.
@@ -59,7 +62,8 @@ const (
 	erosionPerMyr = 0.008
 	seamountDecay = 0.01
 	isostasy      = 180.0 // m of uplift per km of added crust (Airy)
-	mergeSpeedKm  = 5.0   // plates suture below this relative speed, km/Myr
+	mergeSpeedKm  = 5.0   // plates suture below this relative speed, km/Myr…
+	sutureMyr     = 25.0  // …once they have been pressing together this long
 	maxSpeedCmYr  = 15.0
 
 	resampleEvery     = 16   // substeps between particle-count checks
@@ -118,9 +122,15 @@ type sim struct {
 	touched  []int32
 	pairs    []pairEvent
 	polarity map[uint32]uint16
+	contact  map[uint32]float64 // Myr each pair of plates has spent colliding
 	torque   []geo.Vec3
 	pullN    []int
 	hot      []geo.Vec3
+
+	// plate reorganisation
+	splitCells int // a plate larger than this rifts in two
+	maxPlates  int
+	riftNoise  noise.Noise
 
 	stats world.DriftStats
 }
@@ -177,6 +187,10 @@ func newSim(pl *world.Plates, p pipeline.Params, r *rand.Rand) *sim {
 	s.stamp = make([]int32, n)
 	s.doneGen = make([]int32, n)
 	s.polarity = map[uint32]uint16{}
+	s.contact = map[uint32]float64{}
+	s.splitCells = int(math.Max(2/float64(max(k, 1)), minSplitShare) * float64(n))
+	s.maxPlates = max(2*k, k+8)
+	s.riftNoise = noise.New(rng.Derive(p.MasterSeed(), "drift/rift"))
 	for h := 0; h < p.Hotspots; h++ {
 		z := 2*r.Float64() - 1
 		a := r.Float64() * 2 * math.Pi
@@ -543,14 +557,18 @@ func (s *sim) collide(a, b, c int32) {
 }
 
 // feedback slows colliding plates toward their common motion and sutures
-// them once they barely move against each other.
-func (s *sim) feedback() {
+// them once they have pressed together for a long time and barely move
+// against each other. A brief touch only slows them: two continents can
+// collide for tens of Myr and stay separate plates, as India and Asia do.
+func (s *sim) feedback(dt float64) {
 	scale := s.spacingKm / 110
 	for _, pe := range s.pairs {
 		a, b := pe.a, pe.b
 		if !s.alive[a] || !s.alive[b] {
 			continue
 		}
+		key := pairKey(a, b)
+		s.contact[key] += dt
 		f := 1 - math.Exp(-0.01*float64(pe.count)*scale*scale)
 		wa, wb := float64(s.cells[a]), float64(s.cells[b])
 		if wa+wb == 0 {
@@ -560,11 +578,12 @@ func (s *sim) feedback() {
 		s.omega[a] = s.omega[a].Add(mean.Sub(s.omega[a]).Scale(f))
 		s.omega[b] = s.omega[b].Add(mean.Sub(s.omega[b]).Scale(f))
 		rel := s.omega[a].Sub(s.omega[b]).Cross(s.g.Pos[pe.cell]).Len() * s.radiusKm
-		if rel < mergeSpeedKm {
+		if rel < mergeSpeedKm && s.contact[key] >= sutureMyr {
 			keep, drop := a, b
 			if wb > wa {
 				keep, drop = b, a
 			}
+			delete(s.contact, key)
 			s.merge(keep, drop, mean)
 		}
 	}
@@ -782,7 +801,7 @@ func (s *sim) substep(dt float64) {
 	s.sample()
 	s.spawn()
 	s.overlaps()
-	s.feedback()
+	s.feedback(dt)
 	s.uplift(dt)
 	s.hotspots(dt)
 	s.ageAndErode(dt)
@@ -852,6 +871,11 @@ func frameOf(g *grid.Grid, d *world.Drift, myr float64) *world.Frame {
 
 func (s *sim) table(d *world.Drift, base []world.PlateInfo) []world.PlateInfo {
 	g := s.g
+	// Plates born in a rift during the run get rows after the original ones.
+	base = append([]world.PlateInfo(nil), base...)
+	for i := len(base); i < len(s.q); i++ {
+		base = append(base, world.PlateInfo{ID: i})
+	}
 	sums := make([]geo.Vec3, len(base))
 	cells := make([]int, len(base))
 	for c := 0; c < g.N; c++ {
@@ -898,7 +922,12 @@ func (st Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, 
 
 	steps := p.DriftSteps
 	myr := 0.0
+	nextReorg := p.PlateReorg
 	for step := 1; step <= steps; step++ {
+		if p.PlateReorg > 0 && myr >= nextReorg-1e-9 {
+			s.reorganize(r)
+			nextReorg += p.PlateReorg
+		}
 		maxRate := 0.0
 		for i, w := range s.omega {
 			if s.alive[i] {

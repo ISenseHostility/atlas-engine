@@ -139,6 +139,53 @@ func TestPlateMotion(t *testing.T) {
 	}
 }
 
+// Neighbouring continental pieces must start out parting, not closing on
+// each other: pieces that close at once collide and fuse within a few Myr,
+// and the map ends with few, blobby continents. Oceanic plates head into the
+// supercontinent, so they must hold none of it.
+func TestContinentalNeighboursStartApart(t *testing.T) {
+	for _, seed := range []string{"terra", "a", "b", "c"} {
+		for _, k := range []int{6, 17} {
+			p := params()
+			p.Seed = seed
+			p.ContinentalPlates = k
+			_, pl := run(t, p)
+			g := grid.Get(p.TectonicLevel)
+			type acc struct{ sum, n float64 }
+			pairs := map[[2]uint16]*acc{}
+			for i := 0; i < g.N; i++ {
+				if pl.Crust[i] != world.Continental {
+					continue
+				}
+				if !pl.Table[pl.Plate[i]].Continental {
+					t.Fatalf("%s/%d: continental cell %d is on oceanic plate %d", seed, k, i, pl.Plate[i])
+				}
+				for _, j32 := range g.Neighbors(i) {
+					j := int(j32)
+					a, b := pl.Plate[i], pl.Plate[j]
+					if j <= i || a == b || pl.Crust[j] != world.Continental {
+						continue
+					}
+					n := g.Pos[j].Sub(g.Pos[i]).Norm()
+					va := pl.Table[a].Omega().Cross(g.Pos[i])
+					vb := pl.Table[b].Omega().Cross(g.Pos[j])
+					key := [2]uint16{min(a, b), max(a, b)}
+					if pairs[key] == nil {
+						pairs[key] = &acc{}
+					}
+					pairs[key].sum += world.CmPerYr(va.Sub(vb).Dot(n), p.RadiusKm()) // + = closing
+					pairs[key].n++
+				}
+			}
+			for key, a := range pairs {
+				if closing := a.sum / a.n; closing > 1.5 {
+					t.Errorf("%s/%d: continental plates %d and %d start out closing at %.1f cm/yr", seed, k, key[0], key[1], closing)
+				}
+			}
+		}
+	}
+}
+
 func TestOceanAgesAndRifts(t *testing.T) {
 	p := params()
 	sc, pl := run(t, p)
