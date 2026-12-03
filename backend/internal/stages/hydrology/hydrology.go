@@ -28,19 +28,8 @@ func (Stage) ParamKeys() []string {
 const (
 	floodEps   = 1e-3
 	lakeDepth  = 0.5      // m of standing water that makes a cell part of a depression
-	lakeEvapMM = 70.0     // mm/yr of open-water evaporation per °C
 	m3sPerMMkm = 3.171e-5 // 1 mm/yr over 1 km² in m³/s
 )
-
-type depression struct {
-	cells   []int32
-	roots   int   // members flooded from outside; all inflow passes through them
-	outlet  int32 // the cell outside that the lake spills into
-	first   int   // flood order of the first root
-	inflow  float64
-	outflow float64
-	closed  bool // endorheic: evaporation takes everything
-}
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
@@ -64,135 +53,24 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			t := 0.5 * float64(cl.TempA[i]+cl.TempB[i])
 			a := float64(g.Area[i]) * km2
 			runoff[i] = hydro.Runoff(pr, t) * a * m3sPerMMkm
-			evap[i] = math.Max(0, lakeEvapMM*math.Max(0, t)*p.LakeEvaporation-pr) * a * m3sPerMMkm
+			evap[i] = hydro.LakeEvaporation(pr, t, p.LakeEvaporation) * a * m3sPerMMkm
 		}
 	})
 
-	// 1. Priority-flood again, this time to find depressions.
-	fl := hydro.PriorityFlood(g, h, ocean, floodEps)
-	rec := hydro.Receivers(g, fl, ocean)
-	pos := make([]int32, n) // flood order index per land cell
-	for k, i := range fl.Order {
-		pos[i] = int32(k)
-	}
-	dep := make([]int32, n)
-	for i := range dep {
-		dep[i] = -1
-	}
-	wet := func(i int32) bool { return ocean[i] == 0 && fl.Filled[i]-h[i] > lakeDepth }
-	var deps []*depression
-	var stack []int32
-	for _, s := range fl.Order {
-		if !wet(s) || dep[s] >= 0 {
-			continue
-		}
-		id := int32(len(deps))
-		d := &depression{outlet: -1, first: n}
-		dep[s] = id
-		stack = append(stack[:0], s)
-		for len(stack) > 0 {
-			i := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			d.cells = append(d.cells, i)
-			for _, j := range g.Neighbors(int(i)) {
-				if wet(j) && dep[j] < 0 {
-					dep[j] = id
-					stack = append(stack, j)
-				}
-			}
-		}
-		deps = append(deps, d)
-	}
-	// Inside a depression water follows the flood tree to the spill point.
-	for _, d := range deps {
-		for _, i := range d.cells {
-			up := fl.Parent[i]
-			rec[i] = up
-			if up < 0 || dep[up] != dep[i] {
-				d.roots++
-				if int(pos[i]) < d.first {
-					d.first, d.outlet = int(pos[i]), up
-				}
-			}
-		}
-	}
-	progress(0.3, "depressions found")
-
-	// 2–3. Discharge accumulated downstream; each depression is balanced
-	// when all of its inflow has arrived.
-	lake := make([]uint8, n)
-	q := append([]float64(nil), runoff...)
+	// 1–3. Priority-flood again, this time to find depressions, and balance
+	// each one when all of its inflow has arrived.
+	bs := hydro.Balance(g, h, ocean, runoff, evap, floodEps, lakeDepth)
+	fl, rec, dep, deps, q, lake := bs.Flood, bs.Receiver, bs.Basin, bs.List, bs.Q, bs.Lake
 	stats := world.HydroStats{}
-	rootsLeft := make([]int, len(deps))
-	for k, d := range deps {
-		rootsLeft[k] = d.roots
-	}
-	settle := func(d *depression) {
-		full := 0.0
-		for _, i := range d.cells {
-			full += evap[i]
-		}
-		if d.inflow >= full {
-			// The lake fills to its spill height and overflows.
-			for _, i := range d.cells {
-				lake[i] = 1
-			}
-			d.outflow = d.inflow - full
-			return
-		}
-		// Endorheic: the lake only grows until evaporation balances inflow.
-		d.closed = true
-		cells := append([]int32(nil), d.cells...)
-		sort.Slice(cells, func(a, b int) bool {
-			if h[cells[a]] != h[cells[b]] {
-				return h[cells[a]] < h[cells[b]]
-			}
-			return cells[a] < cells[b]
-		})
-		left := d.inflow
-		for _, i := range cells {
-			if left < evap[i] {
-				break
-			}
-			left -= evap[i]
-			lake[i] = 1
-		}
-	}
-	for k := len(fl.Order) - 1; k >= 0; k-- {
-		i := fl.Order[k]
-		r := rec[i]
-		if id := dep[i]; id >= 0 && (r < 0 || dep[r] != id) {
-			d := deps[id]
-			d.inflow += q[i]
-			if rootsLeft[id]--; rootsLeft[id] == 0 {
-				settle(d)
-				if d.outlet >= 0 && ocean[d.outlet] == 0 {
-					q[d.outlet] += d.outflow
-				}
-			}
-			continue
-		}
-		if r >= 0 && ocean[r] == 0 {
-			q[r] += q[i]
-		}
-	}
-	// Roots of one depression may spill toward different neighbours; route
-	// them all to the single outlet so nothing flows twice.
-	for _, d := range deps {
-		for _, i := range d.cells {
-			if r := rec[i]; r < 0 || dep[r] != dep[i] {
-				rec[i] = d.outlet
-			}
-		}
-	}
+	progress(0.3, "depressions balanced")
 
 	// Closed basins drain inward, down the real terrain, to the lake at the
 	// bottom rather than out through the spill point.
 	for id, d := range deps {
-		if !d.closed {
+		if !d.Closed {
 			continue
 		}
-		cells := append([]int32(nil), d.cells...)
+		cells := append([]int32(nil), d.Cells...)
 		sort.Slice(cells, func(a, b int) bool {
 			if h[cells[a]] != h[cells[b]] {
 				return h[cells[a]] > h[cells[b]]
@@ -232,12 +110,12 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			}
 		}
 		stats.Lakes++
-		if d.inflow < 0.5*p.RiverThreshold {
+		if d.Inflow < 0.5*p.RiverThreshold {
 			stats.DryBasins++ // little more than a salt flat
 		}
 	}
 	for _, d := range deps {
-		if !d.closed {
+		if !d.Closed {
 			stats.Lakes++
 		}
 	}
