@@ -29,10 +29,11 @@ import (
 type Stage struct{}
 
 func (Stage) Name() string   { return "erosion" }
-func (Stage) Version() int   { return 4 }
+func (Stage) Version() int   { return 5 }
 func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
-	return []string{"planetRadius", "erosionIterations", "erodibility", "erosionM", "talusAngle", "seaLevelShift"}
+	return []string{"planetRadius", "erosionIterations", "erodibility", "erosionM", "talusAngle", "seaLevelShift",
+		"lakeEvaporation"}
 }
 
 const (
@@ -98,6 +99,10 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	h := make([]float64, n)
 	weight := make([]float64, n)  // runoff-weighted cell area, km² at 1000 mm/yr
 	glacial := make([]float64, n) // 0…1: how firmly the cell was under ice
+	// The water balance of the last cold spell, in the unit of weight: the
+	// runoff then, and what a lake surface lost.
+	coldRunoff := make([]float64, n)
+	coldEvap := make([]float64, n)
 	par.For(n, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			h[i] = float64(sf.Elevation[i])
@@ -107,6 +112,8 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			if ocean[i] != 0 {
 				continue
 			}
+			coldRunoff[i] = hydro.Runoff(pr, t-iceAge) / 1000 * float64(g.Area[i]) * r2
+			coldEvap[i] = hydro.LakeEvaporation(pr, t-iceAge, p.LakeEvaporation) / 1000 * float64(g.Area[i]) * r2
 			if cl.Ice != nil && cl.Ice[i] > 0 {
 				glacial[i] = 1
 			} else {
@@ -127,6 +134,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	was := make([]float64, n)   // the surface as the iteration found it
 	lenKm := make([]float64, n) // distance to the receiver
 	flooder := hydro.NewFlooder(g, ocean)
+	fillOpenBasins(g, h, ocean, coldRunoff, coldEvap)
 	// Nothing is cut below the sea, or below the floor of a basin that
 	// already lies under sea level without the ocean reaching it.
 	floor := make([]float64, n)
@@ -316,6 +324,29 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	out.Basis = climate.BuildBasis(sf.Level, out.Ocean)
 	progress(1, "done")
 	return out, ctx.Err()
+}
+
+// fillOpenBasins fills the hollows the terrain arrives with up to their spill
+// height, wherever the last cold spell overflowed them. Drift and the detail
+// noise leave basins a thousand km across on flat ground, far wider than the
+// iterations can silt up or drain: the crust sinks under the silt over a
+// region that wide, and an outlet hundreds of km from the sea cannot be cut
+// below the basin floor. In nature such a basin was graded long ago, as a
+// lake that spills cuts its outlet down and its rivers fill it in, so it is
+// a plain now. The cold spell, when lakes evaporated less, is the test: a
+// humid basin that only just holds its water today spilled then. Only a basin
+// dry enough to stay closed through it keeps its hollow, for a salt lake or
+// a playa; and the glaciers still dig their lake basins in the iterations.
+// runoff and evap are per cell, in one unit of flow.
+func fillOpenBasins(g *grid.Grid, h []float64, ocean []uint8, runoff, evap []float64) {
+	bs := hydro.Balance(g, h, ocean, runoff, evap, floodEps, pitDepth)
+	for _, d := range bs.List {
+		if !d.Closed {
+			for _, i := range d.Cells {
+				h[i] = bs.Flood.Filled[i]
+			}
+		}
+	}
 }
 
 // shiftSea is the sea level change: it moves the sea by shift metres on the

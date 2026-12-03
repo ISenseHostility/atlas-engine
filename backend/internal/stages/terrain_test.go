@@ -126,9 +126,13 @@ func TestErosionCarvesValleysAndKeepsLandPercent(t *testing.T) {
 			}
 			continue
 		}
+		// Count what was cut, not the net change: the basins that once
+		// spilled are filled in, which can outweigh it.
 		if d := float64(sf.Elevation[i] - er.Elevation[i]); d != 0 {
 			changed++
-			lowered += d
+			if d > 0 {
+				lowered += d
+			}
 			if d < -1 {
 				filled++
 			}
@@ -138,7 +142,7 @@ func TestErosionCarvesValleysAndKeepsLandPercent(t *testing.T) {
 		}
 	}
 	if changed == 0 || lowered <= 0 {
-		t.Fatalf("erosion did nothing: %d cells changed, net lowering %v", changed, lowered)
+		t.Fatalf("erosion did nothing: %d cells changed, %v m cut", changed, lowered)
 	}
 	if filled == 0 || deltas == 0 {
 		t.Fatalf("no sediment laid down: %d land cells filled, %d sea-floor cells built up", filled, deltas)
@@ -213,6 +217,49 @@ func TestEveryRiverEndsInOceanOrLake(t *testing.T) {
 	fewer := stagetest.Run(t, q, "hydrology")["hydrology"].(*world.Hydrology)
 	if fewer.Stats.RiverCells >= hy.Stats.RiverCells {
 		t.Fatalf("a higher threshold must give fewer river cells: %d vs %d", fewer.Stats.RiverCells, hy.Stats.RiverCells)
+	}
+}
+
+// Flat continental interiors used to come out of erosion with basins a
+// thousand km across, which the water balance filled into lakes of 1-2.5 M
+// km², several times the Caspian, and lakes covered 3-6 % of the land.
+func TestNoInlandSeaSizedLakes(t *testing.T) {
+	for _, seed := range []string{"terra", "aurora", "vesper"} {
+		p := stagetest.Small()
+		p.Seed = seed
+		out := stagetest.Run(t, p, "hydrology")
+		hy := out["hydrology"].(*world.Hydrology)
+		g := grid.Get(hy.Level)
+		km2 := p.RadiusKm() * p.RadiusKm()
+		land, lakes, largest := 0.0, 0.0, 0.0
+		seen := make([]bool, g.N)
+		for s := 0; s < g.N; s++ {
+			if hy.Ocean[s] != 0 {
+				continue
+			}
+			land += float64(g.Area[s]) * km2
+			if hy.Lake[s] == 0 || seen[s] {
+				continue
+			}
+			area, stack := 0.0, []int32{int32(s)}
+			seen[s] = true
+			for len(stack) > 0 {
+				i := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				area += float64(g.Area[i]) * km2
+				for _, j := range g.Neighbors(int(i)) {
+					if hy.Lake[j] != 0 && !seen[j] {
+						seen[j] = true
+						stack = append(stack, j)
+					}
+				}
+			}
+			lakes += area
+			largest = max(largest, area)
+		}
+		if lakes > 0.02*land || largest > 6e5 {
+			t.Errorf("%s: lakes cover %.1f%% of the land, the largest %.2f M km²", seed, 100*lakes/land, largest/1e6)
+		}
 	}
 }
 
