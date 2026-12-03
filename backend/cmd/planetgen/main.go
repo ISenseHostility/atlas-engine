@@ -52,8 +52,17 @@ func main() {
 	pipe := stages.New()
 	runner := pipeline.NewRunner(pipe, pipeline.NewCache(8<<30), 1, log.New(os.Stderr, "", log.Ltime))
 	t0 := time.Now()
-	if _, err := runner.Compute(context.Background(), p, *through); err != nil {
-		log.Fatal(err)
+	if _, ok := pipe.Stage(*through); !ok {
+		log.Fatalf("unknown stage %q", *through)
+	}
+	// Every stage up to the last one, also those the last one does not read.
+	for _, name := range pipe.Order() {
+		if _, err := runner.Compute(context.Background(), p, name); err != nil {
+			log.Fatal(err)
+		}
+		if name == *through {
+			break
+		}
 	}
 	log.Printf("pipeline through %s: %s", *through, time.Since(t0).Round(time.Millisecond))
 
@@ -95,6 +104,11 @@ func main() {
 			}
 		case *world.Habitability:
 			fmt.Printf("habitability: %+v\n", o.Stats)
+		case *world.Resources:
+			fmt.Printf("resources: %+v\n", o.Stats)
+			for _, s := range o.Sites {
+				fmt.Printf("  site       %-5s %-7s %7.1f° %6.1f°  richness %.3f\n", s.Kind, s.What, s.Lon, s.Lat, s.Richness)
+			}
 		case *world.Countries:
 			fmt.Printf("countries: %+v\n", o.Stats)
 			for _, c := range o.Cultures {
@@ -102,6 +116,9 @@ func main() {
 			}
 			for _, s := range o.Sights {
 				fmt.Printf("  sight      %-10s %-22s %s\n", s.Kind, s.Name, s.Note)
+			}
+			for _, d := range o.Deposits {
+				fmt.Printf("  deposit    %-10s %-22s %s\n", d.Kind, d.Name, d.Note)
 			}
 			// The named places, a few of each kind, largest first.
 			byKind := map[string][]string{}
@@ -126,7 +143,7 @@ func main() {
 			if len(want) > 0 && !want[l.Name] {
 				continue
 			}
-			png, err := render.DebugPNG(e.Out, l.Name, *size, sea)
+			png, err := render.DebugPNG(e.Out, p.RadiusKm(), l.Name, *size, sea)
 			if err != nil {
 				log.Fatal(err)
 			}
@@ -147,7 +164,7 @@ func main() {
 		if h, ok := runner.Cache().Get(keys["hydrology"]); ok {
 			lake = h.Out.(*world.Hydrology).Lake
 		}
-		png := render.Preview(*size, e.Level, e.Elevation, e.SeaLevel, biome, table, lake)
+		png := render.Preview(*size, e.Level, p.RadiusKm(), e.Elevation, e.SeaLevel, biome, table, lake)
 		if err := os.WriteFile(filepath.Join(*out, "preview.png"), png, 0o644); err != nil {
 			log.Fatal(err)
 		}

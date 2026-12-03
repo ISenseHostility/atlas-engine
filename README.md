@@ -39,7 +39,9 @@ cd frontend && npm run dev                    # UI on http://localhost:5173
 
 Server flags: `-addr :8080`, `-cache-mb 2048`, `-jobs 2`, `-static <dir>`,
 `-biomes <file.json>`, `-habitability <file.json>`, `-max-upload-mb 100`,
-`-allow-origin <host:port,…>`.
+`-allow-origin <host:port,…>`, `-public-url https://planet.example` (the
+address the site is reached at, for the pictures of shared links; see
+[Shared links](#shared-links)).
 
 **Headless:** `go run ./cmd/planetgen -seed terra -out out` runs the pipeline
 and writes a coloured PNG of every layer, plus `preview.png`.
@@ -54,20 +56,64 @@ from there down — tilt the axis and the drift is left alone. The top bar says
 how many stages the next run covers.
 
 The strip over the planet switches between globe and flat map, picks the layer
-and season, and toggles rivers, country borders, roads, place names, sights, wind streaks, ocean current streaks and grid lines. Move
+and season, and toggles rivers, country borders, roads, sea routes, place names, sights, deposits, wind streaks, ocean current streaks and grid lines.
+The month slider beside the seasons steps through the year: month 1 starts at
+the northern spring equinox, and months 2 to 7 are the north's summer. On a
+month the Terrain layer shows that month's snow and sea ice, and Temperature
+and Precipitation show that month alone. Move
 the pointer over the planet to read the height, temperature, rain, biome,
 habitability, country and plate there. The **Display** tab holds relief, shading, the map projection
 (equirectangular, Mollweide, Robinson) and texture size. The timeline at the
 bottom replays the drift. The seed and settings live in the URL, so a link is
 a recipe; the link button copies it.
 
+**Presets** in the top bar are starting points: *Earth-like* (the defaults),
+*Water world*, *Ice age*, *One supercontinent* and *Many small countries*.
+Picking one sets every setting to its default and then lays the preset's own
+few on top; the seed stays. Nothing runs until you press Generate, and the
+menu ticks the preset the settings match.
+
+**Find** (or `/`, or Ctrl+K) looks up anything with a name: countries,
+capitals, cities, cultures, seas, ranges, deserts, lakes, rivers, islands,
+sights and deposits. Type a few letters, pick a result, and the view flies there and pins
+it. Accents do not matter, and a name that starts with what you typed comes
+before one that only holds it.
+
+Click a country for its card: capital, people and their share of the world,
+area, language and who else speaks it, highest point, longest river, largest
+cities, neighbours, its share of the world's ore, coal, salt and good soil,
+its deposits and its ports. The country is outlined on the planet while its card
+is open. The underlined names fly to that place; a neighbour opens its own
+card. Escape, the ✕ or a click on the sea closes it.
+
+**Night** in the strip darkens half the planet and lights it from the
+population layer: towns glow by their size, roads show faintly, and crowded
+countryside glitters. On the globe the day/night line stays in view as you
+turn the planet; on the flat map it follows the map's centre. The season
+buttons tilt it.
+
+The ruler button above the zoom buttons is the **measure tool**. Every town
+is ringed while it is out. Pick two towns for the distance as the crow flies
+and by road and sea, the towns passed on the way, and how long the journey is
+(30 km a day on foot, 150 under sail); the road legs and the sea legs are
+drawn on the planet in their own styles. Two towns with no way between them
+get the straight distance only.
+
+The pencil button beside the ruler is the **Edit tool**. Click a town or a
+name to rename it, or click land to put a new capital there or move the
+capital of the country you clicked. Every edit reruns the Countries stage at
+once, and the panel lists them, each with an undo. The edits are part of the
+recipe, so they travel in the link and the saved file. A new seed or a preset
+clears them; a pencil on the country card renames the country or its capital.
+
 On a tablet or a phone the planet stays on screen and the rest folds around it.
 The pipeline becomes a rail of numbered steps, down the side on a wide screen
 and along the bottom on an upright one. Tap a step to open its settings in a
 panel beside or under the planet; tap it again, or the ✕, to fold the panel
 away. Drag with one finger to turn the planet, pinch to zoom, and tap a spot to
-pin its readout (tap the pin or the readout to let it go). Where there is no
-room to keep the map key out, a button above the zoom buttons brings it up.
+pin its readout (tap the pin or the readout to let it go); a tap on a country
+also opens its card. Where there is no room to keep the map key out, a button
+above the zoom buttons brings it up.
 
 **Save** downloads the full world (`.planet`, about 6 MB; drift frames
 optional) or the recipe (`.planet.json`, about 1 KB). **Open…** reads either.
@@ -84,43 +130,56 @@ backend/
     geo grid noise rng par pq   sphere maths, icosphere grids, OpenSimplex2, seeds, parallel-for, heap
     vector          cells → lines: outlines, borders, chained paths, antimeridian cuts
     koppen          Köppen climate classes from the stored climate
-    pipeline        Stage interface, keys, LRU cache, single-flight job runner
-    stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability countries
+    pipeline        Stage interface, keys, LRU cache, single-flight job runner, the presets, recipes in a query string
+    stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
     world           the data each stage produces
-    render          fields → equirectangular PNG layers, normals, frames, preview, heightmap
+    render          fields → equirectangular PNG layers, normals, frames, preview, heightmap, the link picture
     export          the finished map as GeoJSON and SVG
     planetfile      .planet ZIP and recipe, with validation
-    api             HTTP handlers and the WebSocket progress stream
+    api             HTTP handlers, the WebSocket progress stream, link pictures and page tags
     web             the embedded frontend build (build tag `embed`)
   testdata/golden   per-stage output hashes for three fixed seeds
 frontend/src/
   api               REST + WebSocket client, 16-bit PNG decoder
   shaders           shading.glsl (shared), projections.glsl, globe.vert/frag, map.frag
   globe map2d       the two views
-  overlays          rivers, roads, wind/current arrows and particles, plate arrows, capital and city rings, name labels
-  countries.ts      country colours, readout and legend text, marker shape, which names show
+  overlays          rivers, roads, sea lanes, wind/current arrows and particles, plate arrows, capital and city rings, name labels, the measured lines
+  countries.ts      country colours, readout, legend and card text, marker shape, which names show
+  search.ts         every name in one list, and how a typed word ranks them
+  measure.ts        which town a click means, the distance as the crow flies, the road and sea legs, the journey time
+  months.ts         the month slider: which layer, season and sun a month means
+  resources.ts      the Resources layer's key and readout, deposit pins and notes
+  namepath.ts       a river's or range's name laid out letter by letter along its line
+  edits.ts          the hand edits: read, write, add, undo, describe
+  renames.ts        every renamable thing, and which one a click means
+  lights.ts         the lamplight texture of the night side
+  state.ts          the recipe in the address, and what a preset changes
   zones.ts          share of the land each climate zone covers
   capture.ts        the planet view with its names as a PNG
-  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout
+  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout, finder, country card, measure panel, edit panel
 ```
 
 ## Pipeline
 
 | # | Stage | Reruns when you change |
 | --- | --- | --- |
-| 1 | supercontinent | seed, land % (unless the crust lock is set), cratons, roughness, tectonic level |
+| 1 | supercontinent | seed, land % (unless the crust lock is set), cratons, roughness, tectonic level, planet radius |
 | 2 | plates | plate counts, rift wiggle, speed range |
 | 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab pull, hotspots, island height |
 | 4 | surface | surface level, detail noise, coastline detail |
 | 5 | sealevel | land % |
-| 6 | climate1 | axial tilt, star strength, monsoon |
-| 7 | erosion | iterations, K, m, talus angle |
+| 6 | climate1 | axial tilt, star strength, monsoon, day length |
+| 7 | erosion | iterations, K, m, talus angle, sea level change |
 | 8 | climate | same as stage 6 |
 | 9 | hydrology | river threshold, lake evaporation |
 | 10 | biomes | the biome table |
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
-| 12 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network |
+| 12 | resources | abundance |
+| 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits |
+
+The planet radius is in every stage's key but those of surface and sealevel,
+so changing it reruns nearly everything.
 
 A stage's cache key is `SHA-256(name, version, its own params, upstream keys)`.
 The server log shows `RUN` or `HIT` per stage for every job.
@@ -132,16 +191,18 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/schema` | every setting with its range and default |
+| GET | `/api/schema` | every setting with its range and default, and the presets |
 | POST | `/api/plan` | stage keys for a recipe, and which are cached |
 | POST | `/api/jobs` | start a run (`through` defaults to `countries`) |
 | WS | `/api/jobs/{id}/events` | started, progress, frame, done, error, cancelled, finished |
 | DELETE | `/api/jobs/{id}` | cancel |
-| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, plate table, country and culture tables, place names, sights, Köppen classes, stats |
+| GET | `/api/stages/{key}/manifest` | layers, decode ranges, sea level, planet radius, plate table, country and culture tables, place names, sights, ports, deposits, the resource table, Köppen classes, the number of months, stats |
 | GET | `/api/stages/{key}/layers/{layer}?size=2048` | PNG texture; size is 256, 512, 1024, 2048, 4096 or 8192 |
 | GET | `/api/stages/{key}/frames/{n}?layer=elevation` | drift frame PNG |
 | GET | `/api/stages/{key}/rivers` | river polylines |
-| GET | `/api/stages/{key}/roads` | road polylines |
+| GET | `/api/stages/{key}/roads` | road and sea lane polylines: `{roads, lanes}` |
+| GET | `/api/stages/{key}/route?from=3&to=57` | the shortest way by road and sea between two towns of a countries stage: `found`, `km`, `roadKm`, `seaKm`, the line, its `legs` (each `road` or `sea`, with its km and line) and the towns passed. A town's number is its place among the capitals (in table order) followed by the cities |
+| GET | `/api/preview.png?seed=…&landPct=…` | the planet of a recipe seen from space, 1200×630, for link previews. Generates the world if it has to |
 | GET | `/api/export?key=…&kind=full\|recipe&frames=1` | download |
 | GET | `/api/export/heightmap?key=…&size=4096` | 16-bit PNG heightmap; size is 2048, 4096 or 8192 |
 | GET | `/api/export/vector?key=…&format=svg\|geojson` | the map as a drawing or as map data |
@@ -182,16 +243,43 @@ shows its thickness; the ice stands high, which cools its own surface.
 
 The **Climate zones** layer sorts the land into Köppen's classes, in the
 colours of the usual maps, and the key lists the share of the land each
-covers. Köppen's rules read monthly normals, and the stage stores less than
-that (see below), so the driest and the wettest month are estimated with a
-sine through the two half-years. That puts a place in the right class except
-close to a boundary that turns on a single dry month. The classes are worked
-out when the layer is drawn; they are not an input to anything.
+covers. The classes follow Köppen's rules on the twelve stored months, as
+Peel and others set them out in 2007. They are worked out when the layer is
+drawn and are not an input to anything.
 
-The stage stores the two half-year means and, for temperature, the warmest
-and the coldest month. The pass that feeds erosion runs one grid level
-coarser than the final one: erosion only needs to know where the rain falls
-and where the ice lay.
+The stage stores the two half-year means, the warmest and the coldest month,
+and all twelve months of temperature and rain. A month's temperature comes
+from the energy balance's own month, with the season's corrections for wind,
+sea and height spread over the year so that each half-year's six months
+average to its stored mean. Rain needs a third run of the moisture model, for
+the equinox; a month's rain is fitted through that and the two half-years,
+and each half-year's months add up to its stored total. Under an ice sheet
+the months are damped so that summer stays below freezing. The months add
+about 0.2 s and are only kept on the final pass. The pass that feeds erosion
+runs one grid level coarser than the final one: erosion only needs to know
+where the rain falls and where the ice lay.
+
+### Planet settings
+
+*Planet radius* (Supercontinent stage, 3,000 to 15,000 km) scales every
+distance and area: country sizes, road lengths, the measure tool, the spread
+of heat and the reach of the moisture model. Plates keep their speed in cm a
+year, so on a small planet they cross the whole world in the same time and
+pile up much more mountain; below 3,000 km that froze the world over, which is
+why the range stops there.
+
+*Day length* (Climate stage, 6 to 240 hours) sets how many wind belts each
+hemisphere has. Earth's 24 hours give three (trade winds, westerlies, polar
+easterlies); the count goes with `3 × (24 / day length) × (radius / 6371)`,
+rounded to an odd number from 1 to 9, so a 12-hour day gives seven and a
+slow one only one great cell from equator to pole. A faster spin also has more
+Coriolis force and carries less heat toward the poles. More belts means more
+storm tracks and more rain; a very slow day leaves the land dry.
+
+*Sea level change* (Erosion stage, −300 to +300 m) moves the sea after
+everything else is fitted, as a "what if": −120 m is roughly the last ice
+age, which opens land bridges over shallow shelves. Land % then no longer
+holds exactly.
 
 ## Erosion
 
@@ -207,7 +295,7 @@ leaves fjords and lake basins. The crust floats: where a region loses rock it
 rises again by about four fifths of the loss, spread over a few hundred km,
 so valleys deepen while the range between them stays high. Sea level is
 fitted again afterwards, so land % stays exact: fjords flood and the
-shallowest deltas become land.
+shallowest deltas become land. Then the *Sea level change* setting, when it is not 0, moves the sea by that much.
 
 ## Tuning biomes
 
@@ -225,7 +313,7 @@ a longer summer than that grows temperate forest or grassland.
 
 ## Habitability
 
-The last stage scores every land cell from 0 to 1 for how well people could
+The habitability stage scores every land cell from 0 to 1 for how well people could
 settle and feed themselves there. Four factors each score 0 to 1:
 
 | Factor | From |
@@ -266,6 +354,28 @@ talus angle, so the slope curve is in m per km (most land is under 3), not in
 degrees. Plate boundaries live on the coarser tectonic grid, so the hazard and
 volcanic-soil distances are only good to about one tectonic cell (~110 km).
 
+## Resources
+
+The resources stage reads what the land holds from its rock and tectonic
+history, as four fields from 0 to 1, each broken into patches by noise so
+there are rich cores and empty gaps:
+
+| Resource | Where |
+| --- | --- |
+| Metal ores | Along the mountain belts the drift built (more where the belt stands high and is worn open), on the old continental shields, and less on island arcs, hotspots and rifts |
+| Coal | Broad, flat, wet lowlands of the continental platforms, and the forelands of collision belts |
+| Salt | Closed basins in dry country and their salt lakes, hot and dry sea coasts, dry rift floors |
+| Fertile soil | Floodplains of big rivers, ground near volcanoes, and temperate grassland with moderate rain; none on ice, bare desert or steep ground |
+
+The **Resources** layer colours each place by its richest resource and the
+readout gives all four. On an Earth-like world ore is drawn on about 5 to 7 %
+of the land, coal 3 to 5 %, salt 1 to 3 % (less on a wet world) and good soil 10 to 15 %.
+*Abundance* scales how much land holds enough to draw. The richest places of
+each kind become deposits: up to 24 for ore, 14 for coal and 10 for salt, at
+least 600 km apart. An ore deposit is iron, copper, gold, silver or tin, by
+the setting it lies in (arcs lean to copper and gold, collision belts to tin
+and iron, shields to iron and gold).
+
 ## Countries
 
 The last stage draws a plausible political map from the finished world, with
@@ -290,7 +400,10 @@ place with the best score that is not yet crowded by an earlier capital.
 very best land wherever it is, 1 spreads them evenly.
 
 **Cities** come next, picked the same way from the land still free of
-capitals and earlier cities. *Cities* sets how many.
+capitals and earlier cities. *Cities* sets how many. *Pull of resources*
+draws them toward ore, coal and salt, makes the towns beside a deposit
+larger, and gives a capital with rich land around it more strength; at 0
+resources change nothing.
 
 **Countries grow** from all capitals at once, and a border forms where two
 meet. The first country to reach a city gets a discount there (*City pull*,
@@ -337,7 +450,9 @@ unclaimed unless a capital was placed on it.
 small set of sounds and endings. A country and its capital are named in the
 language of the culture the capital stands in; a city in that of its own
 ground, so a country that reaches into another culture holds towns with
-foreign names. No name is used twice.
+foreign names. No name is used twice. Each name is drawn on its own from the
+seed and the place it belongs to, so moving one capital by hand renames
+nothing else.
 
 The **Countries** layer fills each country with a colour no neighbour shares,
 rings each capital and puts a smaller ring on each city. The **Borders** switch
@@ -348,7 +463,7 @@ is left out. The readout gives a country's name, area and average
 habitability, such as "Monora · 662,669 km² · habitability 0.86", and the name
 of a capital or city under the pointer.
 
-A `.planet` file does not store countries. They are worked out again when the
+A `.planet` file does not store countries or resources. They are worked out again when the
 file is opened, like climate and biomes.
 
 ### People
@@ -372,6 +487,66 @@ there without too long a detour. *Road network* sets how long a detour is
 acceptable: low values keep the trunk roads, 1 builds every road, 0 none.
 Roads do not cross water, so an island has its own network.
 
+### Ports and sea routes
+
+A town is a **port** when it has a good harbour within two cells of it. A
+harbour is good where the coast is sheltered (a bay, with land on most sides)
+and better where a river comes down to it. A short road joins the town to its
+harbour. Every road network and every town without a road also gets a port,
+from the town nearest the sea, so no island is left out.
+
+**Sea lanes** run between ports over the open sea. Each pair of nearby ports
+has one shortest lane; the lanes are built shortest first, and one is left out
+when the lanes and roads already built join its ends without too long a
+detour. A road counts at twice its length here, since a ship is faster than a
+cart. *Sea routes* sets how long a detour is acceptable, like *Road network*
+does for roads: 0 builds no lanes. The **Sea routes** switch draws them as
+dashed lines; port towns carry an anchor beside their name.
+
+The measure tool asks the server for the shortest way over roads and lanes
+together, and shows the road and sea legs apart.
+
+### Deposits
+
+The **Resources** switch pins the deposits the resources stage found on land,
+named in the local language (*X Mines*, *X Coalfield*, *X Saltworks*), the
+richest from far out and the rest as you zoom in. A deposit within *Natural
+borders* km (at least 100) of another country's land is **disputed** between
+the two; the readout and its card say so. Each country row also gives its
+share of the world's ore, coal, salt and good soil.
+
+### Hand edits
+
+The Edit tool writes the edits into one hidden setting of the Countries
+stage, `edits`, as JSON text:
+
+```json
+{"names": {"c81": "Gondor", "p-river-307350": "Long Water"},
+ "capitals": [{"lon": 110.762, "lat": -33.665, "from": [109.206, -33.693]},
+              {"lon": -110.293, "lat": 46.666}]}
+```
+
+Every named thing has a key in the manifest: a country `c` and the cell its
+capital was generated on, a capital or city `t` and its cell, a culture `u`, a
+place `p-kind-cell`, a sight `s-kind-cell`, a deposit `d` and a highest point
+`k`. A rename replaces that thing's name everywhere it is quoted. A capital
+with `from` moves the generated capital standing within one cell of that
+point; one without adds a capital and so a country. A capital goes to the
+nearest land within five cells of where it was put, and is dropped when there
+is none, when that spot already holds a capital, or past 250 countries.
+Moved and added capitals are never dissolved for being small. Edits that
+match nothing, from another seed for instance, are ignored. The server keeps
+at most 500 renames and 250 capitals, names of up to 40 characters.
+
+### Country facts
+
+Each country's row in the manifest also lists its neighbours over land,
+whether it is landlocked, its highest point and its longest river. The
+highest point takes the name of a pinned summit when it is one, and is
+otherwise named in the country's language, with the range it stands in. The
+longest river is the named river with the most km inside the country; the
+card gives that stretch next to the river's whole length.
+
 ### Place names
 
 The **Names** switch writes the geography on the planet, each name in the
@@ -387,7 +562,10 @@ language of the culture it lies in (at sea, of the nearest capital):
 | Rivers | The 60 largest that run at least 300 km. A river keeps its name upstream along the branch that carries the most water |
 
 A name shows once the thing it names is large enough on screen, so zooming in
-brings out the smaller ones.
+brings out the smaller ones. A river's name is written along the middle of
+its course and a range's along its crest, letter by letter, turned so it
+never reads upside down; when that stretch of line is too short on screen or
+runs behind the globe, the name waits until you come closer.
 
 ### Sights
 
@@ -415,12 +593,34 @@ The Save menu has four exports besides the `.planet` file:
 | --- | --- |
 | Picture of this view | A PNG of the planet as it is drawn now, names included, at twice its size on screen |
 | Heightmap | A 16-bit greyscale PNG, equirectangular, at the texture size set under Display (4096 wide at least). Height against sea level, from −12,000 m (black) to +12,000 m (white): sea level is mid-grey and one step is 0.37 m |
-| Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, roads, borders, towns, sights and names |
-| Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `coast`, `lakeshore`, `country`, `border`, `river`, `road`, `capital`, `city`, `place` (a named piece of geography, with its `type`) or `sight` (with its `type` and `note`) |
+| Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, sea routes, roads, borders, towns, ports, sights, deposits and names. River and range names follow their line on a `textPath` |
+| Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `land`, `lake`, `country`, `coast`, `lakeshore`, `border`, `river`, `road`, `sealane`, `capital`, `city`, `port`, `place` (a named piece of geography, with its `type`), `nameline` (the line a river's or range's name follows), `sight` (with its `type` and `note`) or `deposit` (with its `type`, ore, coal or salt, and its `note`) |
 
-In the GeoJSON, outlines are lines, not polygons: a country is the
-`MultiLineString` around it, with its name, area, population and language as
-properties. No line crosses the antimeridian; one that would is cut there.
+In the GeoJSON, land, lakes and countries are `MultiPolygon`s, ready to fill
+in a GIS: outer rings anticlockwise and holes clockwise, as RFC 7946 asks.
+They are cut at the antimeridian, and a polygon around a pole runs along the
+map's edge to ±90°. A country carries its name, area, population and language
+as properties. The coast, lakeshores and borders are also given as lines. No
+line crosses the antimeridian; one that would is cut there.
+
+## Shared links
+
+The recipe is the query string of the address (`/?seed=vesper&landPct=40`),
+so the server can read it. Links from before, with the recipe after a `#`,
+still open. For any address the page comes with Open Graph and Twitter tags:
+a title, a line about the planet, and a picture from `/api/preview.png`, which
+is what Discord, Slack and other chat apps show under a pasted link.
+
+The picture is an orthographic view centred on the middle of the land. The
+server generates the world for it when it is not cached: one picture at a
+time, at most eight waiting (more get a 503), and none that takes over a
+minute. A finished picture is kept with the world's cache entry and served
+with a one-day cache header.
+
+Chat apps fetch the picture from their own servers, so the site must be
+reachable from the internet, and the tags must carry its public address.
+Behind a proxy that sets `X-Forwarded-Proto` and passes `Host` this works by
+itself; otherwise start the server with `-public-url`.
 
 ## Tests
 
@@ -444,21 +644,18 @@ computed terrain and is unaffected, and a recipe import warns.
 
 ## Not built yet
 
-From the plan's "extras" milestone: rifts that open mid-simulation and a
-12-month climate (the energy balance works per month, but only the two
-half-year means and the warmest and coldest month are stored). Ice sheets do
-not lower the sea, since land % is a setting. Ice sheets are placed from the
+From the plan's "extras" milestone: rifts that open mid-simulation. Ice
+sheets do not lower the sea, since land % is a setting (the *Sea level
+change* setting can stand in for that by hand). Ice sheets are placed from the
 climate of bare ground and do not feed back into it: an ice sheet's own
 height and brightness are stood in for by a fixed margin, not computed.
 
-An idea for later: editing the political map by hand. Rename a country, a
-city or a place, and pin or move a capital, with the edits carried in the
-recipe and the link next to the settings. The stage would then start from
-the pinned capitals and apply the names last, so "same seed and settings,
-same world" still holds: the edits are part of the settings.
-
-Smaller gaps: the vector exports give outlines as lines, not polygons; roads
-stop at the coast, with no sea routes between islands; a name stands at
-one point, not along its river or range; cultures have no families or
-dialects, and no history of migration behind them; and the sights are read
-off a grid of about 30 km, so nothing smaller than that is found.
+Smaller gaps: the night side is a picture, not a clock: there is no time of
+day, and the lights do not differ by country; cultures have no families or
+dialects, and no history of migration behind them; the sights are read off a
+grid of about 30 km, so nothing smaller than that is found; plates keep their
+speed in cm a year whatever the planet's size, so very small planets are not
+offered; a month's rain is fitted from three states of the moisture model
+rather than run twelve times, so it rises and falls once a half-year and
+cannot show a monsoon that arrives late; and resources are only where they
+lie: nothing is mined, traded or used up.

@@ -4,34 +4,54 @@ import './style.css';
 import * as THREE from 'three';
 import { api, type JobEvent, type Manifest, type Params, type Plan, type River, type Road, type Schema } from './api/client';
 import { capturePicture } from './capture';
+import { addCapital, cleanName, describeEdits, moveCapital, parseEdits, rename, serialiseEdits, type EditLine, type Edits } from './edits';
 import { Globe } from './globe/globe';
 import { Map2D } from './map2d/map2d';
 import { FlowOverlay } from './overlays/flow';
-import { globeProjector, mapProjector, type Projector } from './overlays/projector';
+import { crossesEdge, globeProjector, mapProjector, type Projector } from './overlays/projector';
 import {
   bordersVisible,
+  cardExtras,
   countriesLegend,
   countryColor,
+  countryFacts,
   countryReadout,
+  COUNTRY_UNCLAIMED,
+  COUNTRY_WATER,
   cultureColor,
   formatPeople,
+  labelShows,
   mapLabels,
   placeNear,
   sightNear,
   toHex,
+  withPortFlags,
   type MapLabel,
 } from './countries';
+import { lightsTexture } from './lights';
+import { greatCircle, listTowns, nearestTown, RADIUS_KM, routeLegs, worldRadiusKm, type Town } from './measure';
+import { MONTH_RAIN_SCALE, monthDeclination, monthLayer, monthRainLabels, MONTHS, monthShown } from './months';
 import { LabelOverlay } from './overlays/labels';
-import { CapitalOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overlays/rivers';
+import { MeasureOverlay } from './overlays/measure';
+import { CapitalOverlay, LaneOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from './overlays/rivers';
+import { namedNear, namedThings, thingsByKey, type Named } from './renames';
+import { depositNear, RESOURCE_KEYS, resourceLegend, resourceReadout } from './resources';
 import { createUniforms, hexToRGB, Mode, paletteTexture, plateColor } from './shading';
-import { decodeHash, encodeHash, type ParamValues } from './state';
+import { buildIndex, scaleFor, search, type Found } from './search';
+import { applyPreset, decodeRecipe, presetOf, readRecipe, recipeURL, type ParamValues } from './state';
 import { sampleCategory, sampleScalar, TextureStore, type Layer } from './textures';
+import { Card } from './ui/card';
+import { h } from './ui/controls';
+import { Editor, type EditTarget } from './ui/editor';
+import { Finder } from './ui/finder';
 import { fillIcons, ICONS } from './ui/icons';
 import { Legend } from './ui/legend';
+import { attachMenu } from './ui/menu';
 import { Pipeline } from './ui/pipeline';
 import { formatWhole, Probe } from './ui/probe';
+import { Ruler, type RoadAnswer } from './ui/ruler';
 import { Settings } from './ui/settings';
-import { GROUPS, groupOf, summarize, type Group, type Status, type ViewState } from './ui/stages';
+import { GROUPS, groupOf, groupsFor, layersFor, summarize, type Group, type Status, type ViewState } from './ui/stages';
 import { Timeline } from './ui/timeline';
 import { Toolbar } from './ui/toolbar';
 import { landShares } from './zones';
@@ -48,6 +68,7 @@ const STAGE_TEXT: Record<string, string> = {
   hydrology: 'Tracing rivers and lakes',
   biomes: 'Classifying biomes',
   habitability: 'Scoring habitability',
+  resources: 'Finding resources',
   countries: 'Drawing countries',
 };
 
@@ -130,10 +151,13 @@ async function boot(): Promise<void> {
     return;
   }
 
+  // The pipeline shows the steps this server runs: an older one has no resources stage.
+  GROUPS.splice(0, GROUPS.length, ...groupsFor(schema.stages));
+
   // ---- state ---------------------------------------------------------------
   const defaults: ParamValues = {};
   for (const spec of schema.params) defaults[spec.key] = spec.default;
-  const params = decodeHash(location.hash, defaults);
+  const params = readRecipe(location.search, location.hash, defaults);
   let biomeTable: string | null = null;
   // Set after opening a .planet file: ties requests to that upload's data.
   let importId: string | null = null;
@@ -144,6 +168,7 @@ async function boot(): Promise<void> {
     projection: 'equirect',
     layer: 'terrain',
     season: 'annual',
+    month: null,
     exaggeration: 30,
     hillshade: 0.8,
     sunlight: 0.35,
@@ -151,8 +176,11 @@ async function boot(): Promise<void> {
     rivers: true,
     borders: false,
     roads: false,
+    lanes: false,
     names: true,
     sights: true,
+    deposits: false,
+    night: false,
     // Off until picked: choosing the Wind or Ocean currents layer switches its streaks on.
     flow: false,
     currents: false,
@@ -165,21 +193,38 @@ async function boot(): Promise<void> {
   let job: { id: string; stop: () => void; started: number } | null = null;
   let frameIndex: number | null = null;
   let rivers: { key: string; data: River[] } | null = null;
-  let roads: { key: string; data: Road[] } | null = null;
+  // The roads between the towns, and the sea lanes between the ports where the server lays them.
+  let roads: { key: string; data: Road[]; lanes: Road[] } | null = null;
   // The settings of the world on screen. A stage whose own settings differ is "changed".
   type Recipe = { params: ParamValues; biomeTable: string | null };
   let baseline: Recipe | null = null;
   let pending: Recipe | null = null;
   let selected = GROUPS[0].id;
   let liveNote = '';
-  const shown: { elevation: Layer | null; sea: number; wind: Layer | null; current: Layer | null; source: string; borders: boolean } = {
+  const shown: { elevation: Layer | null; sea: number; radiusKm: number; wind: Layer | null; current: Layer | null; source: string; borders: boolean; countryLayer: boolean } = {
     elevation: null,
     sea: 0,
+    // The radius of the planet in the picture; the shader's uRadius holds the same, in metres.
+    radiusKm: RADIUS_KM,
     wind: null,
     current: null,
     source: '',
     borders: false,
+    // Whether the shader holds this world's country layer, for borders or for the outline of a picked country.
+    countryLayer: false,
   };
+  // The measure tool: whether it is out, the towns picked, and the way by road and by sea between them.
+  const measure = { on: false, ends: [] as Town[], road: null as RoadAnswer | null };
+  // Hand edits need a server that takes them: it lists the setting they travel in.
+  const canEdit = schema.params.some((s) => s.key === 'edits' && s.kind === 'text');
+  // The edit tool: whether it is out, what was picked, the names things had before they were renamed here, and the list of edits in words.
+  const edit = { on: false, target: null as EditTarget | null, before: {} as Record<string, string>, lines: [] as EditLine[], linesFor: null as string | null };
+  const RAD = Math.PI / 180;
+
+  /** The radius of the world on screen, in km. */
+  const radiusKm = () => worldRadiusKm(world.manifests.values(), params.planetRadius);
+  /** The month drawn: the one picked on the scrubber, while this world's final climate has its twelve months. */
+  const monthNow = () => monthShown(view.month, world.manifests.get('climate')?.months);
 
   const requestParams = (): Params => ({
     ...params,
@@ -199,13 +244,15 @@ async function boot(): Promise<void> {
   const plateOverlay = new PlateOverlay();
   const capitalOverlay = new CapitalOverlay();
   const roadOverlay = new RoadOverlay();
+  const laneOverlay = new LaneOverlay();
+  const measureOverlay = new MeasureOverlay();
   // Names sit in their own layer between the picture and the controls.
   const labelRoot = document.createElement('div');
   labelRoot.className = 'map-labels';
   canvas.after(labelRoot);
   const labelOverlay = new LabelOverlay(labelRoot);
   const NO_LABELS: MapLabel[] = [];
-  let named: { key: string; political: boolean; places: boolean; sights: boolean; labels: MapLabel[] } | null = null;
+  let named: { key: string; political: boolean; places: boolean; sights: boolean; deposits: boolean; labels: MapLabel[] } | null = null;
   const windOverlay = new FlowOverlay('#f6f1e3');
   const currentOverlay = new FlowOverlay('#7fe0f5');
   const resolution = new THREE.Vector2(1, 1);
@@ -216,18 +263,20 @@ async function boot(): Promise<void> {
 
   /** How far the globe's surface stands off the sphere at a point, as a fraction of the radius. */
   const lift = (lon: number, lat: number) =>
-    shown.elevation ? (Math.max(sampleScalar(shown.elevation, lon, lat) - shown.sea, 0) * view.exaggeration) / 6371000 : 0;
+    shown.elevation ? (Math.max(sampleScalar(shown.elevation, lon, lat) - shown.sea, 0) * view.exaggeration) / (shown.radiusKm * 1000) : 0;
 
   const projector = (): Projector => (view.view === 'map' ? mapProjector(map.projection, map.lon0) : globeProjector(lift));
 
   function rebuildOverlays(): void {
     const parent = view.view === 'globe' ? globe.overlays : map.overlays;
-    parent.add(riverOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, windOverlay.group, currentOverlay.group);
+    parent.add(riverOverlay.group, laneOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, windOverlay.group, currentOverlay.group);
     const proj = projector();
     const final = frameIndex === null;
 
     if (view.rivers && final && rivers && rivers.key === world.keys.hydrology && shown.source === 'erosion') {
       riverOverlay.build(rivers.data, proj, resolution);
+      // Lines drawn over the planet take no light from its star: with a night side they are held back, so they do not glow in the dark.
+      if (view.night) riverOverlay.setOpacity(0.38);
     } else {
       riverOverlay.clear();
     }
@@ -236,24 +285,45 @@ async function boot(): Promise<void> {
     else plateOverlay.clear();
     const political = world.manifests.get('countries');
     const finished = final && shown.source === 'erosion';
-    if (view.roads && finished && roads && roads.key === world.keys.countries) roadOverlay.build(roads.data, proj, resolution);
+    // The measure tool needs the towns, the roads and the sea routes in sight, whatever the switches say.
+    const measuring = measure.on && finished && !!political?.countries;
+    // The edit tool renames towns and countries, so those are in sight too.
+    const editing = edit.on && finished && !!political?.countries;
+    const net = finished && roads && roads.key === world.keys.countries ? roads : null;
+    if ((view.roads || measuring) && net) roadOverlay.build(net.data, proj, resolution);
     else roadOverlay.clear();
+    if ((view.lanes || measuring) && net?.lanes.length) {
+      laneOverlay.build(net.lanes, proj, resolution);
+      if (view.night) laneOverlay.setOpacity(0.38);
+    } else {
+      laneOverlay.clear();
+    }
+    if (measuring && measure.ends.length) {
+      const [a, b] = measure.ends;
+      const legs = typeof measure.road === 'object' && measure.road ? routeLegs(measure.road) : [];
+      measureOverlay.build(measure.ends, b ? greatCircle(a, b) : [], legs, proj, resolution);
+    } else {
+      measureOverlay.clear();
+    }
     // Countries and towns are named with their borders; the geography by its own switch.
-    const withBorders = !!political?.countries && final && shown.borders;
+    const withBorders = !!political?.countries && final && (shown.borders || measuring || editing);
     const withPlaces = !!political?.features && finished && view.names;
     const withSights = !!political?.sights && finished && view.sights;
+    const withDeposits = !!political?.deposits?.length && finished && view.deposits;
     if (withBorders) capitalOverlay.build(political!.countries!, political!.cities ?? [], proj, resolution);
     else capitalOverlay.clear();
-    if (political && (withBorders || withPlaces || withSights)) {
+    if (political && (withBorders || withPlaces || withSights || withDeposits)) {
       // The same list for the same world and switches, so the names are only rebuilt when one of those changes.
-      if (named?.key !== political.key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights) {
+      if (named?.key !== political.key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits) {
         const labels = mapLabels(
           withBorders ? political.countries! : [],
           withBorders ? (political.cities ?? []) : [],
           withPlaces ? political.features! : [],
           withSights ? political.sights! : [],
+          political.radiusKm,
+          withDeposits ? political.deposits! : [],
         );
-        named = { key: political.key, political: withBorders, places: withPlaces, sights: withSights, labels };
+        named = { key: political.key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, labels };
       }
       labelOverlay.set(named.labels);
     } else {
@@ -267,6 +337,13 @@ async function boot(): Promise<void> {
     };
     drawFlow(windOverlay, view.flow, shown.wind);
     drawFlow(currentOverlay, view.currents, shown.current);
+  }
+
+  /** Dashed lines keep their dashes the same length on screen: before each frame they are told the scale of the view. */
+  function setDashes(): void {
+    const scale = view.view === 'globe' ? globe.pixelsPerDegree() : map.pixelsPerDegree();
+    laneOverlay.setScale(scale);
+    measureOverlay.setScale(scale);
   }
 
   let overlayQueued = false;
@@ -285,11 +362,20 @@ async function boot(): Promise<void> {
     uniforms.uShade.value = view.hillshade;
     uniforms.uSunAmount.value = view.sunlight;
     uniforms.uGraticule.value = view.graticule ? 1 : 0;
-    const tilt = (Number(params.axialTilt) * Math.PI) / 180;
-    globe.declination = view.season === 'A' ? tilt : view.season === 'B' ? -tilt : 0;
+    uniforms.uNight.value = view.night ? 1 : 0;
+    applySun();
+    globe.night = map.night = view.night;
     globe.controls.enabled = view.view === 'globe';
     map.active = view.view === 'map';
     if (map.projection !== view.projection) map.setProjection(view.projection);
+  }
+
+  /** Where the star stands: over the equator for the year, at the tilt for a half-year, and where a picked month has it. */
+  function applySun(): void {
+    const tilt = (Number(params.axialTilt) * Math.PI) / 180;
+    const month = monthNow();
+    globe.declination = month !== null ? monthDeclination(tilt, month) : view.season === 'A' ? tilt : view.season === 'B' ? -tilt : 0;
+    map.declination = globe.declination;
   }
 
   function resize(): void {
@@ -304,6 +390,8 @@ async function boot(): Promise<void> {
     plateOverlay.setResolution(resolution);
     capitalOverlay.setResolution(resolution);
     roadOverlay.setResolution(resolution);
+    laneOverlay.setResolution(resolution);
+    measureOverlay.setResolution(resolution);
   }
   new ResizeObserver(resize).observe(canvas.parentElement!);
   resize();
@@ -315,6 +403,8 @@ async function boot(): Promise<void> {
     temp: Layer | null;
     rain: Layer | null;
     rainScale: number;
+    /** 'mm/yr', or 'mm/month' when a month is read. */
+    rainUnit: string;
     biome: Layer | null;
     zone: Layer | null;
     ice: Layer | null;
@@ -322,6 +412,11 @@ async function boot(): Promise<void> {
     culture: Layer | null;
     score: Layer | null;
     limit: Layer | null;
+    /** How much of each resource there is, 0 to 1; only loaded on the Resources layer. */
+    ore: Layer | null;
+    coal: Layer | null;
+    salt: Layer | null;
+    soil: Layer | null;
     country: Layer | null;
     plate: Layer | null;
     plateStage: string;
@@ -331,6 +426,7 @@ async function boot(): Promise<void> {
     temp: null,
     rain: null,
     rainScale: 1,
+    rainUnit: 'mm/yr',
     biome: null,
     zone: null,
     ice: null,
@@ -338,6 +434,10 @@ async function boot(): Promise<void> {
     culture: null,
     score: null,
     limit: null,
+    ore: null,
+    coal: null,
+    salt: null,
+    soil: null,
     country: null,
     plate: null,
     plateStage: '',
@@ -346,7 +446,13 @@ async function boot(): Promise<void> {
   let pointer: { x: number; y: number } | null = null;
   // A spot picked with a tap, as lon/lat in radians. A finger has no hover, so the spot stays read out until it is let go.
   let pin: [number, number] | null = null;
+  // The name written beside the pin when a search or a card put it there; '' for a spot picked by touch.
+  let pinLabel = '';
   const pinEl = el('pin');
+  const dropPin = () => {
+    pin = null;
+    pinLabel = '';
+  };
 
   /** lon/lat under a point given in canvas pixels, or null off the planet. */
   const pick = (x: number, y: number) =>
@@ -368,7 +474,7 @@ async function boot(): Promise<void> {
     const height = sampleScalar(elevation, lon, lat) - sea;
     rows.push([height >= 0 ? 'Height' : 'Depth', `${formatWhole(Math.abs(height))} m`]);
     if (probeData.temp) rows.push(['Temperature', `${formatWhole(sampleScalar(probeData.temp, lon, lat))} °C`]);
-    if (probeData.rain) rows.push(['Rain', `${formatWhole(Math.max(0, sampleScalar(probeData.rain, lon, lat)) * probeData.rainScale)} mm/yr`]);
+    if (probeData.rain) rows.push(['Rain', `${formatWhole(Math.max(0, sampleScalar(probeData.rain, lon, lat)) * probeData.rainScale)} ${probeData.rainUnit}`]);
     if (probeData.biome) {
       const id = sampleCategory(probeData.biome, lon, lat);
       const biome = world.manifests.get('biomes')?.biomes?.find((b) => b.id === id);
@@ -393,6 +499,10 @@ async function boot(): Promise<void> {
         rows.push(['Habitability', 'not scored']);
       }
     }
+    if (height >= 0 && RESOURCE_KEYS.every((key) => probeData[key])) {
+      const amounts = Object.fromEntries(RESOURCE_KEYS.map((key) => [key, sampleScalar(probeData[key]!, lon, lat)]));
+      rows.push(['Resources', resourceReadout(amounts)]);
+    }
     if (probeData.country && height >= 0) {
       const political = world.manifests.get('countries');
       const text = countryReadout(sampleCategory(probeData.country, lon, lat), political?.countries ?? []);
@@ -408,6 +518,11 @@ async function boot(): Promise<void> {
     if (view.sights && frameIndex === null) {
       const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
       if (sight) rows.push(['Sight', sight]);
+    }
+    if (view.deposits && frameIndex === null) {
+      const political = world.manifests.get('countries');
+      const deposit = depositNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.deposits ?? [], political?.countries ?? []);
+      if (deposit) rows.push(['Deposit', deposit]);
     }
     if (probeData.people && height >= 0) {
       const density = Math.max(0, sampleScalar(probeData.people, lon, lat));
@@ -458,27 +573,54 @@ async function boot(): Promise<void> {
     const box = canvas.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
+    if (measure.on || edit.on) {
+      clickAt(x, y);
+      return;
+    }
     const old = pinScreen();
-    pin = old && Math.hypot(old[0] - x, old[1] - y) < 28 ? null : pick(x, y);
+    const letGo = !!old && Math.hypot(old[0] - x, old[1] - y) < 28;
+    dropPin();
+    if (!letGo) {
+      pin = pick(x, y);
+      clickAt(x, y);
+    }
     queueProbe();
   };
   canvas.addEventListener('pointerup', liftFinger);
   canvas.addEventListener('pointercancel', liftFinger);
   el('probe').addEventListener('click', () => {
-    pin = null;
+    dropPin();
+    queueProbe();
+  });
+
+  // With a mouse, a click that is not the end of a drag picks what is under it.
+  let press: { x: number; y: number; at: number } | null = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    press = e.pointerType !== 'touch' && e.button === 0 ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    const began = press;
+    press = null;
+    if (!began || e.pointerType === 'touch' || e.timeStamp - began.at > 700 || Math.hypot(e.clientX - began.x, e.clientY - began.y) > 5) return;
+    const box = canvas.getBoundingClientRect();
+    // A place the search marked has been seen by now.
+    if (pinLabel) dropPin();
+    clickAt(e.clientX - box.left, e.clientY - box.top);
     queueProbe();
   });
 
   function renderFrame(): void {
     windOverlay.update();
     currentOverlay.update();
+    setDashes();
     if (view.view === 'globe') globe.render(renderer);
     else map.render(renderer);
     // After the render, so the names follow the camera as it stands in this frame.
     if (view.view === 'globe') labelOverlay.update((lon, lat) => globe.screen(lon, lat, lift(lon, lat) + 0.012), globe.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight);
-    else labelOverlay.update((lon, lat) => map.screen(lon, lat), map.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight);
+    else labelOverlay.update((lon, lat) => map.screen(lon, lat), map.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight, (a, b) => crossesEdge(a, b, map.lon0));
     const at = pinScreen();
     pinEl.hidden = !at;
+    if (pinEl.dataset.label !== pinLabel) pinEl.dataset.label = pinLabel;
     if (at) pinEl.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
   }
   renderer.setAnimationLoop(renderFrame);
@@ -486,6 +628,392 @@ async function boot(): Promise<void> {
   // ---- choosing what to draw -----------------------------------------------
   const manifest = (stage: string) => world.manifests.get(stage);
   const layerURL = (stage: string, layer: string) => api.layerURL(world.keys[stage], layer, view.textureSize);
+
+  // ---- places: a country's card, the search, the measure tool, the night lights --
+  const stageEl = el('stage');
+  const scaleNow = () => (view.view === 'globe' ? globe.pixelsPerDegree() : map.pixelsPerDegree());
+
+  const noLights = uniforms.uLights.value as THREE.Texture;
+  let lamps: { key: string; roads: boolean; texture: THREE.Texture } | null = null;
+  /** The lamplight of this world's night side, drawn once per world. */
+  function lamplight(political: Manifest, people: Layer): THREE.Texture {
+    const withRoads = roads?.key === political.key;
+    if (lamps?.key !== political.key || lamps.roads !== withRoads) {
+      lamps?.texture.dispose();
+      const peak = Math.max(((political.stats ?? {}) as { peakDensity?: number }).peakDensity ?? 0, 1);
+      const texture = lightsTexture({ people, peakDensity: peak, countries: political.countries ?? [], cities: political.cities ?? [], roads: withRoads ? roads!.data : [] });
+      lamps = { key: political.key, roads: withRoads, texture };
+    }
+    return lamps.texture;
+  }
+
+  /** Turns the view to a place and, unless told not to, rings it and writes its name beside it. Degrees. */
+  function showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark = true): void {
+    const w = canvas.clientWidth;
+    const hgt = canvas.clientHeight;
+    // An area is fitted into the view; a town is looked at from close by, or from where the view is if that is closer still.
+    const scale = span > 0 ? scaleFor(span, w, hgt) : Math.max(scaleNow(), scaleFor(0, w, hgt));
+    if (view.view === 'globe') globe.flyTo(lonDeg * RAD, latDeg * RAD, scale);
+    else map.flyTo(lonDeg * RAD, latDeg * RAD, scale);
+    if (mark) {
+      pin = [lonDeg * RAD, latDeg * RAD];
+      pinLabel = name;
+    }
+    queueProbe();
+  }
+
+  let names: { key: string; index: Found[] } | null = null;
+  /** Every name on this world, or null before the countries stage has run. */
+  function placeIndex(): Found[] | null {
+    const political = manifest('countries');
+    if (!political?.countries) return null;
+    if (names?.key !== political.key) names = { key: political.key, index: buildIndex(political) };
+    return names.index;
+  }
+
+  const card = new Card(el('card'), {
+    goTo: (spot) => showPlace(spot.lon, spot.lat, spot.name, 0),
+    openCountry: (id) => openCountry(id, true),
+    close: () => closeCard(),
+    rename: (what, id) => {
+      const thing = namedNow()?.list.find((n) => (what === 'country' ? n.country === id : n.capitalOf === id));
+      if (!thing) return;
+      setEditing(true);
+      if (edit.on) pickThing(thing, what === 'capital' ? [thing.lon, thing.lat] : null);
+    },
+  });
+
+  /** Opens a country's card and outlines the country. fly also turns the view to it. */
+  function openCountry(id: number, fly = false): void {
+    const political = manifest('countries');
+    const facts = political?.countries ? countryFacts(id, political.countries, political.cities, political.cultures, 5, cardExtras(political)) : null;
+    if (!facts) return closeCard();
+    const row = political!.countries!.find((r) => r.id === id);
+    card.show(facts, { country: canEdit && !!row?.key, capital: canEdit && !!row?.capitalKey });
+    // The outline is drawn from the country layer; when the shader does not hold it yet, the next redraw loads it.
+    if (shown.countryLayer) uniforms.uSelected.value = id;
+    else queueDisplay();
+    if (fly) {
+      const found = placeIndex()?.find((f) => f.country === id);
+      if (found) showPlace(found.lon, found.lat, found.name, found.span, false);
+    }
+  }
+
+  function closeCard(): void {
+    if (card.country === null) return;
+    card.hide();
+    uniforms.uSelected.value = -1;
+  }
+
+  let townList: { key: string; list: Town[] } | null = null;
+  function towns(): Town[] {
+    const political = manifest('countries');
+    if (!political?.countries) return [];
+    if (townList?.key !== political.key) townList = { key: political.key, list: listTowns(political.countries, political.cities ?? []) };
+    return townList.list;
+  }
+
+  const measureButton = el<HTMLButtonElement>('measure-toggle');
+  const ruler = new Ruler(el('ruler'), {
+    restart: () => {
+      measure.ends = [];
+      measure.road = null;
+      paintRuler();
+    },
+    close: () => setMeasuring(false),
+    goTo: (town) => showPlace(town.lon, town.lat, town.name, 0, false),
+  });
+
+  function paintRuler(): void {
+    if (!measure.on) {
+      ruler.hide();
+    } else {
+      const list = towns();
+      const road = measure.road;
+      const via = road && typeof road === 'object' && road.found ? road.via.map((site) => list[site]?.name ?? '').filter((name) => name !== '') : [];
+      ruler.show(measure.ends, road, via, radiusKm());
+    }
+    queueOverlays();
+  }
+
+  function setMeasuring(on: boolean): void {
+    if (on === measure.on) return;
+    if (on && !manifest('countries')?.countries) {
+      setStatus('Distances are measured between towns, and towns appear once the planet has been generated.', 'info', 8);
+      return;
+    }
+    if (on && frameIndex !== null) {
+      setStatus('Move the timeline to “Finished world” to measure between its towns.', 'info', 8);
+      return;
+    }
+    if (on) setEditing(false);
+    measure.on = on;
+    measure.ends = [];
+    measure.road = null;
+    measureButton.setAttribute('aria-pressed', String(on));
+    stageEl.toggleAttribute('data-measure', on);
+    if (on) {
+      closeCard();
+      dropPin();
+    }
+    paintRuler();
+    queueProbe();
+  }
+  measureButton.addEventListener('click', () => setMeasuring(!measure.on));
+
+  /** A click with the measure tool out: the town nearest the pointer becomes an end of the line. Degrees. */
+  function measureAt(lonDeg: number, latDeg: number): void {
+    // Within reach of the pointer: 40 pixels, and never more than a few degrees.
+    const town = nearestTown(towns(), lonDeg, latDeg, Math.min(6, 40 / scaleNow()));
+    if (!town) {
+      setStatus('No town there. Pick a town, or a spot close to its ring.', 'info', 5);
+      return;
+    }
+    if (measure.ends.length === 2) {
+      measure.ends = [];
+      measure.road = null;
+    }
+    if (measure.ends[0]?.site === town.site) return;
+    measure.ends.push(town);
+    if (measure.ends.length === 2) {
+      const pair = measure.ends;
+      measure.road = 'loading';
+      api.route(world.keys.countries, pair[0].site, pair[1].site).then(
+        (route) => {
+          if (measure.ends !== pair) return; // other towns were picked meanwhile
+          measure.road = route;
+          paintRuler();
+        },
+        () => {
+          if (measure.ends !== pair) return;
+          measure.road = 'failed';
+          paintRuler();
+        },
+      );
+    }
+    paintRuler();
+  }
+
+  // ---- the edit tool: names and capitals changed by hand ----------------------
+  const editButton = el<HTMLButtonElement>('edit-toggle');
+  /** The button is there once there are countries to edit, on a server that takes edits. */
+  const syncEditButton = () => {
+    editButton.hidden = !canEdit || !(edit.on || manifest('countries')?.countries);
+  };
+
+  let nameList: { key: string; list: Named[]; byKey: ReturnType<typeof thingsByKey> } | null = null;
+  /** Everything on this world that has a name, or null before the countries stage has run. */
+  function namedNow(): typeof nameList {
+    const political = manifest('countries');
+    if (!political?.countries) return null;
+    if (nameList?.key !== political.key) {
+      const list = namedThings(political);
+      nameList = { key: political.key, list, byKey: thingsByKey(list) };
+    }
+    return nameList;
+  }
+
+  const editor = new Editor(el('editor'), {
+    close: () => setEditing(false),
+    cancel: () => pickNothing(),
+    rename: (key, typed) => {
+      const now = parseEdits(params.edits);
+      const name = cleanName(typed);
+      const generated = namedNow()?.byKey.get(key);
+      if (now.names[key] === undefined) {
+        // Nothing typed, or the name it has: there is nothing to change.
+        if (name === '' || name === generated?.name) return pickNothing();
+        if (generated) edit.before[key] = generated.name;
+      }
+      commitEdits(rename(now, key, name));
+    },
+    newCapital: (lon, lat) => commitEdits(addCapital(parseEdits(params.edits), lon, lat)),
+    moveCapital: (id, lon, lat) => {
+      const row = manifest('countries')?.countries?.find((r) => r.id === id);
+      if (row) commitEdits(moveCapital(parseEdits(params.edits), row, lon, lat));
+    },
+    pickCountry: (id) => {
+      const thing = namedNow()?.list.find((n) => n.country === id);
+      if (thing) pickThing(thing, null);
+    },
+    apply: (next) => commitEdits(next),
+  });
+
+  function paintEditor(): void {
+    if (!edit.on) return editor.hide();
+    const political = manifest('countries');
+    const text = String(params.edits ?? '');
+    // While the countries are drawn again there is no table to read names from: the list stays as it was worded.
+    if (political?.countries || edit.linesFor !== text) {
+      edit.lines = describeEdits(parseEdits(text), { things: namedNow()?.byKey, capitals: political?.countries, before: edit.before });
+      edit.linesFor = text;
+    }
+    editor.show({ target: edit.target, lines: edit.lines, busy: !!job || starting });
+  }
+
+  function pickNothing(): void {
+    if (edit.target) dropPin();
+    edit.target = null;
+    paintEditor();
+    queueProbe();
+  }
+
+  /** Picks a named thing for renaming. spot, in degrees, is ringed. */
+  function pickThing(thing: Named, spot: [number, number] | null): void {
+    edit.target = { type: 'thing', key: thing.key, kind: thing.kind, name: thing.name };
+    dropPin();
+    if (spot) pin = [spot[0] * RAD, spot[1] * RAD];
+    paintEditor();
+    queueProbe();
+  }
+
+  function setEditing(on: boolean): void {
+    if (on === edit.on) return;
+    if (on && !canEdit) return;
+    if (on && !manifest('countries')?.countries) {
+      setStatus('Names and capitals can be edited once the planet has been generated.', 'info', 8);
+      return;
+    }
+    if (on && frameIndex !== null) {
+      setStatus('Move the timeline to “Finished world” to edit its names and capitals.', 'info', 8);
+      return;
+    }
+    if (on) setMeasuring(false);
+    if (edit.target) dropPin();
+    edit.on = on;
+    edit.target = null;
+    editButton.setAttribute('aria-pressed', String(on));
+    stageEl.toggleAttribute('data-edit', on);
+    if (on) {
+      closeCard();
+      dropPin();
+    }
+    syncEditButton();
+    paintEditor();
+    queueOverlays();
+    queueProbe();
+  }
+  editButton.addEventListener('click', () => setEditing(!edit.on));
+
+  /** Writes the edits into the recipe and the address, and draws the countries again at once. */
+  function commitEdits(next: Edits): void {
+    if (job || starting) return;
+    const text = serialiseEdits(next);
+    if (text === params.edits) return pickNothing();
+    params.edits = text;
+    for (const key of Object.keys(edit.before)) if (next.names[key] === undefined) delete edit.before[key];
+    history.replaceState(null, '', recipeURL(location.pathname, params, defaults));
+    syncChrome();
+    const run = generate();
+    pickNothing();
+    // If the run could not start, the buttons come back.
+    void run.then(() => paintEditor());
+  }
+
+  /** After the settings were replaced from outside: what was picked and remembered belongs to the edits that were there. */
+  function editsReplaced(): void {
+    edit.before = {};
+    edit.linesFor = null;
+    if (edit.target) dropPin();
+    edit.target = null;
+    paintEditor();
+  }
+
+  /** Hand edits name the things of one world: under another seed they mean nothing. */
+  function dropEdits(): void {
+    if (typeof params.edits === 'string' && params.edits !== '') {
+      params.edits = '';
+      setStatus('The hand edits belonged to the old seed and were dropped.', 'info', 7);
+    }
+    editsReplaced();
+  }
+
+  /** A click with the edit tool out: the nearest name or town within reach, else the land under the pointer. Degrees. */
+  function editAt(lonDeg: number, latDeg: number): void {
+    const political = manifest('countries');
+    const things = namedNow();
+    if (frameIndex !== null) {
+      setStatus('Move the timeline to “Finished world” to edit its names and capitals.', 'info', 5);
+      return;
+    }
+    if (!political?.countries || !things) {
+      setStatus('The countries are not drawn yet. Wait for them, or press Generate.', 'info', 5);
+      return;
+    }
+    // The same reach as the measure tool: 40 pixels, and never more than a few degrees.
+    const scale = scaleNow();
+    const hit = namedNear(things.list, lonDeg, latDeg, Math.min(6, 40 / scale), (n) => {
+      // Only what is drawn can be clicked: a town always, the rest by its switch and at the scale its name shows from.
+      if (n.label === 'capital' || n.label === 'city') return true;
+      const on = n.label === 'sight' ? view.sights : n.label === 'deposit' ? view.deposits : view.names;
+      return on && labelShows(n.label!, scale, n.extent, n.major);
+    });
+    if (hit) return pickThing(hit.thing, [hit.lon, hit.lat]);
+
+    const lon = lonDeg * RAD;
+    const lat = latDeg * RAD;
+    const layer = probeData.country;
+    const id = layer ? sampleCategory(layer, lon, lat) : -1;
+    const dry = layer ? id > COUNTRY_WATER : !!shown.elevation && sampleScalar(shown.elevation, lon, lat) >= shown.sea;
+    if (!dry) {
+      setStatus('That is water. Click land, a name or a town.', 'info', 5);
+      return pickNothing();
+    }
+    const row = id === COUNTRY_UNCLAIMED ? undefined : political.countries.find((r) => r.id === id);
+    edit.target = { type: 'land', lon: lonDeg, lat: latDeg, country: row ? { id: row.id, name: row.name, canRename: !!row.key } : null };
+    dropPin();
+    pin = [lon, lat];
+    paintEditor();
+    queueProbe();
+  }
+
+  /** A click or a tap on the planet, in canvas pixels: a town for the measure tool, a name or a spot for the edit tool, else the country under it. */
+  function clickAt(x: number, y: number): void {
+    const at = pick(x, y);
+    if (measure.on) {
+      if (at) measureAt(at[0] / RAD, at[1] / RAD);
+      return;
+    }
+    if (edit.on) {
+      if (at) editAt(at[0] / RAD, at[1] / RAD);
+      return;
+    }
+    const layer = probeData.country;
+    if (!at || !layer || frameIndex !== null) return closeCard();
+    const id = sampleCategory(layer, at[0], at[1]);
+    if (id <= COUNTRY_WATER || id === COUNTRY_UNCLAIMED) closeCard();
+    else openCountry(id);
+  }
+
+  /** A new world has other countries and other towns: what was picked on the old one is let go. */
+  function forgetPlaces(): void {
+    closeCard();
+    if (pinLabel) dropPin();
+    shown.countryLayer = false;
+    uniforms.uSelected.value = -1;
+    measure.ends = [];
+    measure.road = null;
+    if (measure.on) paintRuler();
+    if (edit.target) pickNothing();
+  }
+
+  const finder = new Finder(el('finder'), {
+    search: (typed) => {
+      const index = placeIndex();
+      return index && search(index, typed);
+    },
+    go: (found) => {
+      if (found.country !== undefined && !measure.on) {
+        // A country is marked by its outline and its card, not by a ring.
+        dropPin();
+        openCountry(found.country);
+        showPlace(found.lon, found.lat, found.name, found.span, false);
+      } else {
+        showPlace(found.lon, found.lat, found.name, found.span);
+      }
+    },
+  });
+  el('find').addEventListener('click', () => (finder.isOpen ? finder.close() : finder.open()));
 
   /** Sea level for a live drift frame: the height that leaves the target land share above water. */
   function estimateSea(layer: Layer): number {
@@ -513,6 +1041,10 @@ async function boot(): Promise<void> {
 
   async function updateDisplay(): Promise<void> {
     const generation = ++displayGeneration;
+    // The month scrubber is there while this world's final climate has months, and the star follows the month.
+    toolbar.setMonths(manifest('climate')?.months === MONTHS);
+    applySun();
+    const radius = radiusKm();
     const driftFrames = manifest('drift')?.frames;
     const frameCount = driftFrames ? driftFrames.count : world.liveMyr.length;
     const scrubbing = frameIndex !== null && world.keys.drift !== undefined && frameIndex < frameCount;
@@ -541,6 +1073,9 @@ async function boot(): Promise<void> {
     const climate = manifest('climate') ? 'climate' : manifest('climate1') ? 'climate1' : '';
     const tectonic = manifest('drift') ? 'drift' : manifest('plates') ? 'plates' : '';
     const season = view.season;
+    // A drift frame has no climate, and so no months.
+    const month = scrubbing ? null : monthNow();
+    let snow = false;
     let mode: number = Mode.terrain;
     let dataURL: string | null = null;
     let dataInfo = { min: 0, max: 1, log: false };
@@ -555,11 +1090,19 @@ async function boot(): Promise<void> {
     let drawLegend: (cat: Layer | null, elevation: Layer, sea: number) => void = () => legend.hide();
 
     switch (view.layer) {
-      case 'terrain':
+      case 'terrain': {
+        if (month !== null) {
+          // The month's temperature says where the snow lies and where the sea is frozen over.
+          snow = true;
+          dataURL = layerURL('climate', monthLayer('temperature', month));
+          dataInfo = { min: -80, max: 80, log: false };
+        }
+        const title = month === null ? 'Height above sea level' : `Height above sea level · snow and sea ice of month ${month + 1}`;
         drawLegend = () =>
           // Colour stops sit where landColor() in shading.glsl puts them, on a 0 to 6 km scale.
-          legend.ramp('Height above sea level', ['#547f45 0%', '#80994f 5%', '#bdb370 15%', '#a1825e 30%', '#85706a 53%', '#dbdbdb 80%', '#f7f7f7 100%'], ['coast', '2 km', '4 km', '6 km']);
+          legend.ramp(title, ['#547f45 0%', '#80994f 5%', '#bdb370 15%', '#a1825e 30%', '#85706a 53%', '#dbdbdb 80%', '#f7f7f7 100%'], ['coast', '2 km', '4 km', '6 km']);
         break;
+      }
       case 'biomes': {
         const biomes = manifest('biomes')?.biomes;
         if (!biomes || scrubbing) {
@@ -655,6 +1198,21 @@ async function boot(): Promise<void> {
           legend.ramp(`People per km² · ${formatPeople(stats.population ?? 0)} in all`, ['#1a1729', '#4d2161', '#9e336b', '#eb7845', '#ffe699'], ['0', perKm2(middle), perKm2(peak)]);
         break;
       }
+      case 'resources': {
+        const resources = manifest('resources');
+        const kinds = resources?.resources;
+        if (!kinds || scrubbing) {
+          missing = scrubbing ? frameOnly : 'Resources appear once generation has finished.';
+          break;
+        }
+        mode = Mode.category;
+        catURL = layerURL('resources', 'resource');
+        // Water and land with nothing to speak of (id 0) stay out of the palette, so they draw as muted terrain.
+        palette = new Map(kinds.filter((k) => k.id > 0).map((k) => [k.id, opaque(k.color)]));
+        const share = (resources.stats?.sharePct ?? {}) as Record<string, number>;
+        drawLegend = () => legend.swatches('Resources · share of the land', resourceLegend(kinds, share));
+        break;
+      }
       case 'koppen': {
         const zones = climate ? manifest(climate)?.koppen : undefined;
         if (!zones || scrubbing) {
@@ -695,14 +1253,27 @@ async function boot(): Promise<void> {
           break;
         }
         const temp = view.layer === 'temperature';
-        const suffix = season === 'annual' ? (temp ? 'Mean' : 'Annual') : season;
         mode = temp ? Mode.temperature : Mode.precipitation;
-        dataURL = layerURL(climate, view.layer + suffix);
-        dataInfo = temp ? { min: -80, max: 80, log: false } : { min: 0, max: 8000, log: false };
-        uniforms.uDataScale.value = !temp && season !== 'annual' ? 2 : 1;
+        if (month !== null) {
+          // One month. Its rain is in mm per month, drawn on the yearly colour scale.
+          dataURL = layerURL(climate, monthLayer(temp ? 'temperature' : 'precipitation', month));
+          dataInfo = temp ? { min: -80, max: 80, log: false } : { min: 0, max: 2000, log: false };
+          uniforms.uDataScale.value = temp ? 1 : MONTH_RAIN_SCALE;
+        } else {
+          const suffix = season === 'annual' ? (temp ? 'Mean' : 'Annual') : season;
+          dataURL = layerURL(climate, view.layer + suffix);
+          dataInfo = temp ? { min: -80, max: 80, log: false } : { min: 0, max: 8000, log: false };
+          uniforms.uDataScale.value = !temp && season !== 'annual' ? 2 : 1;
+        }
+        const inMonth = month === null ? '' : ` in month ${month + 1}`;
         drawLegend = temp
-          ? () => legend.ramp('Temperature', ['#451f85', '#3d78d1', '#ccebe0', '#f7d45c', '#b8211a'], ['−40 °C', '0 °C', '40 °C'])
-          : () => legend.ramp('Rain and snow, per year', ['#debd85', '#dbd68f', '#73b873', '#217a99', '#331f80'], ['none', '1,000 mm', '4,000 mm']);
+          ? () => legend.ramp(`Temperature${inMonth}`, ['#451f85', '#3d78d1', '#ccebe0', '#f7d45c', '#b8211a'], ['−40 °C', '0 °C', '40 °C'])
+          : () =>
+              legend.ramp(
+                month === null ? 'Rain and snow, per year' : `Rain and snow${inMonth}`,
+                ['#debd85', '#dbd68f', '#73b873', '#217a99', '#331f80'],
+                month === null ? ['none', '1,000 mm', '4,000 mm'] : monthRainLabels(),
+              );
         break;
       }
       case 'wind':
@@ -766,9 +1337,15 @@ async function boot(): Promise<void> {
     };
     try {
       // Country borders, on the Countries layer and wherever the Borders switch is on.
-      const borders = bordersVisible(view.borders, view.layer, !!manifest('countries')?.countries, scrubbing);
-      const borderURL = borders ? layerURL('countries', 'country') : null;
-      const [elevation, normal, mask, data, cat, wind, current, border] = await Promise.all([
+      const political = manifest('countries');
+      const borders = bordersVisible(view.borders, view.layer, !!political?.countries, scrubbing);
+      // The same layer outlines the country whose card is open.
+      const outlined = card.country !== null && !scrubbing && !!political?.countries;
+      const borderURL = borders || outlined ? layerURL('countries', 'country') : null;
+      // The night side is lit from where the people live.
+      const lit = view.night && !scrubbing && !!political?.layers.some((l) => l.name === 'population');
+      const peopleURL = lit ? api.layerURL(world.keys.countries, 'population', 2048) : null;
+      const [elevation, normal, mask, data, cat, wind, current, border, people] = await Promise.all([
         store.load(elevationURL, ELEVATION),
         normalURL ? store.load(normalURL, { min: -1, max: 1 }) : null,
         maskURL ? store.load(maskURL, { min: 0, max: 255 }) : null,
@@ -777,6 +1354,7 @@ async function boot(): Promise<void> {
         windURL ? store.load(windURL, { min: -1, max: 1 }) : null,
         currentURL ? store.load(currentURL, { min: -1, max: 1 }) : null,
         borderURL ? store.load(borderURL, { min: 0, max: 255 }) : null,
+        peopleURL ? store.load(peopleURL, { min: 0, max: 4, log: true }) : null,
       ]);
       loaded();
       if (generation !== displayGeneration) return; // a newer request won
@@ -784,6 +1362,7 @@ async function boot(): Promise<void> {
       uniforms.uElev.value = elevation.texture;
       uniforms.uElevTexel.value = 1 / elevation.width;
       uniforms.uSeaLevel.value = sea;
+      uniforms.uRadius.value = radius * 1000;
       uniforms.uHasNormal.value = normal ? 1 : 0;
       if (normal) uniforms.uNormal.value = normal.texture;
       uniforms.uHasMask.value = mask ? 1 : 0;
@@ -797,10 +1376,13 @@ async function boot(): Promise<void> {
         uniforms.uPalette.value = paletteTexture(palette);
       }
       uniforms.uMode.value = mode;
+      uniforms.uSnow.value = snow && data ? 1 : 0;
       uniforms.uLandOnly.value = landOnly ? 1 : 0;
       if (border) uniforms.uBorder.value = border.texture;
-      uniforms.uBorders.value = border ? 1 : 0;
-      Object.assign(shown, { elevation, sea, wind, current, source, borders: border !== null });
+      uniforms.uBorders.value = border && borders ? 1 : 0;
+      uniforms.uSelected.value = border && outlined ? card.country : -1;
+      uniforms.uLights.value = people && political ? lamplight(political, people) : noLights;
+      Object.assign(shown, { elevation, sea, radiusKm: radius, wind, current, source, borders: borders && border !== null, countryLayer: border !== null });
       if (missing) {
         legend.hide();
         if (!job) setStatus((notice = missing));
@@ -815,7 +1397,8 @@ async function boot(): Promise<void> {
       const next: ProbeData = {
         temp: null,
         rain: null,
-        rainScale: season === 'annual' ? 1 : 2,
+        rainScale: month !== null || season === 'annual' ? 1 : 2,
+        rainUnit: month !== null ? 'mm/month' : 'mm/yr',
         biome: null,
         zone: null,
         ice: null,
@@ -823,13 +1406,17 @@ async function boot(): Promise<void> {
         culture: null,
         score: null,
         limit: null,
+        ore: null,
+        coal: null,
+        salt: null,
+        soil: null,
         country: null,
         plate: null,
         plateStage: tectonic,
         climateStage: climate,
       };
       probeData = next;
-      type Slot = 'temp' | 'rain' | 'biome' | 'zone' | 'ice' | 'people' | 'culture' | 'score' | 'limit' | 'country' | 'plate';
+      type Slot = 'temp' | 'rain' | 'biome' | 'zone' | 'ice' | 'people' | 'culture' | 'score' | 'limit' | 'ore' | 'coal' | 'salt' | 'soil' | 'country' | 'plate';
       const want = (slot: Slot, stage: string, layer: string, info: { min: number; max: number; log?: boolean }) => {
         store.load(api.layerURL(world.keys[stage], layer, PROBE_SIZE), info).then(
           (loadedLayer) => {
@@ -841,8 +1428,13 @@ async function boot(): Promise<void> {
       };
       if (!scrubbing) {
         if (climate) {
-          want('temp', climate, `temperature${season === 'annual' ? 'Mean' : season}`, { min: -80, max: 80 });
-          want('rain', climate, `precipitation${season === 'annual' ? 'Annual' : season}`, { min: 0, max: 8000 });
+          if (month !== null) {
+            want('temp', climate, monthLayer('temperature', month), { min: -80, max: 80 });
+            want('rain', climate, monthLayer('precipitation', month), { min: 0, max: 2000 });
+          } else {
+            want('temp', climate, `temperature${season === 'annual' ? 'Mean' : season}`, { min: -80, max: 80 });
+            want('rain', climate, `precipitation${season === 'annual' ? 'Annual' : season}`, { min: 0, max: 8000 });
+          }
           // These two only matter on their own layers; the others are read out everywhere.
           if (view.layer === 'koppen' && manifest(climate)?.koppen) want('zone', climate, 'koppen', { min: 0, max: 255 });
           if (view.layer === 'ice') want('ice', climate, 'ice', { min: 0, max: 4000 });
@@ -851,6 +1443,10 @@ async function boot(): Promise<void> {
         if (manifest('habitability')) {
           want('score', 'habitability', 'habitability', { min: 0, max: 1 });
           want('limit', 'habitability', 'limit', { min: 0, max: 255 });
+        }
+        // What lies under the pointer is only read out on the Resources layer.
+        if (view.layer === 'resources' && manifest('resources')?.resources) {
+          for (const key of RESOURCE_KEYS) want(key, 'resources', key, { min: 0, max: 1 });
         }
         if (manifest('countries')?.countries) want('country', 'countries', 'country', { min: 0, max: 255 });
         if (view.layer === 'culture' && manifest('countries')?.cultures?.length) want('culture', 'countries', 'culture', { min: 0, max: 255 });
@@ -880,7 +1476,13 @@ async function boot(): Promise<void> {
   async function loadManifest(stage: string, key: string): Promise<void> {
     const m = await api.manifest(key);
     if (world.keys[stage] !== key) return; // superseded by a newer job
-    world.manifests.set(stage, m);
+    // Port towns are marked on their rows here, once, so nothing further on has to look them up in the list of harbours.
+    world.manifests.set(stage, stage === 'countries' ? withPortFlags(m) : m);
+    if (stage === 'countries') {
+      // The edit tool reads its names from this table.
+      syncEditButton();
+      paintEditor();
+    }
     if (stage === 'drift' && m.frames) timeline.setFrames(m.frames.myr, false);
     if (stage === 'hydrology') {
       const data = await api.rivers(key);
@@ -888,7 +1490,7 @@ async function boot(): Promise<void> {
     }
     if (stage === 'countries') {
       const data = await api.roads(key);
-      if (world.keys.countries === key) roads = { key, data: data.roads };
+      if (world.keys.countries === key) roads = { key, data: data.roads, lanes: data.lanes ?? [] };
     }
     queueDisplay();
   }
@@ -897,6 +1499,8 @@ async function boot(): Promise<void> {
     for (const stage of Object.keys(keys)) {
       if (world.keys[stage] !== keys[stage]) world.manifests.delete(stage);
     }
+    // Other countries and other towns: what was picked on the old world means nothing on this one.
+    if (world.keys.countries !== keys.countries) forgetPlaces();
     world.keys = { ...keys };
   }
 
@@ -919,6 +1523,7 @@ async function boot(): Promise<void> {
   /** Brings the top bar, the step summaries and the notes in line with the current state. */
   function syncChrome(): void {
     document.title = `${String(params.seed) || 'unnamed'} · Planet generator`;
+    syncEditButton();
     for (const group of GROUPS) pipeline.setSummary(group.id, summarize(group.id, params, biomeTable !== null));
     settings.setStatus(pipeline.groupStatus(selected));
 
@@ -952,7 +1557,7 @@ async function boot(): Promise<void> {
 
   let planTimer: number | undefined;
   async function replan(): Promise<void> {
-    history.replaceState(null, '', `#${encodeHash(params, defaults)}`);
+    history.replaceState(null, '', recipeURL(location.pathname, params, defaults));
     try {
       plan = await api.plan(requestParams());
     } catch (err) {
@@ -1050,6 +1655,8 @@ async function boot(): Promise<void> {
   const setBusy = (running: boolean) => {
     generateButton.disabled = running;
     cancelButton.disabled = !running;
+    // The edit tool makes no change while a run is under way.
+    paintEditor();
   };
 
   function finishJob(): void {
@@ -1156,7 +1763,7 @@ async function boot(): Promise<void> {
     }
     applyView();
     toolbar.refresh();
-    if (key === 'layer' || key === 'season' || key === 'textureSize' || key === 'flow' || key === 'currents' || key === 'borders') queueDisplay();
+    if (key === 'layer' || key === 'season' || key === 'month' || key === 'textureSize' || key === 'flow' || key === 'currents' || key === 'borders' || key === 'night') queueDisplay();
     else queueOverlays();
     queueProbe();
   }
@@ -1224,7 +1831,7 @@ async function boot(): Promise<void> {
     },
   });
 
-  const toolbar = new Toolbar(el('toolbar'), view, viewChanged);
+  const toolbar = new Toolbar(el('toolbar'), view, viewChanged, layersFor(schema.stages));
 
   const timeline = new Timeline(el('timeline'), (index) => {
     frameIndex = index;
@@ -1241,6 +1848,7 @@ async function boot(): Promise<void> {
   seedInput.addEventListener('input', () => {
     params.seed = seedInput.value;
     importId = null;
+    dropEdits();
     syncChrome();
     queuePlan();
   });
@@ -1250,14 +1858,15 @@ async function boot(): Promise<void> {
   el('random-seed').addEventListener('click', () => {
     importId = null;
     params.seed = randomSeed();
+    dropEdits();
     refreshInputs();
     queuePlan();
   });
   el('copy-link').addEventListener('click', async () => {
-    history.replaceState(null, '', `#${encodeHash(params, defaults)}`);
+    history.replaceState(null, '', recipeURL(location.pathname, params, defaults));
     try {
       await navigator.clipboard.writeText(location.href);
-      setStatus('Link copied. It carries the seed and every setting.', 'info', 6);
+      setStatus('Link copied. It carries the seed and every setting, and where it is pasted it shows a picture of the planet.', 'info', 7);
     } catch {
       setStatus('Could not copy the link. It is in the address bar.', 'info', 8);
     }
@@ -1269,20 +1878,12 @@ async function boot(): Promise<void> {
   });
 
   // Save menu: the whole world, with or without the drift frames, or just the recipe.
-  const saveButton = el<HTMLButtonElement>('save');
   const saveMenu = el<HTMLDivElement>('save-menu');
   const saveItems = [...saveMenu.querySelectorAll<HTMLButtonElement>('[data-save]')];
-  const showSaveMenu = (open: boolean) => {
-    saveMenu.hidden = !open;
-    saveButton.setAttribute('aria-expanded', String(open));
-  };
-  saveButton.addEventListener('click', () => {
-    showSaveMenu(saveMenu.hidden);
-    if (!saveMenu.hidden) saveItems[0]?.focus();
-  });
+  const saving = attachMenu(el<HTMLButtonElement>('save'), saveMenu);
   for (const item of saveItems) {
     item.addEventListener('click', () => {
-      showSaveMenu(false);
+      saving.close();
       const what = item.dataset.save ?? '';
       const stage = [...schema.stages].reverse().find((s) => manifest(s));
       if (what === 'picture') {
@@ -1309,21 +1910,54 @@ async function boot(): Promise<void> {
       download(api.exportURL(world.keys[stage], kind, what === 'full-frames'));
     });
   }
-  saveMenu.addEventListener('keydown', (e) => {
-    const at = saveItems.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      saveItems[(at + (e.key === 'ArrowDown' ? 1 : -1) + saveItems.length) % saveItems.length].focus();
-    }
+  // Presets: a kind of world to start from. The seed stays; every other setting is the preset's or goes back to its default.
+  const presets = schema.presets ?? [];
+  const presetMenu = el<HTMLDivElement>('preset-menu');
+  el('preset-wrap').hidden = presets.length === 0;
+  presetMenu.append(h('p', 'menu-heading', 'Start from · your seed stays'));
+  const choosing = attachMenu(el<HTMLButtonElement>('presets'), presetMenu, () => {
+    const now = presetOf(presets, params, defaults);
+    for (const item of presetMenu.querySelectorAll<HTMLButtonElement>('[data-preset]')) item.setAttribute('aria-checked', String(item.dataset.preset === now));
   });
-  document.addEventListener('pointerdown', (e) => {
-    if (!saveMenu.hidden && !(e.target as HTMLElement).closest('.menu-wrap')) showSaveMenu(false);
-  });
+  for (const preset of presets) {
+    const item = h('button');
+    item.type = 'button';
+    item.setAttribute('role', 'menuitemradio');
+    item.dataset.preset = preset.id;
+    item.append(h('b', '', preset.name), h('small', '', preset.about));
+    item.addEventListener('click', () => {
+      choosing.close();
+      const next = applyPreset(preset, params, defaults);
+      const changed = Object.keys(next).filter((key) => next[key] !== params[key]);
+      // A world opened from a file is left behind once its terrain settings change.
+      if (changed.some((key) => terrainKeys.has(key))) importId = null;
+      // The defaults hold no hand edits, so a preset leaves none.
+      Object.assign(params, next);
+      editsReplaced();
+      refreshInputs();
+      applyView();
+      queuePlan();
+      const count = `${changed.length} ${changed.length === 1 ? 'setting' : 'settings'}`;
+      setStatus(changed.length ? `${preset.name}: ${count} changed. Press Generate to grow this world.` : `The settings already are those of ${preset.name}.`, 'info', 8);
+    });
+    presetMenu.append(item);
+  }
+
+  // "/" or Ctrl+K opens the search; Escape puts away the mark, the measure tool, the edit tool or the card, in that order.
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !saveMenu.hidden) {
-      showSaveMenu(false);
-      saveButton.focus();
+    const typing = !!(e.target as HTMLElement | null)?.closest?.('input, textarea, select');
+    const slash = e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (slash || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey)) {
+      e.preventDefault();
+      finder.open();
+      return;
     }
+    if (e.key !== 'Escape' || e.defaultPrevented || typing) return;
+    if (pinLabel) dropPin();
+    else if (measure.on) setMeasuring(false);
+    else if (edit.on) setEditing(false);
+    else closeCard();
+    queueProbe();
   });
 
   el('zoom-in').addEventListener('click', () => (view.view === 'globe' ? globe.zoomBy(0.8) : map.zoomBy(1.35)));
@@ -1351,6 +1985,9 @@ async function boot(): Promise<void> {
       }
       biomeTable = result.params.biomeTable ? JSON.stringify(result.params.biomeTable) : null;
       importId = typeof result.params.importId === 'string' ? result.params.importId : null;
+      // The file's own hand edits came with its settings; a file from before there were any has none.
+      if (typeof params.edits === 'string' && typeof result.params.edits !== 'string') params.edits = '';
+      editsReplaced();
       refreshInputs();
       applyView();
       await replan();
@@ -1381,9 +2018,12 @@ async function boot(): Promise<void> {
     }
   });
 
+  // A link from before the recipe moved into the query string, pasted over this page.
   addEventListener('hashchange', () => {
+    if (location.hash.length < 2) return;
     importId = null;
-    Object.assign(params, decodeHash(location.hash, defaults));
+    Object.assign(params, decodeRecipe(location.hash, defaults));
+    editsReplaced();
     refreshInputs();
     queuePlan();
   });
@@ -1401,6 +2041,7 @@ async function boot(): Promise<void> {
     if ((plan as Plan).cached[schema.final]) baseline = snapshot();
     else setStatus('Press Generate to grow this planet from its seed.');
     syncChrome();
+    syncEditButton();
   }
 }
 

@@ -123,6 +123,18 @@ func (w *svgWriter) fill(rings [][]geo.Vec3, southInside bool) {
 	}
 }
 
+// townAt is where the town at a site stands, in degrees.
+func townAt(co *world.Countries, site int) (lon, lat float64) {
+	n := len(co.Table)
+	switch {
+	case site >= 0 && site < n:
+		return co.Table[site].CapitalLon, co.Table[site].CapitalLat
+	case site >= n && site < n+len(co.Cities):
+		return co.Cities[site-n].Lon, co.Cities[site-n].Lat
+	}
+	return 0, 0
+}
+
 func esc(s string) string {
 	var b strings.Builder
 	xml.EscapeText(&b, []byte(s))
@@ -138,6 +150,42 @@ func (w *svgWriter) text(lon, lat, dx, dy float64, s string) {
 	w.WriteString(`">`)
 	w.WriteString(esc(s))
 	w.WriteString("</text>\n")
+}
+
+// textOnPath writes one label along the path defined under id, centred on it.
+func (w *svgWriter) textOnPath(id, s string) {
+	fmt.Fprintf(w, `<text><textPath xlink:href="#%s" startOffset="50%%" text-anchor="middle">%s</textPath></text>`+"\n", id, esc(s))
+}
+
+// depositMark is the glyph that stands for a kind of deposit.
+func depositMark(kind string) string {
+	switch kind {
+	case "ore":
+		return "⚒"
+	case "coal":
+		return "■"
+	}
+	return "◇"
+}
+
+// namePath is the line a river's or a range's name runs along, in degrees,
+// turned to run left to right so the name stands upright; false when there
+// is none, or when it crosses the antimeridian.
+func namePath(f world.Feature) ([][2]float64, bool) {
+	if len(f.Path) < 2 || (f.Kind != world.PlaceRiver && f.Kind != world.PlaceRange) {
+		return nil, false
+	}
+	parts := vector.SplitAntimeridian(f.Path)
+	if len(parts) != 1 || len(parts[0]) < 2 {
+		return nil, false
+	}
+	line := append([][2]float64(nil), parts[0]...)
+	if line[0][0] > line[len(line)-1][0] {
+		for i, j := 0, len(line)-1; i < j; i, j = i+1, j-1 {
+			line[i], line[j] = line[j], line[i]
+		}
+	}
+	return line, true
 }
 
 // sightMark is the glyph that stands for a kind of sight.
@@ -171,13 +219,16 @@ var lettering = map[string]struct {
 
 // SVG writes the map as an equirectangular drawing, 3600 by 1800 units, with
 // one group per kind of thing so a drawing program can restyle or hide each:
-// sea, land, countries, lakes, coast, rivers, borders, roads, towns, names.
+// sea, land, countries, lakes, rivers, lakeshores, coast, sea-routes, roads,
+// borders, towns, ports, sights, deposits, names. River and range names run
+// along their line, on a path kept under defs; one whose line crosses the
+// antimeridian stands at a point instead.
 func SVG(m *Map) []byte {
 	s := outline(m)
 	co := m.Countries
 	w := &svgWriter{}
 	fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %g %g" width="%g" height="%g">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 %g %g" width="%g" height="%g">
 <title>%s</title>
 <rect id="sea" width="%g" height="%g" fill="#cfe2f1"/>
 `, svgWidth, svgHeight, svgWidth, svgHeight, esc(m.Seed), svgWidth, svgHeight)
@@ -227,7 +278,7 @@ func SVG(m *Map) []byte {
 		}
 		w.WriteString("\"/>\n")
 	}
-	var coast, shores, borders, roads [][][][2]float64
+	var coast, shores, borders, roads, lanes [][][][2]float64
 	for _, l := range s.land {
 		coast = append(coast, degrees(l))
 	}
@@ -240,8 +291,12 @@ func SVG(m *Map) []byte {
 	for _, r := range co.Roads {
 		roads = append(roads, roadLine(r))
 	}
+	for _, r := range co.Lanes {
+		lanes = append(lanes, roadLine(r))
+	}
 	group("lakeshores", `stroke="#4d7fae" stroke-width="0.5" stroke-linejoin="round"`, shores)
 	group("coast", `stroke="#3d5f80" stroke-width="0.8" stroke-linejoin="round"`, coast)
+	group("sea-routes", `stroke="#8fbde3" stroke-width="0.7" stroke-linejoin="round" stroke-dasharray="3 2"`, lanes)
 	group("roads", `stroke="#8c5a2e" stroke-width="0.6" stroke-linejoin="round" stroke-dasharray="2.4 1.2"`, roads)
 	group("borders", `stroke="#4a3f36" stroke-width="1" stroke-linejoin="round"`, borders)
 
@@ -262,12 +317,42 @@ func SVG(m *Map) []byte {
 	}
 	w.WriteString("</g>\n")
 
+	// Ports: an anchor just left of the town.
+	w.WriteString(`<g id="ports" font-size="5" text-anchor="end" fill="#2f5f8c">` + "\n")
+	for _, p := range co.Ports {
+		lon, lat := townAt(co, p.Site)
+		w.text(lon, lat, -2.8, 1.7, "⚓")
+	}
+	w.WriteString("</g>\n")
+
 	// Sights: a small mark by kind, with the name beside it.
 	w.WriteString(`<g id="sights" font-family="Georgia, 'Times New Roman', serif" font-size="5.5" font-style="italic" fill="#5b3a1e">` + "\n")
 	for _, v := range co.Sights {
 		w.text(v.Lon, v.Lat, -2.2, 1.9, sightMark(v.Kind)+" "+v.Name)
 	}
 	w.WriteString("</g>\n")
+
+	// Deposits: the same, a mark by kind and the name.
+	w.WriteString(`<g id="deposits" font-family="Georgia, 'Times New Roman', serif" font-size="5" fill="#4a3b30">` + "\n")
+	for _, d := range co.Deposits {
+		w.text(d.Lon, d.Lat, -2.2, 1.9, depositMark(d.Kind)+" "+d.Name)
+	}
+	w.WriteString("</g>\n")
+
+	// The lines river and range names run along.
+	paths := map[int]string{}
+	w.WriteString(`<defs id="name-paths">` + "\n")
+	for k, f := range co.Features {
+		line, ok := namePath(f)
+		if !ok {
+			continue
+		}
+		paths[k] = fmt.Sprintf("name-path-%d", len(paths)+1)
+		fmt.Fprintf(w, `<path id="%s" d="`, paths[k])
+		w.line([][][2]float64{line})
+		w.WriteString("\"/>\n")
+	}
+	w.WriteString("</defs>\n")
 
 	w.WriteString(`<g id="names" font-family="Georgia, 'Times New Roman', serif">` + "\n")
 	w.WriteString(`<g id="place-names" font-style="italic" text-anchor="middle">` + "\n")
@@ -282,7 +367,7 @@ func SVG(m *Map) []byte {
 			opacity = ` fill-opacity="0.45" font-style="normal"`
 		}
 		fmt.Fprintf(w, `<g id="%s-names" font-size="%g" fill="%s"%s%s>`+"\n", kind, style.size, style.fill, spacing, opacity)
-		for _, f := range co.Features {
+		for k, f := range co.Features {
 			if f.Kind != kind {
 				continue
 			}
@@ -290,7 +375,11 @@ func SVG(m *Map) []byte {
 			if style.spaced {
 				name = strings.ToUpper(name)
 			}
-			w.text(f.Lon, f.Lat, 0, style.size/3, name)
+			if id, ok := paths[k]; ok {
+				w.textOnPath(id, name)
+			} else {
+				w.text(f.Lon, f.Lat, 0, style.size/3, name)
+			}
 		}
 		w.WriteString("</g>\n")
 	}

@@ -6,7 +6,8 @@ package geo
 
 import "math"
 
-// EarthRadiusKm is the fixed planet radius (the plan fixes it to Earth's).
+// EarthRadiusKm is the default planet radius. Only defaults and tests use it:
+// everything else takes the radius of the planet at hand.
 const EarthRadiusKm = 6371.0
 
 type Vec3 struct{ X, Y, Z float64 }

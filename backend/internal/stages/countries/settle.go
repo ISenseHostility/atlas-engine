@@ -3,7 +3,6 @@ package countries
 import (
 	"math"
 
-	"planet/internal/geo"
 	"planet/internal/pq"
 	"planet/internal/world"
 )
@@ -34,7 +33,7 @@ func barrier(l *land, s settings, i int32) float64 {
 		if l.water[j] {
 			continue
 		}
-		d := float64(g.Dist[o+k]) * geo.EarthRadiusKm
+		d := float64(g.Dist[o+k]) * l.km
 		climb = math.Max(climb, clamp01(math.Abs(float64(l.height[j])-h)/d/climbRef))
 		if l.basin != nil && l.basin[i] != l.basin[j] {
 			divide = math.Max(divide, float64(min(l.basinBig[i], l.basinBig[j])))
@@ -60,7 +59,7 @@ func barrier(l *land, s settings, i int32) float64 {
 // not move.
 func settle(l *land, s settings, caps []capital, ids []uint8) {
 	g := l.g
-	rings := int(s.settleKm/g.SpacingKm() + 0.5)
+	rings := int(s.settleKm/g.SpacingKm(l.km) + 0.5)
 	if !(s.settleKm > 0) || rings < 1 || len(caps) < 2 {
 		return
 	}
@@ -121,7 +120,7 @@ func settle(l *land, s settings, caps []capital, ids []uint8) {
 		o := int(g.NbrOff[i])
 		for k, j := range g.Neighbors(int(i)) {
 			if !inStrip[j] && isCountry(ids[j]) {
-				reach(j, i, 0, ids[j], float64(g.Dist[o+k])*geo.EarthRadiusKm)
+				reach(j, i, 0, ids[j], float64(g.Dist[o+k])*l.km)
 			}
 		}
 	}
@@ -134,7 +133,7 @@ func settle(l *land, s settings, caps []capital, ids []uint8) {
 		o := int(g.NbrOff[i])
 		for k, j := range g.Neighbors(int(i)) {
 			if inStrip[j] {
-				reach(i, j, it.Key, ids[i], float64(g.Dist[o+k])*geo.EarthRadiusKm)
+				reach(i, j, it.Key, ids[i], float64(g.Dist[o+k])*l.km)
 			}
 		}
 	}

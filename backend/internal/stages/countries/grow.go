@@ -3,7 +3,6 @@ package countries
 import (
 	"math"
 
-	"planet/internal/geo"
 	"planet/internal/pq"
 	"planet/internal/world"
 )
@@ -173,7 +172,7 @@ func growCities(l *land, s settings, caps []capital, cities []int32, spacingKm f
 			if isCapital[j] {
 				continue
 			}
-			d := float64(g.Dist[o+k]) * geo.EarthRadiusKm
+			d := float64(g.Dist[o+k]) * l.km
 			var sea float32
 			if l.water[j] {
 				sea = leg[i] + float32(d)

@@ -17,7 +17,7 @@ import (
 // flatLand is a sphere of level-5 land, 100 m high, score 0.5 everywhere, no rivers.
 func flatLand() *land {
 	g := grid.Get(5)
-	l := &land{g: g, height: make([]float32, g.N), water: make([]bool, g.N), scored: make([]bool, g.N),
+	l := &land{g: g, km: geo.EarthRadiusKm, height: make([]float32, g.N), water: make([]bool, g.N), scored: make([]bool, g.N),
 		score: make([]float32, g.N), receiver: make([]int32, g.N), discharge: make([]float32, g.N)}
 	for i := 0; i < g.N; i++ {
 		l.height[i], l.scored[i], l.score[i], l.receiver[i] = 100, true, 0.5, -1
@@ -65,7 +65,7 @@ func TestCapitalsKeepApart(t *testing.T) {
 		if len(caps) != 30 {
 			t.Fatalf("spread %v: want 30 capitals, got %d", spread, len(caps))
 		}
-		floor := math.Max(3*l.g.SpacingKm(), 0.2*spacing)
+		floor := math.Max(3*l.g.SpacingKm(geo.EarthRadiusKm), 0.2*spacing)
 		for i := range caps {
 			for j := i + 1; j < len(caps); j++ {
 				if d := kmBetween(l.g, caps[i].cell, caps[j].cell); d < floor-1e-6 {
@@ -504,7 +504,7 @@ func TestWeakNeighbourIsDissolved(t *testing.T) {
 	s := defaults()
 	s.heartland = 1
 	caps := []capital{{strong, 1}, {weak, 0.01}, {other, 1}}
-	out, _ := assemble(l, s, caps, nil, nil, 5000, 5, testRand(1))
+	out, _ := assemble(l, s, caps, nil, nil, nil, 5000, 5, testRand(1))
 	checkIDRules(t, l, out)
 	if len(out.Table) != 2 {
 		t.Fatalf("the squeezed country should be dissolved, leaving 2, got %d", len(out.Table))
@@ -516,7 +516,7 @@ func TestWeakNeighbourIsDissolved(t *testing.T) {
 		t.Fatalf("the dissolved capital's cell goes to its strong neighbour, got id %d", out.Country[weak])
 	}
 	for _, c := range out.Table {
-		if c.AreaKm2 < minCountryKm2(g, 5000) {
+		if c.AreaKm2 < l.minCountryKm2(5000) {
 			t.Fatalf("country %d is under the minimum size: %v km²", c.ID, c.AreaKm2)
 		}
 	}
@@ -662,7 +662,7 @@ func TestCapitalFloorHoldsOnClusteredLand(t *testing.T) {
 	if len(caps) != 5 {
 		t.Fatalf("want 5 capitals, got %d", len(caps))
 	}
-	floor := math.Max(3*g.SpacingKm(), 0.2*spacing)
+	floor := math.Max(3*g.SpacingKm(geo.EarthRadiusKm), 0.2*spacing)
 	for i := range caps {
 		for j := i + 1; j < len(caps); j++ {
 			if d := kmBetween(g, caps[i].cell, caps[j].cell); d < floor-1e-6 {
@@ -858,7 +858,7 @@ func TestCitiesKeepClearOfCapitalsAndEachOther(t *testing.T) {
 	}
 	// The floor for 36 settlements sharing the whole planet.
 	even := math.Sqrt(4 * math.Pi * geo.EarthRadiusKm * geo.EarthRadiusKm / 36)
-	floor := math.Max(2*g.SpacingKm(), 0.2*even)
+	floor := math.Max(2*g.SpacingKm(geo.EarthRadiusKm), 0.2*even)
 	sites := append([]int32(nil), cities...)
 	for _, c := range caps {
 		sites = append(sites, c.cell)

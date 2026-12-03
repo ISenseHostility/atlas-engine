@@ -3,8 +3,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BACKGROUND, globeMaterial, type Uniforms } from '../shading';
 
 /** A soft glow just outside the limb: the far half of a slightly larger shell. */
-function halo(): THREE.Mesh {
+function halo(uniforms: Uniforms): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
+    // The same star as the planet's shader: with a night side, the glow belongs to the day.
+    uniforms: { uSun: uniforms.uSun, uNight: uniforms.uNight },
     side: THREE.BackSide,
     transparent: true,
     depthWrite: false,
@@ -12,19 +14,25 @@ function halo(): THREE.Mesh {
     vertexShader: `
       varying vec3 vNormal;
       varying vec3 vView;
+      varying vec3 vDir;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vDir = normalize(position);
         vNormal = normalize(normalMatrix * normal);
         vView = mv.xyz;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
+      uniform vec3 uSun;
+      uniform float uNight;
       varying vec3 vNormal;
       varying vec3 vView;
+      varying vec3 vDir;
       void main() {
         // 1 where the shell passes behind the planet's edge, 0 at its own edge.
         float f = clamp(dot(normalize(vNormal), normalize(vView)) / 0.36, 0.0, 1.0);
-        gl_FragColor = vec4(vec3(0.20, 0.40, 0.85) * pow(f, 3.0) * 0.32, 1.0);
+        float lit = mix(1.0, 0.1 + 0.9 * smoothstep(-0.25, 0.3, dot(normalize(vDir), uSun)), uNight);
+        gl_FragColor = vec4(vec3(0.20, 0.40, 0.85) * pow(f, 3.0) * 0.32 * lit, 1.0);
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.07, 96, 48), material);
@@ -40,15 +48,19 @@ export class Globe {
   readonly controls: OrbitControls;
   /** Solar declination in radians, set from the season; tilts the day side. */
   declination = 0;
+  /** With a night side the star stands further round, so the edge of the day runs through the view. */
+  night = false;
   private raycaster = new THREE.Raycaster();
   /** Camera distance the zoom buttons are easing toward, if any. */
   private zoomTarget: number | null = null;
+  /** A glide to a place, if one is under way: from where, how far, and since when. */
+  private flight: { lon: number; lat: number; dLon: number; dLat: number; from: number; to: number; hop: number; start: number; ms: number } | null = null;
 
   constructor(dom: HTMLElement, private uniforms: Uniforms) {
     this.scene.background = new THREE.Color(BACKGROUND);
     const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 96), globeMaterial(uniforms));
     mesh.frustumCulled = false; // vertices are displaced in the shader
-    this.scene.add(mesh, halo(), this.overlays);
+    this.scene.add(mesh, halo(uniforms), this.overlays);
     this.camera.position.set(0.9, 0.9, 2.9).setLength(this.fitDistance());
     this.controls = new OrbitControls(this.camera, dom);
     this.controls.enableDamping = true;
@@ -57,7 +69,10 @@ export class Globe {
     this.controls.maxDistance = 8;
     this.controls.rotateSpeed = 0.55;
     // Dragging or scrolling takes over from a zoom button's glide.
-    this.controls.addEventListener('start', () => (this.zoomTarget = null));
+    this.controls.addEventListener('start', () => {
+      this.zoomTarget = null;
+      this.flight = null;
+    });
   }
 
   /** Camera distance at which the whole planet fits the view, with a margin. */
@@ -102,12 +117,51 @@ export class Globe {
 
   /** Moves the camera closer (factor < 1) or further away, gliding there. */
   zoomBy(factor: number): void {
+    this.flight = null;
     const from = this.zoomTarget ?? this.camera.position.length();
     this.zoomTarget = THREE.MathUtils.clamp(from * factor, this.controls.minDistance, this.controls.maxDistance);
   }
 
+  /**
+   * Turns the planet until a place faces the viewer, gliding there. lon/lat
+   * in radians. With pixelsPerDegree the camera also moves in or out until
+   * the planet is drawn at that scale, though never further out than the
+   * whole planet needs.
+   */
+  flyTo(lon: number, lat: number, pixelsPerDegree?: number): void {
+    const p = this.camera.position;
+    const from = p.length();
+    const lon0 = Math.atan2(p.x, p.z);
+    const lat0 = Math.asin(THREE.MathUtils.clamp(p.y / from, -1, 1));
+    // Straight over a pole the camera has no "up" left.
+    const lat1 = THREE.MathUtils.clamp(lat, -1.45, 1.45);
+    let dLon = lon - lon0;
+    dLon -= 2 * Math.PI * Math.round(dLon / (2 * Math.PI)); // the short way round
+    let to = from;
+    if (pixelsPerDegree) {
+      const focal = this.height / 2 / Math.tan((this.camera.fov * Math.PI) / 360);
+      to = THREE.MathUtils.clamp(1 + (focal * Math.PI) / 180 / pixelsPerDegree, this.controls.minDistance, Math.min(this.controls.maxDistance, this.fitDistance()));
+    }
+    const turn = Math.hypot(dLon * Math.cos((lat0 + lat1) / 2), lat1 - lat0);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.zoomTarget = null;
+    this.flight = {
+      lon: lon0,
+      lat: lat0,
+      dLon,
+      dLat: lat1 - lat0,
+      from,
+      to,
+      // A long way round is flown from higher up.
+      hop: 0.5 * Math.min(1, turn / Math.PI),
+      start: performance.now(),
+      ms: still ? 0 : 650 + 550 * Math.min(1, turn / Math.PI),
+    };
+  }
+
   /** Back to the opening view: whole planet, seen from the north-east. */
   reset(): void {
+    this.flight = null;
     this.zoomTarget = null;
     this.camera.position.set(0.9, 0.9, 2.9).setLength(this.fitDistance());
   }
@@ -139,12 +193,23 @@ export class Globe {
       this.camera.position.setLength(done ? this.zoomTarget : next);
       if (done) this.zoomTarget = null;
     }
+    if (this.flight) {
+      const f = this.flight;
+      const t = f.ms > 0 ? Math.min(1, (performance.now() - f.start) / f.ms) : 1;
+      const e = t * t * (3 - 2 * t);
+      const lon = f.lon + f.dLon * e;
+      const lat = f.lat + f.dLat * e;
+      const d = Math.min(this.controls.maxDistance, f.from + (f.to - f.from) * e + f.hop * Math.sin(Math.PI * e));
+      this.camera.position.set(d * Math.cos(lat) * Math.sin(lon), d * Math.sin(lat), d * Math.cos(lat) * Math.cos(lon));
+      if (t >= 1) this.flight = null;
+    }
     this.controls.update();
     this.uniforms.uCameraPos.value.copy(this.camera.position);
     // The star sits up and to the left of the viewer, raised or lowered by
-    // the season's declination.
+    // the season's declination. With a night side it stands almost square to
+    // the view, so turning the planet sweeps the edge of the day across it.
     const sun = this.uniforms.uSun.value as THREE.Vector3;
-    sun.copy(this.camera.position).setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.75);
+    sun.copy(this.camera.position).setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.night ? -1.3 : -0.75);
     sun.multiplyScalar(Math.cos(this.declination)).setY(Math.sin(this.declination)).normalize();
     renderer.render(this.scene, this.camera);
   }

@@ -3,6 +3,7 @@ package export
 import (
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"math"
 	"regexp"
@@ -58,7 +59,15 @@ func awkward() *Map {
 	co.Sights = []world.Sight{{Kind: world.SightVolcano, Name: "Mount Ash", Lon: 178, Lat: 18, Note: "3,000 m · a volcano over a hotspot", Major: true}}
 	co.Cultures = []world.CultureInfo{{ID: 1, Name: "Vethan"}}
 	co.Table[0].Culture = 1
-	co.Features = []world.Feature{{Kind: world.PlaceOcean, Name: "Wide Ocean", Lon: 0, Lat: 0, Size: 3e8}, {Kind: world.PlaceRiver, Name: "Flow", Lon: 170, Lat: 20, Size: 900}}
+	// The river's name runs along a line drawn east to west; the range's line
+	// crosses the antimeridian.
+	co.Features = []world.Feature{{Kind: world.PlaceOcean, Name: "Wide Ocean", Lon: 0, Lat: 0, Size: 3e8},
+		{Kind: world.PlaceRiver, Name: "Flow", Lon: 165, Lat: 21, Size: 900, Path: [][2]float64{{170, 20}, {165, 21}, {160, 20}}},
+		{Kind: world.PlaceRange, Name: "Spine", Lon: 179, Lat: 30, Size: 5e5, Path: [][2]float64{{177, 30}, {179.5, 31}, {-178, 31}}}}
+	co.Ports = []world.Port{{Site: 5, Lon: -179.3, Lat: 15.8, Harbour: 0.62}}
+	co.Lanes = []world.Road{{Points: [][2]float32{{172, 10}, {178, 12}, {-179.3, 15.8}}}}
+	co.Deposits = []world.Deposit{{Key: "d1", Kind: "ore", What: "copper", Name: "Ash Mines", Lon: 20, Lat: -70, Richness: 0.9,
+		Country: 1, Contested: []int{1, 4}, Note: "rich copper ore · disputed between Land1 and Land4"}}
 	// A road and a river that both step across the antimeridian.
 	co.Roads = []world.Road{{Points: [][2]float32{{176, 16}, {179, 17}, {-178, 18}, {-175, 17}}}}
 	m.Rivers = []world.River{{Order: 2, Points: [][3]float32{{177, 20, 400}, {179.5, 21, 500}, {-179, 22, 600}}}, {Order: 1, Points: [][3]float32{{28, 34, 300}, {29, 35, 350}}}}
@@ -99,6 +108,16 @@ func TestGeoJSONHoldsEveryKindAndNoLineCrossesTheEdge(t *testing.T) {
 			if err := json.Unmarshal(f.Geometry.Coordinates, &p); err != nil || math.Abs(p[0]) > 180 || math.Abs(p[1]) > 90 {
 				t.Fatalf("%s point %s: %v", kind, f.Geometry.Coordinates, err)
 			}
+		case "LineString":
+			var line [][2]float64
+			if err := json.Unmarshal(f.Geometry.Coordinates, &line); err != nil || len(line) < 2 {
+				t.Fatalf("%s: %s, %v", kind, f.Geometry.Coordinates, err)
+			}
+			for k, p := range line {
+				if math.Abs(p[0]) > 180 || math.Abs(p[1]) > 90 || k > 0 && math.Abs(p[0]-line[k-1][0]) > 180 {
+					t.Fatalf("%s point %v is off the map or jumps across it", kind, p)
+				}
+			}
 		case "MultiLineString":
 			var parts [][][2]float64
 			if err := json.Unmarshal(f.Geometry.Coordinates, &parts); err != nil {
@@ -120,25 +139,54 @@ func TestGeoJSONHoldsEveryKindAndNoLineCrossesTheEdge(t *testing.T) {
 					}
 				}
 			}
+		case "MultiPolygon":
+			var polys [][][][2]float64
+			if err := json.Unmarshal(f.Geometry.Coordinates, &polys); err != nil {
+				t.Fatalf("%s: %v", kind, err)
+			}
+			if len(polys) == 0 {
+				t.Fatalf("%s has no polygons", kind)
+			}
+			checkPolygons(t, kind, polys)
 		default:
 			t.Fatalf("%s has geometry %q", kind, f.Geometry.Type)
 		}
 	}
-	want := map[string]int{"coast": 1, "lakeshore": 1, "country": 4, "border": 1, "river": 2, "road": 1, "capital": 4, "city": 2, "place": 2, "sight": 1}
+	want := map[string]int{"land": 1, "lake": 1, "coast": 1, "lakeshore": 1, "country": 4, "border": 1, "river": 2, "road": 1, "capital": 4, "city": 2,
+		"place": 3, "sight": 1, "sealane": 1, "port": 1, "deposit": 1, "nameline": 2}
 	for kind, n := range want {
 		if kinds[kind] != n {
 			t.Fatalf("%d features of kind %s, want %d (all: %v)", kinds[kind], kind, n, kinds)
 		}
 	}
-	// The road was cut in two at the antimeridian, with a point on each edge.
 	for _, f := range fc.Features {
-		if f.Properties["kind"] != "road" {
+		p := f.Properties
+		switch p["kind"] {
+		case "port":
+			if p["name"] != "Port" || p["harbour"] != 0.62 {
+				t.Fatalf("port properties %v", p)
+			}
+		case "deposit":
+			if p["type"] != "ore" || p["what"] != "copper" || p["name"] != "Ash Mines" || p["country"] != "Land1" || p["richness"] != 0.9 ||
+				fmt.Sprint(p["contested"]) != "[Land1 Land4]" || p["note"] == "" {
+				t.Fatalf("deposit properties %v", p)
+			}
+		case "nameline":
+			// The river's line is whole, the range's cut at the antimeridian.
+			if want := map[any]string{"river": "LineString", "range": "MultiLineString"}[p["type"]]; f.Geometry.Type != want {
+				t.Fatalf("the %v %v is a %s", p["type"], p["name"], f.Geometry.Type)
+			}
+		}
+	}
+	// The road and the lane were cut in two at the antimeridian, with a point on each edge.
+	for _, f := range fc.Features {
+		if f.Properties["kind"] != "road" && f.Properties["kind"] != "sealane" {
 			continue
 		}
 		var parts [][][2]float64
 		json.Unmarshal(f.Geometry.Coordinates, &parts)
 		if len(parts) != 2 || parts[0][len(parts[0])-1][0] != 180 || parts[1][0][0] != -180 {
-			t.Fatalf("road parts: %v", parts)
+			t.Fatalf("%v parts: %v", f.Properties["kind"], parts)
 		}
 	}
 }
@@ -256,14 +304,28 @@ func TestSVGIsWellFormedAndGrouped(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"sea", "land", "countries", "country-1", "lakes", "rivers", "coast", "lakeshores", "roads", "borders", "towns",
-		"sights", "names", "country-names", "capital-names", "city-names", "ocean-names", "river-names"} {
+		"sights", "names", "country-names", "capital-names", "city-names", "ocean-names", "river-names", "range-names",
+		"sea-routes", "ports", "deposits", "name-path-1"} {
 		if !ids[id] {
 			t.Errorf("the SVG has no element with id %q", id)
 		}
 	}
-	// 4 countries, 4 capitals, 2 cities, 2 places, 1 sight.
-	if texts != 13 {
-		t.Errorf("%d names in the SVG, want 13", texts)
+	// 4 countries, 4 capitals, 2 cities, 3 places, 1 sight, 1 port, 1 deposit.
+	if texts != 16 {
+		t.Errorf("%d names in the SVG, want 16", texts)
+	}
+	// The river's name runs along its line, turned to read left to right; the
+	// range's line crosses the antimeridian, so its name stands at a point.
+	str := string(svg)
+	if !strings.Contains(str, `<textPath xlink:href="#name-path-1" startOffset="50%" text-anchor="middle">Flow</textPath>`) ||
+		strings.Contains(str, "name-path-2") || !strings.Contains(str, ">Spine</text>") {
+		t.Error("river and range names are not set along their lines as they should be")
+	}
+	if d := regexp.MustCompile(`<path id="name-path-1" d="M([0-9.]+) [0-9.]+L.*L([0-9.]+) [0-9.]+"`).FindStringSubmatch(str); d == nil || d[1] >= d[2] {
+		t.Errorf("the river's name path does not run left to right: %v", d)
+	}
+	if !strings.Contains(str, "⚓") || !strings.Contains(str, "⚒ Ash Mines") {
+		t.Error("the port or the deposit is not marked")
 	}
 	if !strings.Contains(string(svg), "Tom &amp; Jerry") || !strings.Contains(string(svg), "<title>test &lt;world&gt;</title>") {
 		t.Error("names are not escaped")

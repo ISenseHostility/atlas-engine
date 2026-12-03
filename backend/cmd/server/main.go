@@ -33,6 +33,7 @@ func main() {
 	habitabilityFile := flag.String("habitability", "", "habitability settings JSON to use instead of the built-in one")
 	maxUploadMB := flag.Int64("max-upload-mb", 100, "largest .planet file accepted by import, in MB")
 	origins := flag.String("allow-origin", "", "comma-separated extra origins allowed to open the WebSocket (e.g. localhost:5173)")
+	publicURL := flag.String("public-url", "", "the site's address from outside (e.g. https://planet.example.org), for the picture a shared link shows; taken from each request when empty")
 	flag.Parse()
 
 	logger := log.New(os.Stderr, "", log.LstdFlags)
@@ -72,6 +73,7 @@ func main() {
 	runner := pipeline.NewRunner(stages.New(), pipeline.NewCache(*cacheMB<<20), *jobs, logger)
 	srv := api.New(runner, files, logger)
 	srv.MaxUpload = *maxUploadMB << 20
+	srv.PublicURL = *publicURL
 	for _, o := range strings.Split(*origins, ",") {
 		if o = strings.TrimSpace(o); o != "" {
 			srv.OriginPatterns = append(srv.OriginPatterns, o)

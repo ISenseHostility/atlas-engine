@@ -18,10 +18,12 @@ import (
 
 type Stage struct{}
 
-func (Stage) Name() string        { return "hydrology" }
-func (Stage) Version() int        { return 1 }
-func (Stage) Deps() []string      { return []string{"erosion", "climate"} }
-func (Stage) ParamKeys() []string { return []string{"riverThreshold", "lakeEvaporation"} }
+func (Stage) Name() string   { return "hydrology" }
+func (Stage) Version() int   { return 1 }
+func (Stage) Deps() []string { return []string{"erosion", "climate"} }
+func (Stage) ParamKeys() []string {
+	return []string{"planetRadius", "riverThreshold", "lakeEvaporation"}
+}
 
 const (
 	floodEps   = 1e-3
@@ -47,7 +49,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	g := grid.Get(er.Level)
 	n := g.N
 	ocean := er.Ocean
-	km2 := geo.EarthRadiusKm * geo.EarthRadiusKm
+	km2 := p.RadiusKm() * p.RadiusKm()
 
 	h := make([]float64, n)
 	runoff := make([]float64, n) // m³/s generated in the cell

@@ -12,7 +12,6 @@ import (
 	"math"
 	"math/rand/v2"
 
-	"planet/internal/geo"
 	"planet/internal/grid"
 	"planet/internal/par"
 	"planet/internal/pipeline"
@@ -40,7 +39,7 @@ func (Stage) Name() string   { return "habitability" }
 func (Stage) Version() int   { return 1 }
 func (Stage) Deps() []string { return []string{"drift", "erosion", "climate", "hydrology", "biomes"} }
 func (Stage) ParamKeys() []string {
-	return []string{"weightTemperature", "weightWater", "weightFood", "weightTerrain",
+	return []string{"planetRadius", "weightTemperature", "weightWater", "weightFood", "weightTerrain",
 		"coastBonus", "coastReach", "hazardPenalty", "hazardReach", "regionalShare", "regionalRadius",
 		"riverReach", "lakeWater", "floodplainBonus", "volcanicBonus", "volcanicReach"}
 }
@@ -54,8 +53,8 @@ func (Stage) KeyExtra(pipeline.Params) string {
 // spread is a multi-source shortest-path sweep. cost holds the start cost of
 // every source and +Inf elsewhere; on return it holds the cheapest cost to
 // reach each cell, in km, up to limit. Cells where open is false are never
-// entered (nil = every cell is open).
-func spread(g *grid.Grid, cost []float64, open []bool, limit float64) {
+// entered (nil = every cell is open). radiusKm is the planet's radius.
+func spread(g *grid.Grid, radiusKm float64, cost []float64, open []bool, limit float64) {
 	heap := pq.New(1024)
 	for i, c := range cost {
 		if c <= limit {
@@ -73,7 +72,7 @@ func spread(g *grid.Grid, cost []float64, open []bool, limit float64) {
 			if open != nil && !open[j] {
 				continue
 			}
-			d := it.Key + float64(g.Dist[o+k])*geo.EarthRadiusKm
+			d := it.Key + float64(g.Dist[o+k])*radiusKm
 			if d < cost[j] && d <= limit {
 				cost[j] = d
 				heap.Push(pq.Item{Key: d, Idx: j})
@@ -107,14 +106,14 @@ func nearness(cost []float64, reachKm float64) []float32 {
 // tectonicNearness is how close each surface cell is to the tectonic cells
 // picked by source: 1 on them, fading with reachKm. Distances are measured on
 // the coarse tectonic grid, where plate boundaries and orogeny live.
-func tectonicNearness(gt, gs *grid.Grid, source func(c int) bool, reachKm float64) []float32 {
+func tectonicNearness(gt, gs *grid.Grid, radiusKm float64, source func(c int) bool, reachKm float64) []float32 {
 	cost := infinite(gt.N)
 	for c := range cost {
 		if source(c) {
 			cost[c] = 0
 		}
 	}
-	spread(gt, cost, nil, reachCutoff*reachKm)
+	spread(gt, radiusKm, cost, nil, reachCutoff*reachKm)
 	return grid.Prolong(gt, gs, nearness(cost, reachKm))
 }
 
@@ -178,6 +177,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	cl := in.Get("climate").(*world.Climate)
 	hy := in.Get("hydrology").(*world.Hydrology)
 	bi := in.Get("biomes").(*world.Biomes)
+	radiusKm := p.RadiusKm()
 	g := grid.Get(er.Level)
 	gt := grid.Get(dr.Level)
 	n := g.N
@@ -239,12 +239,12 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 			o := int(g.NbrOff[i])
 			for k, j := range g.Neighbors(i) {
 				if fresh[j] {
-					cost[i] = math.Min(cost[i], lake+0.5*float64(g.Dist[o+k])*geo.EarthRadiusKm)
+					cost[i] = math.Min(cost[i], lake+0.5*float64(g.Dist[o+k])*radiusKm)
 				}
 			}
 		}
 	}
-	spread(g, cost, land, reachCutoff*riverReach)
+	spread(g, radiusKm, cost, land, reachCutoff*riverReach)
 	river := nearness(cost, riverReach)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -260,17 +260,17 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		o := int(g.NbrOff[i])
 		for k, j := range g.Neighbors(i) {
 			if !land[j] {
-				cost[i] = math.Min(cost[i], 0.5*float64(g.Dist[o+k])*geo.EarthRadiusKm)
+				cost[i] = math.Min(cost[i], 0.5*float64(g.Dist[o+k])*radiusKm)
 			}
 		}
 	}
-	spread(g, cost, land, reachCutoff*p.CoastReach)
+	spread(g, radiusKm, cost, land, reachCutoff*p.CoastReach)
 	coast := nearness(cost, p.CoastReach)
 
 	// Earthquakes and volcanoes cluster where plates converge; volcanic arcs
 	// and hotspots also leave rich soils.
-	quake := tectonicNearness(gt, g, func(c int) bool { return dr.Boundary[c] == world.BoundConvergent }, p.HazardReach)
-	ash := tectonicNearness(gt, g, func(c int) bool {
+	quake := tectonicNearness(gt, g, radiusKm, func(c int) bool { return dr.Boundary[c] == world.BoundConvergent }, p.HazardReach)
+	ash := tectonicNearness(gt, g, radiusKm, func(c int) bool {
 		o := dr.Orogeny[c]
 		return o == world.OroAndean || o == world.OroIslandArc || o == world.OroHotspot
 	}, p.VolcanicReach)
@@ -304,7 +304,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 
 			water := math.Max(cfg.Water.Rain.At(float64(cl.PrecipA[i]+cl.PrecipB[i])), float64(river[i]))
 
-			slope := g.Gradient(ground, i).Len() / geo.EarthRadiusKm // m per km
+			slope := g.Gradient(ground, i).Len() / radiusKm // m per km
 			terrain := cfg.Terrain.Slope.At(slope) * cfg.Terrain.Elevation.At(float64(ground[i]-sea))
 
 			flood := p.FloodplainBonus * cfg.Food.Floodplain.Slope.At(slope) *
@@ -338,7 +338,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	// the average of the scored land around each cell.
 	if share := p.RegionalShare; share > 0 && p.RegionalRadius > 0 {
 		sigma := p.RegionalRadius / 2 // the radius holds about two standard deviations
-		spacing := g.SpacingKm()
+		spacing := g.SpacingKm(radiusKm)
 		passes := int(math.Round(sigma * sigma / (passVariance * spacing * spacing)))
 		passes = max(1, min(maxPasses, passes))
 		cur := append([]float32(nil), out.Score...)

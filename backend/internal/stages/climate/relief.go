@@ -20,13 +20,13 @@ const (
 // sharpenRain moves rain around inside the cells of the coarse grid to follow
 // the fine relief. rain has already been interpolated to the fine grid; wind
 // is the season's wind there (3 components) and height the ground in metres
-// above sea level, 0 over water. What a coarse cell receives in total stays
-// the same.
-func sharpenRain(coarse, fine *grid.Grid, rain []float32, wind comps, height []float32) {
+// above sea level, 0 over water; radiusKm is the planet's radius. What a
+// coarse cell receives in total stays the same.
+func sharpenRain(coarse, fine *grid.Grid, radiusKm float64, rain []float32, wind comps, height []float32) {
 	if fine.Level <= coarse.Level {
 		return
 	}
-	const metresPerRadian = geo.EarthRadiusKm * 1000
+	metresPerRadian := radiusKm * 1000
 	lift := make([]float32, fine.N) // m/s the wind climbs (or drops, when negative)
 	par.For(fine.N, func(lo, hi int) {
 		for i := lo; i < hi; i++ {

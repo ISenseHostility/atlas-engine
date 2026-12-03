@@ -140,7 +140,7 @@ func heart(patch []int32, depth []int32, ok func(i int32) bool) int32 {
 func feature(g *grid.Grid, kind string, cell int32, size float64) world.Feature {
 	const deg = 180 / math.Pi
 	lon, lat := geo.LonLat(g.Pos[cell])
-	return world.Feature{Kind: kind, Cell: cell, Lon: lon * deg, Lat: lat * deg, Size: math.Round(size)}
+	return world.Feature{Kind: kind, Key: placeKey(kind, cell), Cell: cell, Lon: lon * deg, Lat: lat * deg, Size: math.Round(size)}
 }
 
 // spot is a feature together with the cells it covers. For a river the cells
@@ -204,7 +204,7 @@ func areaFeatures(l *land, in func(i int32) bool, on func(i int32) bool, minKm2 
 	for _, patch := range cells {
 		km2 := 0.0
 		for _, i := range patch {
-			km2 += cellKm2(g, int(i))
+			km2 += l.cellKm2(int(i))
 		}
 		if km2 < minKm2 || len(patch) < minCells {
 			continue
@@ -324,7 +324,7 @@ func seaFeatures(l *land) ([]spot, []strait) {
 		o := int(g.NbrOff[i])
 		for k, j := range g.Neighbors(int(i)) {
 			if !l.isSea(j) {
-				far[i] = math.Min(far[i], float64(g.Dist[o+k])*geo.EarthRadiusKm)
+				far[i] = math.Min(far[i], float64(g.Dist[o+k])*l.km)
 			}
 		}
 		if !math.IsInf(far[i], 1) {
@@ -351,7 +351,7 @@ func seaFeatures(l *land) ([]spot, []strait) {
 			if !l.isSea(j) {
 				continue
 			}
-			if d := far[i] + float64(g.Dist[o+k])*geo.EarthRadiusKm; d < far[j] {
+			if d := far[i] + float64(g.Dist[o+k])*l.km; d < far[j] {
 				far[j] = d
 				heap.Push(pq.Item{Key: d, Idx: j})
 			}
@@ -413,7 +413,7 @@ func seaFeatures(l *land) ([]spot, []strait) {
 	for _, c := range cells {
 		b := find(basin[c])
 		count[b]++
-		km2[b] += cellKm2(g, int(c))
+		km2[b] += l.cellKm2(int(c))
 		for _, j := range g.Neighbors(int(c)) {
 			if basin[j] < 0 {
 				continue
@@ -507,7 +507,7 @@ func seaFeatures(l *land) ([]spot, []strait) {
 			}
 			// w is measured from the middle of a sea cell to the middle of
 			// the land cell beside it; the shore lies halfway between.
-			narrows = append(narrows, strait{cell: where[[2]int32{b, o}] - 1, a: k, b: m, widthKm: math.Max(2*w-g.SpacingKm(), 0)})
+			narrows = append(narrows, strait{cell: where[[2]int32{b, o}] - 1, a: k, b: m, widthKm: math.Max(2*w-g.SpacingKm(l.km), 0)})
 		}
 	}
 	sort.Slice(narrows, func(x, y int) bool {
@@ -606,7 +606,7 @@ func riverFeatures(l *land) []spot {
 			if up < 0 || l.discharge[up] < riverSmall {
 				break
 			}
-			km += geo.Dist(g.Pos[cur], g.Pos[up]) * geo.EarthRadiusKm
+			km += geo.Dist(g.Pos[cur], g.Pos[up]) * l.km
 			path = append(path, up)
 			used[up] = true
 			cur = up
@@ -648,15 +648,15 @@ func (lg language) root(r *rand.Rand) string {
 // country or a city already has.
 func nameFeatures(l *land, speech *tongues, gy *geography) {
 	g := l.g
-	r := speech.names.r
 	for i := range gy.spots {
 		f := &gy.spots[i].Feature
 		lg := speech.at(g, f.Cell)
+		r := speech.names.of(streamPlace+placeStreams[f.Kind], f.Cell)
 		if f.Kind == world.PlaceContinent {
-			f.Name = speech.names.unique(lg.country, lg)
+			f.Name = speech.names.unique(r, lg.country, lg)
 			continue
 		}
-		word := speech.names.unique(lg.root, lg)
+		word := speech.names.unique(r, lg.root, lg)
 		p := r.Float64()
 		switch f.Kind {
 		case world.PlaceOcean:

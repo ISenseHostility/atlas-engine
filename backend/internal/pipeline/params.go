@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"regexp"
 
+	"planet/internal/geo"
 	"planet/internal/rng"
 )
 
@@ -14,6 +15,7 @@ type Params struct {
 	Seed string `json:"seed"`
 
 	// supercontinent
+	PlanetRadius    float64 `json:"planetRadius"`
 	TectonicLevel   int     `json:"tectonicLevel"`
 	LandPct         float64 `json:"landPct"`
 	CrustFactor     float64 `json:"crustFactor"`
@@ -49,12 +51,14 @@ type Params struct {
 	AxialTilt    float64 `json:"axialTilt"`
 	StarStrength float64 `json:"starStrength"`
 	Monsoon      float64 `json:"monsoon"`
+	DayLength    float64 `json:"dayLength"`
 
 	// erosion
 	ErosionIterations int     `json:"erosionIterations"`
 	Erodibility       float64 `json:"erodibility"`
 	ErosionM          float64 `json:"erosionM"`
 	TalusAngle        float64 `json:"talusAngle"`
+	SeaLevelShift     float64 `json:"seaLevelShift"`
 
 	// hydrology
 	RiverThreshold  float64 `json:"riverThreshold"`
@@ -80,6 +84,9 @@ type Params struct {
 	VolcanicBonus     float64 `json:"volcanicBonus"`
 	VolcanicReach     float64 `json:"volcanicReach"`
 
+	// resources
+	ResourceAbundance float64 `json:"resourceAbundance"`
+
 	// countries
 	CountryCount       int     `json:"countryCount"`
 	CapitalSpread      float64 `json:"capitalSpread"`
@@ -97,6 +104,11 @@ type Params struct {
 	CultureBarrier     float64 `json:"cultureBarrier"`
 	NaturalBorders     float64 `json:"naturalBorders"`
 	RoadDensity        float64 `json:"roadDensity"`
+	ResourcePull       float64 `json:"resourcePull"`
+	SeaRoutes          float64 `json:"seaRoutes"`
+	// Edits holds the names and capitals given by hand, as canonical JSON
+	// text; "" for none. See ParseEdits.
+	Edits string `json:"edits"`
 
 	// ImportID ties a recipe to one uploaded .planet file (a hash of its
 	// content). It is part of every stage key, so uploaded data can never be
@@ -115,11 +127,13 @@ type ParamSpec struct {
 	Step     float64 `json:"step"`
 	Default  any     `json:"default"`
 	Advanced bool    `json:"advanced,omitempty"`
+	Hidden   bool    `json:"hidden,omitempty"` // never shown in the settings panel
 	Hint     string  `json:"hint,omitempty"`
 }
 
 var specs = []ParamSpec{
 	{Key: "seed", Label: "Seed", Stage: "supercontinent", Kind: "text", Default: "terra"},
+	{Key: "planetRadius", Label: "Planet radius (km)", Stage: "supercontinent", Kind: "number", Min: 3000, Max: 15000, Step: 50, Default: geo.EarthRadiusKm, Hint: "Earth is 6371 km and Mars 3390; distances and areas scale with it, and a larger planet has more wind belts"},
 	{Key: "tectonicLevel", Label: "Tectonic grid level", Stage: "supercontinent", Kind: "int", Min: 5, Max: 7, Step: 1, Default: 6, Advanced: true, Hint: "6 ≈ 110 km cells; 7 costs about 4× the drift time"},
 	{Key: "landPct", Label: "Land %", Stage: "supercontinent", Kind: "number", Min: 5, Max: 95, Step: 1, Default: 29.0},
 	{Key: "crustFactor", Label: "Continental crust factor", Stage: "supercontinent", Kind: "number", Min: 1, Max: 2, Step: 0.01, Default: 1.35, Advanced: true, Hint: "continental crust = factor × land %"},
@@ -150,12 +164,14 @@ var specs = []ParamSpec{
 
 	{Key: "axialTilt", Label: "Axial tilt (°)", Stage: "climate", Kind: "number", Min: 0, Max: 60, Step: 0.5, Default: 23.5},
 	{Key: "starStrength", Label: "Star strength", Stage: "climate", Kind: "number", Min: 0.7, Max: 1.3, Step: 0.01, Default: 1.0, Hint: "1 % is worth about 1.2 °C; below about 0.9 the planet freezes over"},
+	{Key: "dayLength", Label: "Day length (hours)", Stage: "climate", Kind: "number", Min: 6, Max: 240, Step: 1, Default: 24.0, Hint: "a faster spin gives more and narrower wind belts and colder poles; a slow one evens the heat out"},
 	{Key: "monsoon", Label: "Monsoon pull", Stage: "climate", Kind: "number", Min: 0, Max: 2, Step: 0.05, Default: 1.0, Advanced: true, Hint: "summer winds drawn toward hot continents"},
 
 	{Key: "erosionIterations", Label: "Iterations", Stage: "erosion", Kind: "int", Min: 0, Max: 60, Step: 1, Default: 20},
 	{Key: "erodibility", Label: "Erodibility K", Stage: "erosion", Kind: "number", Min: 0, Max: 5, Step: 0.05, Default: 1.0},
 	{Key: "erosionM", Label: "Area exponent m", Stage: "erosion", Kind: "number", Min: 0.3, Max: 0.7, Step: 0.01, Default: 0.5},
 	{Key: "talusAngle", Label: "Talus angle (°)", Stage: "erosion", Kind: "number", Min: 1, Max: 20, Step: 0.5, Default: 4.0},
+	{Key: "seaLevelShift", Label: "Sea level change (m)", Stage: "erosion", Kind: "number", Min: -300, Max: 300, Step: 5, Default: 0.0, Hint: "raises or lowers the sea on the finished terrain; land % no longer holds exactly when it is not 0"},
 
 	{Key: "riverThreshold", Label: "River threshold (m³/s)", Stage: "hydrology", Kind: "number", Min: 20, Max: 5000, Step: 10, Default: 300.0},
 	{Key: "lakeEvaporation", Label: "Lake evaporation factor", Stage: "hydrology", Kind: "number", Min: 0, Max: 5, Step: 0.05, Default: 1.0},
@@ -176,6 +192,8 @@ var specs = []ParamSpec{
 	{Key: "volcanicBonus", Label: "Volcanic soil bonus", Stage: "habitability", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.15, Advanced: true, Hint: "food added near volcanic arcs and hotspots"},
 	{Key: "volcanicReach", Label: "Volcanic soil reach (km)", Stage: "habitability", Kind: "number", Min: 10, Max: 1000, Step: 10, Default: 100.0, Advanced: true},
 
+	{Key: "resourceAbundance", Label: "Abundance", Stage: "resources", Kind: "number", Min: 0.2, Max: 3, Step: 0.1, Default: 1.0, Hint: "how much of the land holds ore, coal, salt or fertile soil worth drawing; 1 is about Earth's"},
+
 	{Key: "countryCount", Label: "Countries", Stage: "countries", Kind: "int", Min: 2, Max: 250, Step: 1, Default: 40, Hint: "the map may hold fewer if the land runs out of room"},
 	{Key: "capitalSpread", Label: "Capital spread", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.6, Hint: "0 puts capitals on the very best land wherever it is; 1 spreads them evenly"},
 	{Key: "wilderness", Label: "Wilderness below", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.01, Default: 0.10, Hint: "land with a lower habitability score belongs to no one; 0 leaves no wilderness"},
@@ -189,9 +207,12 @@ var specs = []ParamSpec{
 	{Key: "naturalBorders", Label: "Natural borders (km)", Stage: "countries", Kind: "number", Min: 0, Max: 500, Step: 10, Default: 120.0, Hint: "how far a border may move to run along a crest, a river or the edge of poor land; 0 leaves it where the countries met"},
 	{Key: "worldPopulation", Label: "World population (millions)", Stage: "countries", Kind: "number", Min: 1, Max: 20000, Step: 1, Default: 500.0, Hint: "shared out over the land by its habitability; Earth held about 500 million in 1500"},
 	{Key: "roadDensity", Label: "Road network", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "0 draws no roads; low values keep only the trunk roads, 1 links every pair of neighbouring towns"},
+	{Key: "resourcePull", Label: "Pull of resources", Stage: "countries", Kind: "number", Min: 0, Max: 2, Step: 0.05, Default: 0.5, Hint: "how strongly ore, coal and salt draw cities and strengthen a capital; 0 leaves them out"},
+	{Key: "seaRoutes", Label: "Sea routes", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "0 draws no sea lanes; low values keep only the main crossings, 1 links every pair of neighbouring ports"},
 	{Key: "wastelandBarrier", Label: "Poor land barrier", Stage: "countries", Kind: "number", Min: 0, Max: 5, Step: 0.1, Default: 1.0, Advanced: true, Hint: "how strongly land with a low habitability score stops a country growing"},
 	{Key: "riverTravel", Label: "Travel along rivers", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "how much more easily a country spreads up and down a river than over open ground"},
 	{Key: "heartlandAdvantage", Label: "Heartland advantage", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "the head start a capital gets from rich land around it; 0 treats every capital alike"},
+	{Key: "edits", Label: "Edits", Stage: "countries", Kind: "text", Default: "", Hidden: true},
 }
 
 var importID = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
@@ -254,11 +275,21 @@ func Normalize(p Params) Params {
 	if len(out.Seed) > 200 {
 		out.Seed = out.Seed[:200]
 	}
+	out.Edits = CanonicalEdits(p.Edits)
 	return out
 }
 
 // MasterSeed hashes the seed text to the uint64 every stream derives from.
 func (p Params) MasterSeed() uint64 { return rng.SeedFromText(p.Seed) }
+
+// RadiusKm is the planet's radius. A recipe built by hand without one gets
+// Earth's.
+func (p Params) RadiusKm() float64 {
+	if p.PlanetRadius <= 0 {
+		return geo.EarthRadiusKm
+	}
+	return p.PlanetRadius
+}
 
 // ContinentalPct is the share of the sphere covered by continental crust:
 // crust factor × land %, unless the advanced lock pins it.

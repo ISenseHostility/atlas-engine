@@ -38,8 +38,8 @@ func growCultures(l *land, s settings) []int32 {
 		return nil
 	}
 	spacing := math.Sqrt(area / float64(k))
-	floor := math.Max(minCapitalCells*g.SpacingKm(), minHearthShare*spacing)
-	hearths := pickSites(l, cand, k, floor, spacing, nil)
+	floor := math.Max(minCapitalCells*g.SpacingKm(l.km), minHearthShare*spacing)
+	hearths := pickSites(l, cand, nil, k, floor, spacing, nil)
 	caps := make([]capital, len(hearths))
 	for i, c := range hearths {
 		caps[i] = capital{cell: c, strength: 1}
@@ -69,7 +69,7 @@ func growCultures(l *land, s settings) []int32 {
 
 // describeCultures fills in the culture table, but for the names and the
 // speakers, and notes which culture each country belongs to: the one its
-// capital stands in.
+// capital was generated in.
 func describeCultures(l *land, hearths []int32, out *world.Countries) {
 	if l.culture == nil {
 		return
@@ -80,18 +80,20 @@ func describeCultures(l *land, hearths []int32, out *world.Countries) {
 	out.Cultures = make([]world.CultureInfo, len(hearths))
 	for k, c := range hearths {
 		lon, lat := geo.LonLat(g.Pos[c])
-		out.Cultures[k] = world.CultureInfo{ID: k + 1, Hearth: c, Lon: lon * deg, Lat: lat * deg}
+		out.Cultures[k] = world.CultureInfo{ID: k + 1, Key: cultureKey(c), Hearth: c, Lon: lon * deg, Lat: lat * deg}
 	}
 	for i, c := range l.culture {
 		if c >= 1 && int(c) <= len(hearths) {
-			out.Cultures[c-1].AreaKm2 += cellKm2(g, i)
+			out.Cultures[c-1].AreaKm2 += l.cellKm2(i)
 		}
 	}
 	for k := range out.Cultures {
 		out.Cultures[k].AreaKm2 = math.Round(out.Cultures[k].AreaKm2)
 	}
+	// A capital moved by hand keeps the tongue of where it was generated, and
+	// with it the country's name.
 	for k := range out.Table {
-		if c := l.culture[out.Table[k].Capital]; c >= 1 && int(c) <= len(hearths) {
+		if c := l.culture[out.Table[k].Origin]; c >= 1 && int(c) <= len(hearths) {
 			out.Table[k].Culture = int(c)
 		}
 	}

@@ -78,7 +78,7 @@ func (m *model) moistWind(c circulation, step float64) (w []geo.Vec3, gather []f
 // returns mm per half-year.
 func (m *model) precipitation(adv *advector, gather []float32, c circulation, anom, tSea, tAir []float32) []float32 {
 	g := m.g
-	const metresPerRadian = geo.EarthRadiusKm * 1000
+	metresPerRadian := m.pl.metres
 	rain := make([]float32, g.N) // rain-out fraction per iteration
 	// Land gives part of its rain back to the air, but no more than the
 	// season's warmth can evaporate (Turc): little of a downpour and little of

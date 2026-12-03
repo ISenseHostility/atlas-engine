@@ -29,6 +29,7 @@ const (
 	ElevMin, ElevMax = -12000.0, 12000.0
 	TempMin, TempMax = -80.0, 80.0
 	PrecipMax        = 8000.0
+	PrecipMonthMax   = 2000.0
 	WindScale        = 20.0 // m/s that maps to ±1
 	AgeMax           = 200.0
 	IceMax           = 4000.0
@@ -68,6 +69,9 @@ type source struct {
 	u16   []uint16
 	vec   [2][]float32
 	scale float32
+	// radiusKm is the planet's radius, which normals need: the same heights
+	// are steeper on a smaller planet.
+	radiusKm float64
 }
 
 func scalar(name string, level int, f []float32, lo, hi float64, unit string) source {
@@ -150,7 +154,7 @@ func sources(out pipeline.Output) []source {
 		mean.g, mean.mul = o.TempB, 0.5
 		annual := scalar("precipitationAnnual", o.Level, o.PrecipA, 0, PrecipMax, "mm/yr")
 		annual.g = o.PrecipB
-		return []source{
+		s := []source{
 			scalar("temperatureA", o.Level, o.TempA, TempMin, TempMax, "°C"),
 			scalar("temperatureB", o.Level, o.TempB, TempMin, TempMax, "°C"),
 			scalar("temperatureWarmest", o.Level, o.TempWarm, TempMin, TempMax, "°C"),
@@ -165,6 +169,15 @@ func sources(out pipeline.Output) []source {
 			scalar("ice", o.Level, o.Ice, 0, IceMax, "m"),
 			derived("koppen", o.Level, func() []uint8 { return koppen.Layer(o) }),
 		}
+		// The months, where the climate has them. Month 01 starts at the
+		// northern spring equinox.
+		for m, f := range o.TempMonth {
+			s = append(s, scalar(fmt.Sprintf("temperature%02d", m+1), o.Level, f, TempMin, TempMax, "°C"))
+		}
+		for m, f := range o.PrecipMonth {
+			s = append(s, scalar(fmt.Sprintf("precipitation%02d", m+1), o.Level, f, 0, PrecipMonthMax, "mm/month"))
+		}
+		return s
 	case *world.Hydrology:
 		q := scalar("discharge", o.Level, o.Discharge, 0, DischargeLogMax, "m³/s")
 		q.info.Log = true
@@ -174,6 +187,11 @@ func sources(out pipeline.Output) []source {
 	case *world.Habitability:
 		// "limit" doubles as the no-data mask: id 0 is water, id 5 unscored land.
 		return []source{scalar("habitability", o.Level, o.Filled, 0, 1, ""), category("limit", o.Level, o.Limit)}
+	case *world.Resources:
+		// "resource" is the one drawn per cell: 0 none, then ore, coal, salt, soil.
+		return []source{category("resource", o.Level, o.Kind),
+			scalar("ore", o.Level, o.Ore, 0, 1, ""), scalar("coal", o.Level, o.Coal, 0, 1, ""),
+			scalar("salt", o.Level, o.Salt, 0, 1, ""), scalar("soil", o.Level, o.Soil, 0, 1, "")}
 	case *world.Countries:
 		// Id 0 is water and 255 unclaimed land; everything between is a country.
 		s := []source{category("country", o.Level, o.Country)}
@@ -208,12 +226,14 @@ func checkSize(w int) error {
 }
 
 // Render produces one layer as PNG, `size` pixels wide and size/2 high.
-func Render(out pipeline.Output, layer string, size int) ([]byte, error) {
+// radiusKm is the planet's radius.
+func Render(out pipeline.Output, radiusKm float64, layer string, size int) ([]byte, error) {
 	if err := checkSize(size); err != nil {
 		return nil, err
 	}
 	for _, s := range sources(out) {
 		if s.info.Name == layer {
+			s.radiusKm = radiusKm
 			return encode(raster(s, size))
 		}
 	}
@@ -266,10 +286,11 @@ func encode(img image.Image) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// CellNormals returns the exaggerated terrain normal per cell, in world space.
-func CellNormals(g *grid.Grid, elev []float32) []geo.Vec3 {
+// CellNormals returns the exaggerated terrain normal per cell, in world
+// space, on a planet of the given radius.
+func CellNormals(g *grid.Grid, radiusKm float64, elev []float32) []geo.Vec3 {
 	n := make([]geo.Vec3, g.N)
-	const metresPerRadian = geo.EarthRadiusKm * 1000
+	metresPerRadian := radiusKm * 1000
 	par.For(g.N, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			slope := g.Gradient(elev, i).Scale(NormalExaggeration / metresPerRadian)
@@ -386,7 +407,7 @@ func raster(s source, w int) image.Image {
 		})
 		return img
 	default: // kNormal
-		normals := CellNormals(g, s.f)
+		normals := CellNormals(g, s.radiusKm, s.f)
 		img := image.NewNRGBA(image.Rect(0, 0, w, h))
 		par.Do(h, func(y int) {
 			vert, wts, done := rows.Row(y)

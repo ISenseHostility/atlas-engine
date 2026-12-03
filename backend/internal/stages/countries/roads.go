@@ -30,27 +30,43 @@ type link struct {
 	effort float64
 }
 
-// buildRoads links the capitals and cities by road and returns the network as
-// lines, the same stretches as paths of cells, and its length in km.
+// buildRoads links the capitals and cities by road, finds the ports (see
+// findPorts) and lays a spur of road from each port town to its harbour. It
+// returns the network as lines, the same stretches as paths of cells, and its
+// length in km.
 func buildRoads(l *land, s settings, out *world.Countries) ([]world.Road, [][]int32, float64) {
+	steps := roadSteps(l, s, siteCells(out))
+	var spurs [][2]int32
+	out.Ports, spurs = findPorts(l, s, out, steps)
+	out.Stats.Ports = len(out.Ports)
+	laid := make(map[[2]int32]bool, len(steps))
+	for _, st := range steps {
+		laid[st] = true
+	}
+	for _, st := range spurs {
+		if !laid[st] {
+			laid[st] = true
+			steps = append(steps, st)
+		}
+	}
+	paths := vector.Chain(steps)
+	roads, km := lines(l, paths)
+	return roads, paths, km
+}
+
+// lines turns paths of cells into smoothed lines in lon/lat degrees, and
+// gives their length in km, measured along the cells.
+func lines(l *land, paths [][]int32) ([]world.Road, float64) {
 	g := l.g
-	var sites []int32
-	for _, c := range out.Table {
-		sites = append(sites, c.Capital)
-	}
-	for _, c := range out.Cities {
-		sites = append(sites, c.Cell)
-	}
 	const deg = 180 / math.Pi
 	var roads []world.Road
 	km := 0.0
-	paths := vector.Chain(roadSteps(l, s, sites))
 	for _, path := range paths {
 		pts := make([]geo.Vec3, len(path))
 		for k, c := range path {
 			pts[k] = g.Pos[c]
 		}
-		km += vector.LengthKm(pts)
+		km += vector.LengthKm(pts, l.km)
 		pts = vector.Simplify(vector.Smooth(pts), 0.08*g.Spacing)
 		road := world.Road{Points: make([][2]float32, len(pts))}
 		for k, p := range pts {
@@ -59,7 +75,7 @@ func buildRoads(l *land, s settings, out *world.Countries) ([]world.Road, [][]in
 		}
 		roads = append(roads, road)
 	}
-	return roads, paths, math.Round(km)
+	return roads, math.Round(km)
 }
 
 // roadSteps works out the road network between the given settlements, as
@@ -100,7 +116,7 @@ func roadSteps(l *land, s settings, sites []int32) [][2]int32 {
 			if l.water[j] {
 				continue
 			}
-			e := effort[i] + stepCost(l, roadGround, i, j, float64(g.Dist[o+k])*geo.EarthRadiusKm)
+			e := effort[i] + stepCost(l, roadGround, i, j, float64(g.Dist[o+k])*l.km)
 			if e < effort[j] || (e == effort[j] && it.Tag < owner[j]) {
 				effort[j], owner[j], from[j] = e, it.Tag, i
 				heap.Push(pq.Item{Key: e, Idx: j, Tag: it.Tag})
@@ -119,7 +135,7 @@ func roadSteps(l *land, s settings, sites []int32) [][2]int32 {
 			if j < i || owner[j] < 0 || owner[j] == owner[i] {
 				continue
 			}
-			d := float64(g.Dist[o+k]) * geo.EarthRadiusKm
+			d := float64(g.Dist[o+k]) * l.km
 			e := effort[i] + effort[j] + math.Min(stepCost(l, roadGround, i, j, d), stepCost(l, roadGround, j, i, d))
 			key := [2]int32{min(owner[i], owner[j]), max(owner[i], owner[j])}
 			if old, ok := best[key]; !ok || e < old.effort {

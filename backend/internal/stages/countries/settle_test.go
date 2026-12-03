@@ -49,7 +49,7 @@ func TestSettlingMovesABorderOntoTheCrest(t *testing.T) {
 	}
 	caps, ids := halves(l, straight)
 	s := defaults()
-	s.settleKm = 3 * g.SpacingKm()
+	s.settleKm = 3 * g.SpacingKm(geo.EarthRadiusKm)
 	settle(l, s, caps, ids)
 	// The plain between the old border and the range now belongs to the west.
 	foot := func(p geo.Vec3) bool { return p.X > 0.005 && p.X < 0.06 }
@@ -70,7 +70,7 @@ func TestSettlingIronsOutSmallKinksOnOpenGround(t *testing.T) {
 	caps, ids := halves(l, teeth)
 	before := borderSteps(g, ids)
 	s := defaults()
-	s.settleKm = 4 * g.SpacingKm()
+	s.settleKm = 4 * g.SpacingKm(geo.EarthRadiusKm)
 	settle(l, s, caps, ids)
 	after := borderSteps(g, ids)
 	if float64(after) > 0.8*float64(before) {
@@ -97,7 +97,7 @@ func TestSettlingFollowsTheEdgeOfACulture(t *testing.T) {
 	}
 	caps, ids := halves(l, straight)
 	s := defaults()
-	s.settleKm, s.culture = 3*g.SpacingKm(), 3
+	s.settleKm, s.culture = 3*g.SpacingKm(geo.EarthRadiusKm), 3
 	settle(l, s, caps, ids)
 	between := func(p geo.Vec3) bool { return p.X > 0.005 && p.X < 0.05 }
 	if got := share(g, between, func(i int) bool { return ids[i] == 2 }); got < 0.95 {
@@ -129,7 +129,7 @@ func TestSettlingLeavesCapitalsAndCoastsAlone(t *testing.T) {
 	}
 	before := append([]uint8(nil), ids...)
 	s := defaults()
-	s.settleKm = 3 * g.SpacingKm()
+	s.settleKm = 3 * g.SpacingKm(geo.EarthRadiusKm)
 	settle(l, s, caps, ids)
 	if ids[seat] != 2 {
 		t.Fatalf("the capital on the border changed hands: it is in country %d", ids[seat])

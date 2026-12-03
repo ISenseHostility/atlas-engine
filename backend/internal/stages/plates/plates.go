@@ -23,7 +23,7 @@ func (Stage) Name() string   { return "plates" }
 func (Stage) Version() int   { return 1 }
 func (Stage) Deps() []string { return []string{"supercontinent"} }
 func (Stage) ParamKeys() []string {
-	return []string{"continentalPlates", "oceanicPlates", "riftWiggle", "speedMin", "speedMax"}
+	return []string{"planetRadius", "continentalPlates", "oceanicPlates", "riftWiggle", "speedMin", "speedMax"}
 }
 
 const (
@@ -82,6 +82,7 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 	sc := in.Get("supercontinent").(*world.Supercontinent)
 	g := grid.Get(sc.Level)
 	seed := p.MasterSeed()
+	radiusKm := p.RadiusKm()
 
 	// 1. Seeds: Kc inside the supercontinent, Ko in the ocean.
 	var cont, ocean []int32
@@ -186,8 +187,8 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		axis = axis.Scale(math.Cos(tilt)).Add(c.Scale(math.Sin(tilt))).Norm()
 		speed := p.SpeedMin + r.Float64()*(p.SpeedMax-p.SpeedMin)
 		row.Axis = axis
-		row.Rate = world.RadPerMyr(speed)
-		row.FillDerived()
+		row.Rate = world.RadPerMyr(speed, radiusKm)
+		row.FillDerived(radiusKm)
 	}
 
 	out := &world.Plates{
@@ -247,7 +248,7 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 	}
 	riftDist := distFrom(boundaryCells(world.Continental), world.Continental)
 	for i := 0; i < g.N; i++ {
-		km := riftDist[i] * geo.EarthRadiusKm
+		km := riftDist[i] * radiusKm
 		if sc.Crust[i] != world.Continental || km >= riftWidthKm {
 			continue
 		}
@@ -269,7 +270,7 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		}
 		age := maxOceanAge
 		if !math.IsInf(ridgeDist[i], 1) {
-			age = math.Min(maxOceanAge, ridgeDist[i]*geo.EarthRadiusKm/halfRate)
+			age = math.Min(maxOceanAge, ridgeDist[i]*radiusKm/halfRate)
 		}
 		out.Age[i] = float32(age)
 		out.Elevation[i] = float32(-world.OceanDepth(age))

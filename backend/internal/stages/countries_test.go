@@ -70,7 +70,7 @@ func checkCountries(t *testing.T, out map[string]pipeline.Output) *world.Countri
 		if d < 0 || (d > 0 && (er.Ocean[i] != 0 || hy.Lake[i] != 0)) {
 			t.Fatalf("cell %d holds %v people per km²; water: %v", i, d, er.Ocean[i] != 0 || hy.Lake[i] != 0)
 		}
-		people += float64(d) * float64(g.Area[i]) * 6371 * 6371
+		people += float64(d) * float64(g.Area[i]) * co.RadiusKm * co.RadiusKm
 	}
 	if len(co.Density) != g.N || (n > 0 && math.Abs(people-co.Stats.Population) > 0.001*co.Stats.Population) {
 		t.Fatalf("the land holds %.0f people, the stats say %.0f", people, co.Stats.Population)
@@ -116,9 +116,45 @@ func checkCountries(t *testing.T, out map[string]pipeline.Output) *world.Countri
 		names[c.Name] = true
 	}
 	for _, c := range co.Table {
-		if c.Culture != int(co.Culture[c.Capital]) {
-			t.Fatalf("country %s speaks culture %d; its capital stands in %d", c.Name, c.Culture, co.Culture[c.Capital])
+		if c.Culture != int(co.Culture[c.Origin]) {
+			t.Fatalf("country %s speaks culture %d; its capital was generated in %d", c.Name, c.Culture, co.Culture[c.Origin])
 		}
+	}
+	// Keys: every thing with a name has one, and no two the same.
+	keys := map[string]bool{}
+	key := func(k string) {
+		if k == "" || keys[k] {
+			t.Fatalf("key %q is empty or given twice", k)
+		}
+		keys[k] = true
+	}
+	for _, c := range co.Table {
+		key(c.Key)
+		key(c.CapitalKey)
+		if c.Peak != nil {
+			key(c.Peak.Key)
+		}
+	}
+	for _, c := range co.Cities {
+		key(c.Key)
+	}
+	for _, c := range co.Cultures {
+		key(c.Key)
+	}
+	for _, f := range co.Features {
+		key(f.Key)
+		line := f.Kind == world.PlaceRiver || f.Kind == world.PlaceRange
+		if !line && f.Path != nil || len(f.Path) == 1 || len(f.Path) > 40 {
+			t.Fatalf("the %s %s runs along a path of %d points", f.Kind, f.Name, len(f.Path))
+		}
+		for _, p := range f.Path {
+			if !(math.Abs(p[0]) <= 180 && math.Abs(p[1]) <= 90) {
+				t.Fatalf("the %s %s runs through %v", f.Kind, f.Name, p)
+			}
+		}
+	}
+	for _, s := range co.Sights {
+		key(s.Key)
 	}
 	// Sights: named, noted, and on the right ground.
 	for _, s := range co.Sights {
@@ -227,9 +263,17 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 	if k0["countries"] == "" {
 		t.Fatal("the pipeline has no countries stage")
 	}
+	// Hand edits are countries' alone too.
+	edited := base
+	edited.Edits = `{"names":{"c1":"Monora"}}`
+	for stage, k := range pipe.Keys(edited) {
+		if changed := k0[stage] != k; changed != (stage == "countries") {
+			t.Fatalf("stage %s: key changed = %v after a hand edit", stage, changed)
+		}
+	}
 	settings := 0
 	for _, spec := range pipeline.Schema() {
-		if spec.Stage != "countries" {
+		if spec.Stage != "countries" || spec.Kind == "text" {
 			continue
 		}
 		settings++
@@ -242,8 +286,8 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 			}
 		}
 	}
-	if settings != 16 {
-		t.Fatalf("want 16 country settings, got %d", settings)
+	if settings != 18 {
+		t.Fatalf("want 18 country settings, got %d", settings)
 	}
 }
 
@@ -253,7 +297,7 @@ func TestCountriesAtSettingExtremes(t *testing.T) {
 	for _, end := range []string{"min", "max", "max, land left"} {
 		p := stagetest.Small()
 		for _, spec := range pipeline.Schema() {
-			if spec.Stage != "countries" || (end == "max, land left" && spec.Key == "wilderness") {
+			if spec.Stage != "countries" || spec.Kind == "text" || (end == "max, land left" && spec.Key == "wilderness") {
 				continue
 			}
 			v := spec.Min

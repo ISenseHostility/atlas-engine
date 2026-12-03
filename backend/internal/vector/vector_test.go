@@ -41,8 +41,32 @@ func TestOutlineOfACapIsOneClosedRing(t *testing.T) {
 	}
 	// Once round the cap: about its circumference.
 	want := 2 * math.Pi * math.Sin(0.5) * geo.EarthRadiusKm
-	if got := LengthKm(ring); got < 0.9*want || got > 1.25*want {
+	if got := LengthKm(ring, geo.EarthRadiusKm); got < 0.9*want || got > 1.25*want {
 		t.Fatalf("ring is %.0f km long, want about %.0f", got, want)
+	}
+}
+
+func TestOutlinesRunWithTheClassOnTheLeft(t *testing.T) {
+	g := grid.Get(5)
+	centre := geo.FromLonLat(2, -0.4)
+	island := capClass(g, 0.5, centre)
+	hole := make([]int32, g.N)
+	for i, c := range island {
+		hole[i] = 1 - c
+	}
+	// Seen from outside, round the centre: positive is anticlockwise.
+	turn := func(ring []geo.Vec3) float64 {
+		sum := 0.0
+		for k := 1; k < len(ring); k++ {
+			sum += ring[k-1].Cross(ring[k]).Dot(centre)
+		}
+		return sum
+	}
+	if r := Outlines(g, island)[1]; len(r) != 1 || turn(r[0]) <= 0 {
+		t.Fatal("the ring round an island should run anticlockwise")
+	}
+	if r := Outlines(g, hole)[1]; len(r) != 1 || turn(r[0]) >= 0 {
+		t.Fatal("the ring round a hole should run clockwise")
 	}
 }
 
@@ -95,7 +119,7 @@ func TestBordersRunBetweenLandClassesOnly(t *testing.T) {
 	}
 	total := 0.0
 	for _, line := range lines {
-		total += LengthKm(line)
+		total += LengthKm(line, geo.EarthRadiusKm)
 		for _, p := range line {
 			if math.Abs(p.Y) > 1.5*g.Spacing {
 				t.Fatalf("border point %+v is off the dividing plane", p)

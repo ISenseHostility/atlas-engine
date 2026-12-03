@@ -107,7 +107,8 @@ export class Settings {
     head.append(h('p', 'eyebrow', `Stage ${index + 1} of ${GROUPS.length}`), title, h('p', 'about', group.about));
     this.setStatus(this.status);
 
-    const specs = this.schema.params.filter((s) => s.stage === group.id && s.key !== 'seed');
+    // A hidden setting, such as the hand edits, is part of the recipe but has no control here.
+    const specs = this.schema.params.filter((s) => s.stage === group.id && s.key !== 'seed' && !s.hidden);
     const fields = h('div', 'fields');
     for (const spec of specs.filter((s) => !s.advanced)) fields.append(this.param(spec));
     this.body.replaceChildren(head, fields);

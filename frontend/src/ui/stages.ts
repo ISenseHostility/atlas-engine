@@ -19,6 +19,8 @@ export interface ViewState {
   projection: 'equirect' | 'mollweide' | 'robinson';
   layer: string;
   season: 'annual' | 'A' | 'B';
+  /** The month picked on the scrubber, 0 to 11, or null for none. Picking one also sets the season to its half-year. */
+  month: number | null;
   exaggeration: number;
   hillshade: number;
   sunlight: number;
@@ -28,10 +30,16 @@ export interface ViewState {
   borders: boolean;
   /** Draw the roads between towns on top of the layer. */
   roads: boolean;
+  /** Draw the sea lanes between ports on top of the layer. */
+  lanes: boolean;
   /** Write the names of seas, ranges, rivers and other geography on the planet. */
   names: boolean;
   /** Pin the notable natural places: summits, volcanoes, trenches, falls and the like. */
   sights: boolean;
+  /** Pin the deposits: the named mines, coalfields and saltworks. */
+  deposits: boolean;
+  /** A dark night side with a sharp edge to the day, and the lights of the towns on it. */
+  night: boolean;
   /** Draw moving air on top of the layer. */
   flow: boolean;
   /** Draw the ocean currents on top of the layer. */
@@ -49,6 +57,7 @@ export const LAYERS: [string, string][] = [
   ['countries', 'Countries'],
   ['culture', 'Cultures'],
   ['population', 'Population'],
+  ['resources', 'Resources'],
   ['temperature', 'Temperature'],
   ['precipitation', 'Precipitation'],
   ['koppen', 'Climate zones'],
@@ -70,7 +79,10 @@ export interface Group {
   about: string;
 }
 
-/** The steps a person sees. Some cover two server stages. */
+/**
+ * The steps a person sees. Some cover two server stages. At start-up the list
+ * is cut down to the steps the server runs: see groupsFor().
+ */
 export const GROUPS: Group[] = [
   { id: 'supercontinent', title: 'Supercontinent', stages: ['supercontinent'], about: 'Lays one great landmass of old continental cores on an ocean world.' },
   { id: 'plates', title: 'Plates', stages: ['plates'], about: 'Splits the supercontinent along rifts and sets how each plate moves.' },
@@ -87,6 +99,12 @@ export const GROUPS: Group[] = [
     about: 'Scores how well people could settle and feed themselves on each piece of land, from its climate, water, terrain and biome.',
   },
   {
+    id: 'resources',
+    title: 'Resources',
+    stages: ['resources'],
+    about: 'Finds what the land holds: ores in the mountain belts and old shields, coal under wet lowlands, salt in closed basins and on dry coasts, good soil on floodplains and by volcanoes.',
+  },
+  {
     id: 'countries',
     title: 'Countries',
     stages: ['countries'],
@@ -96,6 +114,12 @@ export const GROUPS: Group[] = [
 ];
 
 export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => g.stages.includes(stage));
+
+/** The steps a server with these stages runs: an older one has no resources stage, and so no such step. */
+export const groupsFor = (stages: string[], all: Group[] = GROUPS): Group[] => all.filter((g) => g.stages.some((s) => stages.includes(s)));
+
+/** The layers a server with these stages can fill: the Resources layer needs the resources stage. */
+export const layersFor = (stages: string[]): [string, string][] => LAYERS.filter(([id]) => id !== 'resources' || stages.includes('resources'));
 
 const n = (v: string | number | undefined, digits = 0): string => (typeof v === 'number' ? v.toFixed(digits) : '–');
 /** Like n(), without a trailing ".0". */
@@ -122,6 +146,8 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
       return customBiomes ? 'Your rules table' : 'Built-in rules table';
     case 'habitability':
       return `Coast +${n(Number(p.coastBonus) * 100)}% · plate hazard −${n(Number(p.hazardPenalty) * 100)}%`;
+    case 'resources':
+      return `Abundance ${trim(p.resourceAbundance, 1)}×`;
     case 'countries':
       return `${n(p.countryCount)} countries · ${n(p.worldPopulation)} million people`;
     default:

@@ -1,6 +1,7 @@
-// Package export writes a finished world as a vector map: coastline, lakes,
-// countries, rivers, roads, towns and names, as GeoJSON for map software or
-// as SVG for a drawing program.
+// Package export writes a finished world as a vector map: land, coastline,
+// lakes, countries, rivers, roads, sea lanes, towns and their ports, sights,
+// deposits of ore, coal and salt, and names, as GeoJSON for map software or as
+// SVG for a drawing program.
 package export
 
 import (
@@ -91,7 +92,8 @@ func degrees(line []geo.Vec3) [][][2]float64 {
 	return vector.SplitAntimeridian(vector.LonLat(line))
 }
 
-// riverLine and roadLine give a stored polyline as parts in lon/lat degrees.
+// riverLine and roadLine give a stored polyline as parts in lon/lat degrees;
+// roadLine serves the sea lanes too.
 func riverLine(r world.River) [][][2]float64 {
 	line := make([][2]float64, len(r.Points))
 	for i, p := range r.Points {
@@ -106,4 +108,25 @@ func roadLine(r world.Road) [][][2]float64 {
 		line[i] = [2]float64{float64(p[0]), float64(p[1])}
 	}
 	return vector.SplitAntimeridian(line)
+}
+
+// townName is the name of the town at a site: the capitals in table order,
+// then the cities.
+func townName(co *world.Countries, site int) string {
+	n := len(co.Table)
+	switch {
+	case site >= 0 && site < n:
+		return co.Table[site].CapitalName
+	case site >= n && site < n+len(co.Cities):
+		return co.Cities[site-n].Name
+	}
+	return ""
+}
+
+// countryName is the name of a country by id, or "" for none.
+func countryName(co *world.Countries, id int) string {
+	if id >= 1 && id <= len(co.Table) {
+		return co.Table[id-1].Name
+	}
+	return ""
 }

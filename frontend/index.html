@@ -23,6 +23,13 @@
         <button id="copy-link" class="btn icon" type="button" aria-label="Copy a link to this planet" title="Copy a link to this planet" data-icon="link"></button>
         <p id="pill" class="pill" data-state="idle"><i></i><span id="pill-text"></span></p>
         <div class="topbar-actions">
+          <button id="find" class="btn" type="button" aria-controls="finder" title="Find a place by name ( / )"><span data-icon="search"></span><span class="btn-text">Find</span></button>
+          <div class="menu-wrap" id="preset-wrap">
+            <button id="presets" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="preset-menu" title="Start from a kind of world">
+              <span data-icon="shapes"></span><span class="btn-text">Presets</span><span data-icon="chevron"></span>
+            </button>
+            <div id="preset-menu" class="menu" role="menu" aria-label="Starting points" hidden></div>
+          </div>
           <button id="open" class="btn" type="button"><span data-icon="upload"></span><span class="btn-text">Open…</span></button>
           <div class="menu-wrap">
             <button id="save" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="save-menu">
@@ -52,14 +59,22 @@
         <i id="pin" hidden></i>
         <div id="stage-top">
           <div id="toolbar" role="toolbar" aria-label="View"></div>
-          <section id="probe" aria-label="Under the cursor" hidden></section>
+          <div class="stage-panels">
+            <section id="card" aria-label="Country" hidden></section>
+            <section id="ruler" aria-label="Measure between two towns" aria-live="polite" hidden></section>
+            <section id="editor" aria-label="Edit names and capitals" hidden></section>
+            <section id="probe" aria-label="Under the cursor" hidden></section>
+          </div>
         </div>
+        <div id="finder" role="search" aria-label="Find a place" hidden></div>
         <div id="dock">
           <div class="dock-row">
             <section id="legend" aria-label="Map key" hidden></section>
             <p id="status" role="status" aria-live="polite"></p>
             <div id="tools">
               <button id="key-toggle" class="btn icon" type="button" aria-label="Map key" title="Map key" aria-pressed="false" aria-controls="legend" data-icon="key"></button>
+              <button id="measure-toggle" class="btn icon" type="button" aria-label="Measure between two towns" title="Measure between two towns" aria-pressed="false" aria-controls="ruler" data-icon="ruler"></button>
+              <button id="edit-toggle" class="btn icon" type="button" aria-label="Edit names and capitals" title="Edit names and capitals" aria-pressed="false" aria-controls="editor" data-icon="pencil" hidden></button>
               <div id="zoom" role="group" aria-label="Zoom">
                 <button id="zoom-in" class="btn icon" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
                 <button id="zoom-out" class="btn icon" type="button" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>

@@ -96,7 +96,7 @@ func TestSpreadMeasuresDistance(t *testing.T) {
 	const limit = 3000.0
 	cost := infinite(g.N)
 	cost[0] = 0
-	spread(g, cost, nil, limit)
+	spread(g, geo.EarthRadiusKm, cost, nil, limit)
 	reached := 0
 	for i := 1; i < g.N; i++ {
 		direct := geo.Dist(g.Pos[0], g.Pos[i]) * geo.EarthRadiusKm
@@ -127,7 +127,7 @@ func TestSpreadMeasuresDistance(t *testing.T) {
 	open[blocked] = false
 	cost = infinite(g.N)
 	cost[0] = 100
-	spread(g, cost, open, limit)
+	spread(g, geo.EarthRadiusKm, cost, open, limit)
 	if !math.IsInf(cost[blocked], 1) {
 		t.Fatal("a closed cell was entered")
 	}

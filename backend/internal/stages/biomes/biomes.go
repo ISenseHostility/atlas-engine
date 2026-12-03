@@ -14,7 +14,6 @@ import (
 	"math/rand/v2"
 	"sync"
 
-	"planet/internal/geo"
 	"planet/internal/grid"
 	"planet/internal/hydro"
 	"planet/internal/par"
@@ -231,7 +230,7 @@ type Stage struct{}
 func (Stage) Name() string        { return "biomes" }
 func (Stage) Version() int        { return 3 }
 func (Stage) Deps() []string      { return []string{"erosion", "climate", "hydrology"} }
-func (Stage) ParamKeys() []string { return []string{"biomeTable"} }
+func (Stage) ParamKeys() []string { return []string{"planetRadius", "biomeTable"} }
 
 func tableFor(p pipeline.Params) []byte {
 	if len(p.BiomeTable) > 0 {
@@ -257,7 +256,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 	hy := in.Get("hydrology").(*world.Hydrology)
 	g := grid.Get(er.Level)
 	sea := float64(er.SeaLevel)
-	const metresPerKm = geo.EarthRadiusKm // gradient is per radian: ÷ radius in km gives m/km
+	metresPerKm := p.RadiusKm() // gradient is per radian: ÷ radius in km gives m/km
 
 	out := &world.Biomes{Level: er.Level, Biome: make([]uint8, g.N), Table: table.Defs(), Share: make([]float64, 256)}
 	par.For(g.N, func(lo, hi int) {

@@ -60,9 +60,9 @@ func put(img *image.NRGBA, px int, c rgb) {
 }
 
 // shade is a north-west hillshade factor per cell.
-func shade(g *grid.Grid, elev []float32) []float32 {
+func shade(g *grid.Grid, radiusKm float64, elev []float32) []float32 {
 	out := make([]float32, g.N)
-	const metresPerRadian = geo.EarthRadiusKm * 1000
+	metresPerRadian := radiusKm * 1000
 	par.For(g.N, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			gr := g.Gradient(elev, i).Scale(NormalExaggeration / metresPerRadian)
@@ -75,12 +75,21 @@ func shade(g *grid.Grid, elev []float32) []float32 {
 }
 
 // Preview renders a coloured thumbnail: hypsometric tints, or biome colours
-// when a biome layer is given. Lake and biome slices may be nil.
-func Preview(width, level int, elev []float32, sea float32, biome []uint8, table []world.BiomeDef, lake []uint8) []byte {
+// when a biome layer is given. Lake and biome slices may be nil. radiusKm is
+// the planet's radius, for the hillshade.
+func Preview(width, level int, radiusKm float64, elev []float32, sea float32, biome []uint8, table []world.BiomeDef, lake []uint8) []byte {
+	img, _ := paint(width, level, radiusKm, elev, sea, biome, table, lake)
+	b, _ := encode(img)
+	return b
+}
+
+// paint draws the world flat, as Preview shows it, and also says which
+// pixels are open water or lake.
+func paint(width, level int, radiusKm float64, elev []float32, sea float32, biome []uint8, table []world.BiomeDef, lake []uint8) (*image.NRGBA, []bool) {
 	g := grid.Get(level)
 	h := width / 2
 	lk := g.PixelLookup(width, h)
-	sh := shade(g, elev)
+	sh := shade(g, radiusKm, elev)
 	colors := map[int]rgb{}
 	for _, b := range table {
 		colors[b.ID] = hexColor(b.Color)
@@ -94,6 +103,7 @@ func Preview(width, level int, elev []float32, sea float32, biome []uint8, table
 		}
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, width, h))
+	water := make([]bool, width*h)
 	par.Do(h, func(y int) {
 		for x := 0; x < width; x++ {
 			px := y*width + x
@@ -106,12 +116,15 @@ func Preview(width, level int, elev []float32, sea float32, biome []uint8, table
 			case e < 0:
 				col = ramp(seaRamp, -e)
 				s = 1 + (s-1)*0.35
+				water[px] = true
 				if biome != nil && (biome[c] == 2 || biome[c] == 3) { // sea ice
 					col = palette[biome[c]]
+					water[px] = false
 				}
 			case lake != nil && lake[c] != 0:
 				col = rgb{0.27, 0.54, 0.79}
 				s = 1
+				water[px] = true
 			case biome != nil:
 				col = palette[biome[c]]
 			default:
@@ -120,13 +133,12 @@ func Preview(width, level int, elev []float32, sea float32, biome []uint8, table
 			put(img, px, rgb{col[0] * s, col[1] * s, col[2] * s})
 		}
 	})
-	b, _ := encode(img)
-	return b
+	return img, water
 }
 
 // DebugPNG renders any layer of a stage output with a fixed colour ramp, for
 // the command-line tool and for eyeballing a stage without the frontend.
-func DebugPNG(out pipeline.Output, layer string, width int, sea float32) ([]byte, error) {
+func DebugPNG(out pipeline.Output, radiusKm float64, layer string, width int, sea float32) ([]byte, error) {
 	if err := checkSize(width); err != nil {
 		return nil, err
 	}
@@ -141,7 +153,7 @@ func DebugPNG(out pipeline.Output, layer string, width int, sea float32) ([]byte
 		return nil, fmt.Errorf("layer %q is not available from this stage", layer)
 	}
 	if layer == "elevation" {
-		return Preview(width, src.info.Level, src.f, sea, nil, nil, nil), nil
+		return Preview(width, src.info.Level, radiusKm, src.f, sea, nil, nil, nil), nil
 	}
 	g := grid.Get(src.info.Level)
 	h := width / 2

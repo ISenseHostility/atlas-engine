@@ -3,7 +3,6 @@ package countries
 import (
 	"math"
 
-	"planet/internal/geo"
 	"planet/internal/pq"
 	"planet/internal/world"
 )
@@ -18,6 +17,8 @@ const (
 	// country.
 	cityShare    = 0.07
 	capitalShare = 0.03
+	// A port's people grow by up to this share with the quality of its harbour.
+	harbourGrowth = 0.3
 )
 
 // round3 rounds to three significant digits: a census of a made-up world is
@@ -30,9 +31,16 @@ func round3(v float64) float64 {
 	return math.Round(v/unit) * unit
 }
 
-// populate shares the world's people out over the scored land, then counts
-// them per country and gives every capital and city its share.
-func populate(l *land, s settings, out *world.Countries) {
+// census is what populate counts for the towns: the people on the land
+// each town draws on, by site, and the people of each country, by id.
+type census struct {
+	around, country []float64
+}
+
+// populate shares the world's people out over the scored land and counts
+// them per country. It returns what the towns draw on, for sizeTowns; nil
+// when nobody lives on the world.
+func populate(l *land, s settings, out *world.Countries) *census {
 	g := l.g
 	ids := out.Country
 	out.Density = make([]float32, g.N)
@@ -42,11 +50,11 @@ func populate(l *land, s settings, out *world.Countries) {
 		if l.water[i] || !l.scored[i] || !(l.score[i] > 0) {
 			continue
 		}
-		weight[i] = math.Pow(float64(l.score[i]), densityPower) * cellKm2(g, i)
+		weight[i] = math.Pow(float64(l.score[i]), densityPower) * l.cellKm2(i)
 		total += weight[i]
 	}
 	if !(total > 0) || !(s.people > 0) {
-		return
+		return nil
 	}
 	perWeight := s.people / total
 	people := make([]float64, g.N)
@@ -56,7 +64,7 @@ func populate(l *land, s settings, out *world.Countries) {
 			continue
 		}
 		people[i] = w * perWeight
-		out.Density[i] = float32(people[i] / cellKm2(g, i))
+		out.Density[i] = float32(people[i] / l.cellKm2(i))
 		out.Stats.PeakDensity = math.Max(out.Stats.PeakDensity, float64(out.Density[i]))
 		if id := ids[i]; id != world.CountryWater && id != world.CountryUnclaimed {
 			country[id] += people[i]
@@ -82,13 +90,7 @@ func populate(l *land, s settings, out *world.Countries) {
 
 	// Every settlement draws on the land nearer to it than to any other in
 	// the same country, measured over that country's own ground.
-	sites := make([]int32, 0, len(out.Table)+len(out.Cities))
-	for _, c := range out.Table {
-		sites = append(sites, c.Capital)
-	}
-	for _, c := range out.Cities {
-		sites = append(sites, c.Cell)
-	}
+	sites := siteCells(out)
 	nearest := make([]int32, g.N)
 	dist := make([]float64, g.N)
 	for i := range nearest {
@@ -113,7 +115,7 @@ func populate(l *land, s settings, out *world.Countries) {
 			if l.water[j] || ids[j] != ids[i] {
 				continue
 			}
-			d := dist[i] + float64(g.Dist[o+k])*geo.EarthRadiusKm
+			d := dist[i] + float64(g.Dist[o+k])*l.km
 			if d < dist[j] || (d == dist[j] && it.Tag < nearest[j]) {
 				dist[j], nearest[j] = d, it.Tag
 				heap.Push(pq.Item{Key: d, Idx: j, Tag: it.Tag})
@@ -126,11 +128,48 @@ func populate(l *land, s settings, out *world.Countries) {
 			around[k] += people[i]
 		}
 	}
+	return &census{around: around, country: country}
+}
+
+// sizeTowns gives every capital and city its people: a share of the land it
+// draws on, and for a capital of its whole country too. A city on ground rich
+// in ore, coal or salt grows with the pull of resources, and a port with the
+// quality of its harbour.
+func sizeTowns(l *land, s settings, out *world.Countries, c *census) {
+	if c == nil {
+		return
+	}
+	harbour := make([]float64, Sites(out))
+	for k := range harbour {
+		harbour[k] = -1
+	}
+	for _, p := range out.Ports {
+		harbour[p.Site] = p.Harbour
+	}
+	grow := func(v float64, site int) float64 {
+		if h := harbour[site]; h >= 0 {
+			v *= 1 + harbourGrowth*h
+		}
+		return round3(v)
+	}
 	n := len(out.Table)
 	for k := range out.Table {
-		out.Table[k].CapitalPopulation = round3(cityShare*around[k] + capitalShare*country[k+1])
+		out.Table[k].CapitalPopulation = grow(cityShare*c.around[k]+capitalShare*c.country[k+1], k)
 	}
 	for k := range out.Cities {
-		out.Cities[k].Population = round3(cityShare * around[n+k])
+		v := cityShare * c.around[n+k]
+		if s.pull > 0 && l.ore != nil {
+			v *= 1 + s.pull*l.richestAround(out.Cities[k].Cell)
+		}
+		out.Cities[k].Population = grow(v, n+k)
 	}
+}
+
+// richestAround is the highest wealth on a cell and its neighbours.
+func (l *land) richestAround(i int32) float64 {
+	w := l.wealth(i)
+	for _, j := range l.g.Neighbors(int(i)) {
+		w = math.Max(w, l.wealth(j))
+	}
+	return w
 }

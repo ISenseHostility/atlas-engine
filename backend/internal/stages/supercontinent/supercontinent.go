@@ -24,7 +24,7 @@ func (Stage) Name() string   { return "supercontinent" }
 func (Stage) Version() int   { return 1 }
 func (Stage) Deps() []string { return nil }
 func (Stage) ParamKeys() []string {
-	return []string{"seed", "importId", "tectonicLevel", "continentalPct", "cratonCount", "coastRoughness"}
+	return []string{"seed", "importId", "planetRadius", "tectonicLevel", "continentalPct", "cratonCount", "coastRoughness"}
 }
 
 func smoothstep(a, b, x float64) float64 {
@@ -222,7 +222,7 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		Elevation: make([]float32, g.N), Craton: make([]float32, g.N),
 	}
 	en := noise.New(rng.Derive(seed, "supercontinent/elevation"))
-	km := g.SpacingKm()
+	km := g.SpacingKm(p.RadiusKm())
 	par.For(g.N, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			if !land[i] {

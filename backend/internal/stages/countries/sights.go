@@ -82,13 +82,13 @@ func apart(l *land, cand []pin, n int, km float64, clear []int32, clearKm float6
 		}
 		ok := true
 		for _, k := range kept {
-			if geo.Dist(g.Pos[c.cell], g.Pos[k.cell])*geo.EarthRadiusKm < km {
+			if geo.Dist(g.Pos[c.cell], g.Pos[k.cell])*l.km < km {
 				ok = false
 				break
 			}
 		}
 		for _, o := range clear {
-			if ok && geo.Dist(g.Pos[c.cell], g.Pos[o])*geo.EarthRadiusKm < clearKm {
+			if ok && geo.Dist(g.Pos[c.cell], g.Pos[o])*l.km < clearKm {
 				ok = false
 			}
 		}
@@ -203,7 +203,7 @@ func findSights(l *land, speech *tongues, gy *geography, roads [][]int32) []worl
 			for _, p := range apart(l, of, n, volcanoApartKm, taken, volcanoClearKm) {
 				near := false
 				for _, f := range found {
-					near = near || geo.Dist(g.Pos[p.cell], g.Pos[f.cell])*geo.EarthRadiusKm < volcanoApartKm
+					near = near || geo.Dist(g.Pos[p.cell], g.Pos[f.cell])*l.km < volcanoApartKm
 				}
 				if !near {
 					found = append(found, p)
@@ -249,7 +249,7 @@ func findSights(l *land, speech *tongues, gy *geography, roads [][]int32) []worl
 		// A lake's surface is not known here, so a river that ends in one is left out.
 		if r := l.receiver[i]; r >= 0 && !l.isLake(r) {
 			if drop := float64(l.height[i] - l.height[r]); drop >= fallsDrop {
-				km := geo.Dist(g.Pos[i], g.Pos[r]) * geo.EarthRadiusKm
+				km := geo.Dist(g.Pos[i], g.Pos[r]) * l.km
 				falls = append(falls, pin{kind: world.SightWaterfall, cell: i, score: drop * math.Sqrt(q), form: "%s Falls",
 					note: fmt.Sprintf("%s comes down %s m in %s km here", river, whole(drop), whole(km))})
 			}
@@ -283,7 +283,7 @@ func findSights(l *land, speech *tongues, gy *geography, roads [][]int32) []worl
 		}
 		a, b := gy.spots[n.a], gy.spots[n.b]
 		straits = append(straits, pin{kind: world.SightStrait, cell: n.cell, score: math.Min(a.Size, b.Size), form: "Strait of %s",
-			note: fmt.Sprintf("about %s km wide · between the %s and the %s", whole(math.Max(n.widthKm, g.SpacingKm())), a.Name, b.Name)})
+			note: fmt.Sprintf("about %s km wide · between the %s and the %s", whole(math.Max(n.widthKm, g.SpacingKm(l.km))), a.Name, b.Name)})
 	}
 	add(apart(l, straits, maxStraits, sightClearKm, nil, 0))
 
@@ -380,11 +380,12 @@ func findSights(l *land, speech *tongues, gy *geography, roads [][]int32) []worl
 	for _, p := range pins {
 		if p.name == "" {
 			lg := speech.at(g, p.cell)
-			word := speech.names.unique(lg.root, lg)
+			word := speech.names.unique(speech.names.of(streamSight+sightStreams[p.kind], p.cell), lg.root, lg)
 			p.name = strings.Replace(p.form, "%s", word, 1)
 		}
 		lon, lat := geo.LonLat(g.Pos[p.cell])
-		out = append(out, world.Sight{Kind: p.kind, Name: p.name, Cell: p.cell, Lon: lon * deg, Lat: lat * deg, Note: p.note, Major: major[p.cell]})
+		out = append(out, world.Sight{Kind: p.kind, Key: sightKey(p.kind, p.cell), Name: p.name, Cell: p.cell,
+			Lon: lon * deg, Lat: lat * deg, Note: p.note, Major: major[p.cell]})
 	}
 	return out
 }

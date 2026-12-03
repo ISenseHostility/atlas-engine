@@ -301,7 +301,7 @@ func Read(r io.ReaderAt, size int64) (*World, *Manifest, error) {
 		if p.ID != i || !finite(p.Rate) || !finite(row.Axis.Len()) || !finite(row.Centroid.Len()) {
 			return nil, nil, fmt.Errorf("plate table row %d is invalid", i)
 		}
-		row.FillDerived()
+		row.FillDerived(man.Params.RadiusKm())
 		d.Table = append(d.Table, row)
 		omega[i] = row.Omega()
 	}

@@ -18,7 +18,7 @@ import (
 // monsoons and the flow around the ocean highs all fall out of that.
 const (
 	airDensity   = 1.2
-	coriolis2    = 1.4584e-4 // 2Ω, 1/s
+	coriolis2    = 1.4584e-4 // 2Ω of a 24-hour day, 1/s
 	windFriction = 2.5e-5    // 1/s over water
 	landDrag     = 1.5       // friction over land ÷ over water
 	maxWind      = 14.0      // m/s
@@ -50,6 +50,49 @@ type circulation struct {
 	rise  []float32
 	storm []float32
 	eddy  []float32 // 0…1: how strongly storms carry air poleward
+}
+
+// windCells is the number of wind cells per hemisphere: three on Earth
+// (Hadley, Ferrel, polar), more on a planet that spins faster or is larger,
+// fewer on a slow or small one. Always odd, 1…9.
+func windCells(dayHours, radiusKm float64) int {
+	v := 3 * (earthDay / dayHours) * (radiusKm / earthRadiusKm)
+	return max(1, min(9, 2*int(math.Round((v-1)/2))+1))
+}
+
+// foldBelt maps the distance from the thermal equator (0…90°) on a planet
+// with n wind cells per hemisphere to the place on Earth with the same
+// weather: 0…30 in the first cell, 60…90 in the last, and back and forth
+// between 30 and 60 in the cells between. Everything that reads the belts
+// (pressure, rising air, storms) reads this. Earth's three cells are left
+// exactly as they are.
+func foldBelt(x float64, n int) float64 {
+	if n == 3 {
+		return x
+	}
+	return foldCells(x, n)
+}
+
+func foldCells(x float64, n int) float64 {
+	w := 90 / float64(n)
+	c := int(math.Floor(x / w))
+	f := x/w - float64(c)
+	if c < 0 {
+		c, f = 0, 0
+	}
+	if c >= n {
+		c, f = n-1, 1
+	}
+	switch {
+	case c == 0: // also the only cell when n is 1
+		return 30 * f
+	case c == n-1:
+		return 60 + 30*f
+	case c%2 == 1:
+		return 30 + 30*f
+	default:
+		return 60 - 30*f
+	}
 }
 
 func beltPressure(x float64) float64 {
@@ -160,10 +203,10 @@ func zonalAt(tab *[zonalBins]float64, lat float64) float64 {
 }
 
 // windField builds one season's circulation from its sea-level temperature.
-func windField(g *grid.Grid, height []float32, land []bool, temp []float32, declDeg, monsoon float64) circulation {
+func windField(g *grid.Grid, pl planet, height []float32, land []bool, temp []float32, declDeg, monsoon float64) circulation {
 	tab := itczTable(g, land, declDeg)
 	c := circulation{wind: make([]geo.Vec3, g.N), rise: make([]float32, g.N), storm: make([]float32, g.N), eddy: make([]float32, g.N)}
-	const metresPerRadian = geo.EarthRadiusKm * 1000
+	metresPerRadian := pl.metres
 
 	// How much warmer each place is than its latitude, smoothed over roughly
 	// 600 km: the scale of a heat low, not of a single bay.
@@ -190,7 +233,7 @@ func windField(g *grid.Grid, height []float32, land []bool, temp []float32, decl
 	}
 
 	// x is the distance from the thermal equator in degrees, stretched so the
-	// pole stays at 90.
+	// pole stays at 90, then folded onto Earth's three cells.
 	belt := make([]float32, g.N)
 	pressure := make([]float32, g.N)
 	par.For(g.N, func(lo, hi int) {
@@ -202,6 +245,7 @@ func windField(g *grid.Grid, height []float32, land []bool, temp []float32, decl
 			if phi >= ic {
 				x = 90 * (phi - ic) / (90 - ic)
 			}
+			x = foldBelt(x, pl.cells)
 			belt[i] = float32(x)
 			pressure[i] = float32(beltPressure(x)) + thermal[i]
 		}
@@ -211,7 +255,7 @@ func windField(g *grid.Grid, height []float32, land []bool, temp []float32, decl
 		for i := lo; i < hi; i++ {
 			p := g.Pos[i]
 			grad := g.Gradient(pressure, i).Scale(1 / metresPerRadian) // Pa/m
-			f := coriolis2 * p.Z
+			f := pl.coriolis2 * p.Z
 			r := windFriction
 			if land[i] {
 				r *= landDrag

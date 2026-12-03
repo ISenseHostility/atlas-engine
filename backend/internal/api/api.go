@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -34,6 +35,7 @@ import (
 	"planet/internal/stages"
 	"planet/internal/stages/biomes"
 	"planet/internal/stages/climate"
+	"planet/internal/stages/countries"
 	"planet/internal/stages/habitability"
 	"planet/internal/world"
 )
@@ -51,9 +53,19 @@ type Server struct {
 	render singleflight.Group
 
 	importing chan struct{}
+	// Link pictures are drawn one world at a time, with a short line behind it.
+	picturing chan struct{}
+	pictures  atomic.Int32
 
 	// MaxUpload caps the size of an imported file in bytes.
 	MaxUpload int64
+	// PublicURL is where the site is reached from outside, such as
+	// "https://planet.example.org". A link's picture needs an absolute
+	// address; when this is empty it is taken from each request.
+	PublicURL string
+	// PictureTimeout is the longest a world may take to generate for a
+	// link's picture. What it finishes in that time stays cached.
+	PictureTimeout time.Duration
 	// OriginPatterns lists extra origins allowed to open the WebSocket
 	// (same-origin is always allowed).
 	OriginPatterns []string
@@ -64,7 +76,8 @@ func New(runner *pipeline.Runner, static fs.FS, logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
-	return &Server{runner: runner, static: static, log: logger, MaxUpload: 100 << 20, importing: make(chan struct{}, 1)}
+	return &Server{runner: runner, static: static, log: logger, MaxUpload: 100 << 20, importing: make(chan struct{}, 1),
+		picturing: make(chan struct{}, 1), PictureTimeout: time.Minute}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -82,13 +95,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/frames/{n}", s.frame)
 	mux.HandleFunc("GET /api/stages/{key}/rivers", s.rivers)
 	mux.HandleFunc("GET /api/stages/{key}/roads", s.roads)
+	mux.HandleFunc("GET /api/stages/{key}/route", s.route)
+	mux.HandleFunc("GET /api/preview.png", s.preview)
 	mux.HandleFunc("GET /api/export", s.export)
 	mux.HandleFunc("GET /api/export/heightmap", s.exportHeightmap)
 	mux.HandleFunc("GET /api/export/vector", s.exportVector)
 	mux.HandleFunc("POST /api/import", s.importFile)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "no such endpoint") })
 	if s.static != nil {
-		mux.Handle("/", http.FileServerFS(s.static))
+		files := http.FileServerFS(s.static)
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			// The page itself is filled in with what a link to it should show.
+			if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+				s.index(w, r)
+				return
+			}
+			files.ServeHTTP(w, r)
+		})
 	}
 	return mux
 }
@@ -131,6 +154,7 @@ func (s *Server) schema(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"params":   pipeline.Schema(),
 		"defaults": pipeline.Defaults(),
+		"presets":  pipeline.Presets(),
 		"stages":   s.runner.Pipeline().Order(),
 		"final":    stages.Final,
 		"engine":   planetfile.EngineVersion,
@@ -236,7 +260,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := map[string]any{"stage": e.Stage, "key": e.Key, "layers": render.Layers(e.Out),
-		"normalExaggeration": render.NormalExaggeration}
+		"normalExaggeration": render.NormalExaggeration, "radiusKm": e.Params.RadiusKm()}
 	frames := func(level int, fr []*world.Frame) map[string]any {
 		myr, sea := make([]float64, len(fr)), make([]float32, len(fr))
 		for i, f := range fr {
@@ -259,6 +283,8 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
 	case *world.Climate:
 		m["level"], m["stats"], m["koppen"] = o.Level, o.Stats, koppen.Classes
+		// 12 on the final pass, whose layers then include every month; 0 before erosion.
+		m["months"] = len(o.TempMonth)
 	case *world.Erosion:
 		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
 	case *world.Hydrology:
@@ -273,6 +299,8 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		m["level"], m["biomes"], m["stats"] = o.Level, o.Table, map[string]any{"sharePct": share}
 	case *world.Habitability:
 		m["level"], m["stats"] = o.Level, o.Stats
+	case *world.Resources:
+		m["level"], m["stats"], m["resources"] = o.Level, o.Stats, world.ResourceTable
 	case *world.Countries:
 		m["level"], m["countries"], m["stats"] = o.Level, o.Table, o.Stats
 		m["cities"] = o.Cities
@@ -286,6 +314,13 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		}
 		if o.Sights == nil {
 			m["sights"] = []world.Sight{}
+		}
+		m["ports"], m["deposits"] = o.Ports, o.Deposits
+		if o.Ports == nil {
+			m["ports"] = []world.Port{}
+		}
+		if o.Deposits == nil {
+			m["deposits"] = []world.Deposit{}
 		}
 	}
 	w.Header().Set("Cache-Control", immutable)
@@ -328,7 +363,7 @@ func (s *Server) layer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err, _ := s.render.Do(e.Key+"/"+name, func() (any, error) {
-		png, err := render.Render(e.Out, layer, size)
+		png, err := render.Render(e.Out, e.Params.RadiusKm(), layer, size)
 		if err == nil {
 			s.runner.Cache().PutLayer(e.Key, name, png)
 		}
@@ -412,6 +447,7 @@ func (s *Server) rivers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"rivers": rivers})
 }
 
+// roads serves the road network and the sea lanes of a finished world.
 func (s *Server) roads(w http.ResponseWriter, r *http.Request) {
 	e, ok := s.entry(w, r)
 	if !ok {
@@ -422,12 +458,42 @@ func (s *Server) roads(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "roads come from the countries stage")
 		return
 	}
-	roads := c.Roads
+	roads, lanes := c.Roads, c.Lanes
 	if roads == nil {
 		roads = []world.Road{}
 	}
+	if lanes == nil {
+		lanes = []world.Road{}
+	}
 	w.Header().Set("Cache-Control", immutable)
-	writeJSON(w, map[string]any{"roads": roads})
+	writeJSON(w, map[string]any{"roads": roads, "lanes": lanes})
+}
+
+// route finds the way by road and sea between two towns of a finished world.
+// Towns are numbered as the manifest lists them: the capitals, then the cities.
+func (s *Server) route(w http.ResponseWriter, r *http.Request) {
+	e, ok := s.entry(w, r)
+	if !ok {
+		return
+	}
+	c, ok := e.Out.(*world.Countries)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "routes come from the countries stage")
+		return
+	}
+	from, errFrom := strconv.Atoi(r.URL.Query().Get("from"))
+	to, errTo := strconv.Atoi(r.URL.Query().Get("to"))
+	if errFrom != nil || errTo != nil {
+		writeErr(w, http.StatusBadRequest, "from and to must be town numbers")
+		return
+	}
+	found, err := countries.FindRoute(c, from, to)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", immutable)
+	writeJSON(w, found)
 }
 
 var unsafeName = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
@@ -495,7 +561,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	if h, ok := get("hydrology").(*world.Hydrology); ok {
 		lake = h.Lake
 	}
-	wd.Preview = render.Preview(512, erosion.Level, erosion.Elevation, erosion.SeaLevel, biome, table, lake)
+	wd.Preview = render.Preview(512, erosion.Level, p.RadiusKm(), erosion.Elevation, erosion.SeaLevel, biome, table, lake)
 	var buf bytes.Buffer
 	if err := planetfile.Write(&buf, wd, s.runner.Pipeline().Keys(plain), q.Get("frames") == "1"); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -683,7 +749,8 @@ func (s *Server) importFile(w http.ResponseWriter, r *http.Request) {
 	keys := s.runner.Pipeline().Keys(p)
 	cache := s.runner.Cache()
 	g := grid.Get(man.SurfaceLevel)
-	er := &world.Erosion{Level: man.SurfaceLevel, Elevation: wd.Eroded, SeaLevel: wd.SeaLevel, Ocean: make([]uint8, g.N)}
+	er := &world.Erosion{Level: man.SurfaceLevel, Elevation: wd.Eroded, SeaLevel: wd.SeaLevel, Ocean: make([]uint8, g.N),
+		RadiusKm: p.RadiusKm()}
 	land := 0.0
 	for i, e := range wd.Eroded {
 		if e < wd.SeaLevel {

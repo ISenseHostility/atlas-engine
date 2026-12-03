@@ -16,7 +16,7 @@ export function capturePicture(canvas: HTMLCanvasElement, labels: ShownLabel[]):
   // The names are page text laid over the canvas: redraw each as it is styled there.
   const scale = canvas.width / Math.max(canvas.clientWidth, 1);
   ctx.textBaseline = 'top';
-  for (const { node, x, y } of labels) {
+  for (const { node, x, y, glyphs } of labels) {
     const style = getComputedStyle(node);
     const size = parseFloat(style.fontSize) || 12;
     const line = parseFloat(style.lineHeight) || size * 1.25;
@@ -29,6 +29,23 @@ export function capturePicture(canvas: HTMLCanvasElement, labels: ShownLabel[]):
     // The same dark halo the page gives the text; twice, to make it as dense.
     ctx.shadowColor = '#05080d';
     ctx.shadowBlur = 3 * scale;
+    if (glyphs) {
+      // A name that runs along a line: each letter where it stands, turned as it is turned there.
+      if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const g of glyphs) {
+        ctx.save();
+        ctx.translate(g.x * scale, g.y * scale);
+        ctx.rotate(g.angle);
+        ctx.fillText(g.text, 0, 0);
+        ctx.fillText(g.text, 0, 0);
+        ctx.restore();
+      }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      continue;
+    }
     const left = x * scale;
     const top = (y + (line - size) / 2) * scale;
     ctx.fillText(text, left, top);

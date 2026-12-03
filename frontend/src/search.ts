@@ -1,0 +1,173 @@
+// Finding a place by name. Every name on the planet is in the countries
+// stage's manifest; this builds one list of them and ranks it against what
+// was typed. Free of rendering, so it can be tested.
+
+import type { CityRow, CountryRow, CultureRow, DepositRow, FeatureRow, PlaceKind, PortRow, SightKind, SightRow } from './api/client';
+import { featureExtent, formatPeople, withPortFlags } from './countries';
+import { kmPerDegree } from './measure';
+import { depositNote } from './resources';
+import { formatWhole } from './ui/probe';
+
+export interface Found {
+  name: string;
+  /** What it is, in a few words: "Capital of Monora · port", "River · 1,240 km". */
+  detail: string;
+  /** Degrees. */
+  lon: number;
+  lat: number;
+  /** How large it is, in degrees of arc; 0 for a point such as a town. */
+  span: number;
+  /** For a country: its id, so its card can open. */
+  country?: number;
+  /** Lower comes first among equally good matches: countries before rivers before towns. */
+  rank: number;
+  /** Breaks ties within a rank: people, km² or metres, larger first. */
+  size: number;
+}
+
+export const PLACE_WORD: Record<PlaceKind, string> = {
+  ocean: 'Ocean',
+  sea: 'Sea',
+  lake: 'Lake',
+  river: 'River',
+  range: 'Mountain range',
+  desert: 'Desert',
+  island: 'Island',
+  continent: 'Continent',
+};
+
+export const SIGHT_WORD: Record<SightKind, string> = {
+  peak: 'Summit',
+  volcano: 'Volcano',
+  trench: 'Ocean trench',
+  waterfall: 'Waterfall',
+  canyon: 'Canyon',
+  strait: 'Strait',
+  pass: 'Mountain pass',
+  delta: 'River delta',
+  lake: 'Lake',
+};
+
+/** Where each kind stands among equally good matches. */
+const RANK = { country: 0, continent: 1, ocean: 1, sea: 2, range: 2, desert: 2, river: 2, lake: 3, island: 3, capital: 4, culture: 5, sight: 6, deposit: 7, city: 8, peak: 9 };
+
+export interface Named {
+  /** The planet's radius in km; Earth's when left out. It turns km into degrees of arc. */
+  radiusKm?: number;
+  countries?: CountryRow[];
+  cities?: CityRow[];
+  features?: FeatureRow[];
+  cultures?: CultureRow[];
+  sights?: SightRow[];
+  ports?: PortRow[];
+  deposits?: DepositRow[];
+}
+
+/** Every place with a name, in no particular order. */
+export function buildIndex(named: Named): Found[] {
+  const world = withPortFlags(named);
+  const countries = world.countries ?? [];
+  const byId = new Map(countries.map((c) => [c.id, c]));
+  const perDegree = kmPerDegree(world.radiusKm);
+  const out: Found[] = [];
+  const port = (has: boolean | undefined) => (has ? ' · port' : '');
+  for (const c of countries) {
+    out.push({
+      name: c.name,
+      detail: c.population > 0 ? `Country · ${formatPeople(c.population)} people` : 'Country',
+      lon: c.labelLon,
+      lat: c.labelLat,
+      span: (1.4 * Math.sqrt(Math.max(c.areaKm2, 0))) / perDegree,
+      country: c.id,
+      rank: RANK.country,
+      size: c.population,
+    });
+    out.push({ name: c.capital, detail: `Capital of ${c.name}${port(c.capitalPort)}`, lon: c.lon, lat: c.lat, span: 0, rank: RANK.capital, size: c.capitalPopulation });
+  }
+  for (const city of world.cities ?? []) {
+    const home = byId.get(city.country);
+    out.push({ name: city.name, detail: `${home ? `City in ${home.name}` : 'City'}${port(city.port)}`, lon: city.lon, lat: city.lat, span: 0, rank: RANK.city, size: city.population });
+  }
+  for (const f of world.features ?? []) {
+    const figure = f.kind === 'river' ? `${formatWhole(f.size)} km` : `${f.size >= 1e6 ? formatPeople(f.size) : formatWhole(f.size)} km²`;
+    out.push({ name: f.name, detail: `${PLACE_WORD[f.kind] ?? 'Place'} · ${figure}`, lon: f.lon, lat: f.lat, span: featureExtent(f, world.radiusKm), rank: RANK[f.kind] ?? 3, size: f.size });
+  }
+  const pinned = new Set<string>();
+  for (const s of world.sights ?? []) {
+    pinned.add(s.name);
+    out.push({ name: s.name, detail: `${SIGHT_WORD[s.kind] ?? 'Sight'} · ${s.note}`, lon: s.lon, lat: s.lat, span: 0, rank: RANK.sight, size: s.major ? 1 : 0 });
+  }
+  for (const d of world.deposits ?? []) {
+    out.push({ name: d.name, detail: `Deposit · ${depositNote(d, countries)}`, lon: d.lon, lat: d.lat, span: 0, rank: RANK.deposit, size: d.richness });
+  }
+  for (const c of countries) {
+    // A country's highest point is often a pinned summit already.
+    if (!c.peak || pinned.has(c.peak.name)) continue;
+    pinned.add(c.peak.name);
+    out.push({
+      name: c.peak.name,
+      detail: `Highest point of ${c.name} · ${formatWhole(c.peak.height)} m`,
+      lon: c.peak.lon,
+      lat: c.peak.lat,
+      span: 0,
+      rank: RANK.peak,
+      size: c.peak.height,
+    });
+  }
+  for (const culture of world.cultures ?? []) {
+    // A culture has no spot of its own: it is found in the largest country that speaks its language.
+    const homes = countries.filter((c) => c.culture === culture.id).sort((a, b) => b.population - a.population);
+    if (!homes.length) continue;
+    out.push({
+      name: culture.name,
+      detail: `Culture and language · ${formatPeople(culture.speakers)} speakers in ${homes.length} ${homes.length === 1 ? 'country' : 'countries'}`,
+      lon: homes[0].labelLon,
+      lat: homes[0].labelLat,
+      span: Math.sqrt(Math.max(culture.areaKm2, 0)) / perDegree,
+      rank: RANK.culture,
+      size: culture.speakers,
+    });
+  }
+  return out;
+}
+
+/** Lower case, without accents, so "monora" finds "Mónora". */
+export function fold(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/** How well a name answers what was typed: 0 the same, 1 starts with it, 2 a later word starts with it, 3 holds it; -1 not at all. */
+export function matchScore(name: string, query: string): number {
+  if (name === query) return 0;
+  if (name.startsWith(query)) return 1;
+  const at = name.indexOf(query);
+  if (at < 0) return -1;
+  return /[\s'’-]/.test(name[at - 1]) ? 2 : 3;
+}
+
+/** The best matches for what was typed, best first. */
+export function search(index: Found[], typed: string, limit = 8): Found[] {
+  const query = fold(typed);
+  if (!query) return [];
+  const hits: { found: Found; score: number }[] = [];
+  for (const found of index) {
+    const score = matchScore(fold(found.name), query);
+    if (score >= 0) hits.push({ found, score });
+  }
+  hits.sort((a, b) => a.score - b.score || a.found.rank - b.found.rank || b.found.size - a.found.size || a.found.name.localeCompare(b.found.name));
+  return hits.slice(0, limit).map((h) => h.found);
+}
+
+/**
+ * The scale to show a found place at, in screen pixels per degree: an area
+ * fills about half the shorter side of the view, a town or a sight is seen
+ * from close enough that its neighbours are named too.
+ */
+export function scaleFor(span: number, width: number, height: number): number {
+  if (span <= 0) return 14;
+  return Math.min(40, (0.5 * Math.min(width, height)) / span);
+}

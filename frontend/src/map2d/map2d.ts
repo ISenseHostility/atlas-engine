@@ -17,6 +17,12 @@ export class Map2D {
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10);
   /** Called when the central meridian changes, so overlays can re-project. */
   onMove: () => void = () => undefined;
+  /** With a night side, the star stands a quarter turn west of the middle of the map: day on the left, night on the right. */
+  night = false;
+  /** Solar declination in radians, set from the season. */
+  declination = 0;
+  /** A glide to a place, if one is under way. */
+  private flight: { lon: number; dLon: number; y0: number; y1: number; z0: number; z1: number; hop: number; start: number; ms: number } | null = null;
 
   constructor(private dom: HTMLElement, private uniforms: Uniforms) {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mapMaterial(uniforms));
@@ -49,6 +55,7 @@ export class Map2D {
     };
     this.dom.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
+      this.flight = null; // a hand on the map takes over
       down.set(e.pointerId, { x: e.clientX, y: e.clientY });
       measure();
       this.dom.setPointerCapture(e.pointerId);
@@ -85,6 +92,7 @@ export class Map2D {
       (e) => {
         if (!this.active) return;
         e.preventDefault();
+        this.flight = null;
         this.zoom = Math.max(1, Math.min(24, this.zoom * Math.exp(-e.deltaY * 0.0015)));
         this.clamp();
       },
@@ -106,8 +114,39 @@ export class Map2D {
     this.lon0 = ((((this.lon0 + by + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
   }
 
+  /**
+   * Slides the map until a place is in the middle of the view, gliding there.
+   * lon/lat in radians. With pixelsPerDegree the map also zooms to that scale.
+   */
+  flyTo(lon: number, lat: number, pixelsPerDegree?: number): void {
+    let dLon = lon - this.lon0;
+    dLon -= 2 * Math.PI * Math.round(dLon / (2 * Math.PI)); // the short way round
+    const y1 = project(this.projection, 0, lat)[1];
+    let z1 = this.zoom;
+    if (pixelsPerDegree) {
+      const [hw, hh] = extent(this.projection);
+      const whole = Math.max(hh, hw / (this.width / this.height)) * 1.03;
+      z1 = Math.max(1, Math.min(24, (pixelsPerDegree * 2 * whole * 180) / (Math.PI * this.height)));
+    }
+    const far = Math.min(1, Math.hypot(dLon, y1 - this.centerY) / Math.PI);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.flight = {
+      lon: this.lon0,
+      dLon,
+      y0: this.centerY,
+      y1,
+      z0: this.zoom,
+      z1,
+      // A long way is flown from further out.
+      hop: 0.9 * far,
+      start: performance.now(),
+      ms: still ? 0 : 600 + 500 * far,
+    };
+  }
+
   /** Zooms about the middle of the view: factor > 1 moves in. */
   zoomBy(factor: number): void {
+    this.flight = null;
     this.zoom = Math.max(1, Math.min(24, this.zoom * factor));
     this.clamp();
   }
@@ -126,6 +165,7 @@ export class Map2D {
 
   /** Back to the whole world, centred on the prime meridian. */
   reset(): void {
+    this.flight = null;
     this.zoom = 1;
     this.centerY = 0;
     this.lon0 = 0;
@@ -169,6 +209,23 @@ export class Map2D {
   }
 
   render(renderer: THREE.WebGLRenderer): void {
+    if (this.flight) {
+      const f = this.flight;
+      const t = f.ms > 0 ? Math.min(1, (performance.now() - f.start) / f.ms) : 1;
+      const e = t * t * (3 - 2 * t);
+      this.lon0 = f.lon;
+      this.turn(f.dLon * e);
+      this.zoom = Math.max(1, Math.exp(Math.log(f.z0) + (Math.log(f.z1) - Math.log(f.z0)) * e) / (1 + f.hop * Math.sin(Math.PI * e)));
+      this.centerY = f.y0 + (f.y1 - f.y0) * e;
+      this.clamp();
+      if (t >= 1) this.flight = null;
+      this.onMove();
+    }
+    if (this.night) {
+      const lon = this.lon0 - Math.PI / 2;
+      const c = Math.cos(this.declination);
+      (this.uniforms.uSun.value as THREE.Vector3).set(c * Math.sin(lon), Math.sin(this.declination), c * Math.cos(lon));
+    }
     const [hx, hy] = this.half();
     this.uniforms.uViewCenter.value.set(0, this.centerY);
     this.uniforms.uViewHalf.value.set(hx, hy);

@@ -4,12 +4,13 @@
 
 uniform sampler2D uElev;    // metres against the datum
 uniform sampler2D uNormal;  // world-space terrain normal (server axes), RGB
-uniform sampler2D uData;    // the selected scalar layer, in real units
+uniform sampler2D uData;    // the selected scalar layer, in real units; with uSnow, a month's temperature
 uniform sampler2D uCat;     // the selected category layer, id in R
 uniform sampler2D uVec;     // the selected vector layer: east, north, speed
 uniform sampler2D uMask;    // 0 land, 1 ocean, 2 lake
 uniform sampler2D uPalette; // 256×1: colour per category id; alpha 0 = draw as open water
 uniform sampler2D uBorder;  // the country layer: 0 water, 255 unclaimed land, else a country id
+uniform sampler2D uLights;  // lamplight for the night side, 0 to 1 in R
 
 uniform int uMode;          // 0 terrain, 1 biome, 2 temperature, 3 precipitation, 4 category, 5 flow, 6 sequential, 7 habitability, 8 population, 9 ice
 uniform float uHasNormal;
@@ -17,16 +18,21 @@ uniform float uHasMask;
 uniform float uLandOnly;    // mode 1: 1 = the layer has ids over the sea too, which are not drawn
 uniform float uSeaLevel;
 uniform vec2 uRange;        // value range for modes 6, 8 and 9
-uniform float uDataScale;   // half-year → year for precipitation
+uniform float uDataScale;   // half-year or month → year for precipitation
+uniform float uRadius;      // the planet's radius in metres
+uniform float uSnow;        // mode 0: 1 = draw the snow and sea ice of the month whose temperature is in uData
 uniform float uShade;       // hillshade strength
 uniform float uElevTexel;   // 1 / elevation texture width
 uniform float uNormalExag;
 uniform float uGraticule;
 uniform float uHighlight;   // category id to outline, -1 for none
 uniform float uBorders;     // 1 = draw country borders from uBorder
+uniform float uSelected;    // country id in uBorder to outline, -1 for none
+uniform vec3 uSun;          // unit vector toward the star, world space
+uniform float uSunAmount;   // globe: 0 = evenly lit, 1 = full day and night
+uniform float uNight;       // 1 = a dark night side with a sharp edge and the lights of the towns
 
 const float PI = 3.141592653589793;
-const float EARTH_RADIUS = 6371000.0;
 
 vec2 lonLatToUV(vec2 ll) {
   return vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI);
@@ -98,9 +104,9 @@ vec3 terrainNormal(vec2 uv, vec3 dir) {
   float e = uElevTexel;
   float cosLat = max(sqrt(max(1.0 - dir.y * dir.y, 0.0)), 0.05);
   float dEast = (texture2D(uElev, uv + vec2(e, 0.0)).r - texture2D(uElev, uv - vec2(e, 0.0)).r)
-                / (4.0 * PI * e * EARTH_RADIUS * cosLat);
+                / (4.0 * PI * e * uRadius * cosLat);
   float dNorth = (texture2D(uElev, uv - vec2(0.0, 2.0 * e)).r - texture2D(uElev, uv + vec2(0.0, 2.0 * e)).r)
-                 / (4.0 * PI * e * EARTH_RADIUS);
+                 / (4.0 * PI * e * uRadius);
   vec3 east = normalize(vec3(dir.z, 0.0, -dir.x) + vec3(1e-6, 0.0, 0.0));
   vec3 north = cross(dir, east);
   vec3 derived = normalize(dir - uNormalExag * (dEast * east + dNorth * north));
@@ -143,10 +149,11 @@ float lakeCover(vec2 uv) {
   return dot(w, vec4(greaterThan(ids, vec4(1.5))));
 }
 
-// A line around every area of the highlighted category. Eight points on a
-// ring two pixels out are tested: on a border about half of them fall inside.
-// x is the bright line, y the dark edge that keeps it readable on pale colours.
-vec2 highlightLine(vec2 uv) {
+// A line around every area with one id in a category texture. Eight points
+// on a ring two pixels out are tested: on a border about half of them fall
+// inside. x is the bright line, y the dark edge that keeps it readable on
+// pale colours.
+vec2 outline(sampler2D tex, vec2 uv, float id) {
   vec2 dx = dFdx(uv);
   vec2 dy = dFdy(uv);
   // Longitude wraps: the step across the antimeridian is the short way round.
@@ -155,7 +162,7 @@ vec2 highlightLine(vec2 uv) {
   float inside = 0.0;
   for (int i = 0; i < 8; i++) {
     float a = float(i) * (PI / 4.0) + 0.3;
-    inside += float(categoryAt(uCat, uv + 2.0 * (cos(a) * dx + sin(a) * dy)) == uHighlight);
+    inside += float(categoryAt(tex, uv + 2.0 * (cos(a) * dx + sin(a) * dy)) == id);
   }
   float edge = 1.0 - abs(inside / 4.0 - 1.0);
   return vec2(smoothstep(0.4, 0.9, edge), smoothstep(0.0, 0.5, edge));
@@ -210,8 +217,25 @@ vec4 shade(vec2 ll, vec3 dir) {
   vec3 terrain = water ? seaColor(-h) : (lake ? vec3(0.27, 0.54, 0.79) : landColor(h));
   vec3 color = terrain;
   float relief = 1.0; // how much hillshade this mode keeps
+  float frozen = 0.0; // how much of open water is under ice
 
-  if (uMode == 1) {
+  if (uMode == 0) {
+    if (uSnow > 0.5) {
+      // One month's snow and ice, from its temperature. Land whitens below
+      // 0 °C and is white at -8. The sea freezes over below -3 °C and is
+      // closed at -7: pack ice has a sharp edge, and a wide blend of white
+      // into deep blue reads as a grey shadow. A lake, being fresh water,
+      // freezes as the land does. The hillshade below still draws the relief.
+      float t = texture2D(uData, uv).r;
+      float cover = water ? 1.0 - smoothstep(-7.0, -3.0, t) : 1.0 - smoothstep(-8.0, 0.0, t);
+      if (water || lake) {
+        frozen = cover;
+        color = mix(color, vec3(0.84, 0.90, 0.95), 0.88 * cover);
+      } else {
+        color = mix(color, vec3(0.91, 0.93, 0.96), 0.85 * cover);
+      }
+    }
+  } else if (uMode == 1) {
     float id = categoryAt(uCat, uv);
     vec4 p = texture2D(uPalette, vec2((id + 0.5) / 256.0, 0.5));
     color = (p.a < 0.5 || (uLandOnly > 0.5 && water)) ? seaColor(max(-h, 0.0)) : p.rgb;
@@ -284,7 +308,7 @@ vec4 shade(vec2 ll, vec3 dir) {
     if (categoryAt(uCat, uv) != uHighlight) {
       color = mix(color, vec3(dot(color, vec3(0.299, 0.587, 0.114))), 0.5) * 0.5;
     }
-    vec2 line = highlightLine(uv);
+    vec2 line = outline(uCat, uv, uHighlight);
     color = mix(color, vec3(0.03, 0.05, 0.09), 0.6 * line.y);
     color = mix(color, vec3(1.0), line.x);
   }
@@ -298,6 +322,34 @@ vec4 shade(vec2 ll, vec3 dir) {
     color = mix(color, ink, 0.85 * line.x);
   }
 
+  if (uSelected >= 0.0) {
+    // The country whose card is open: an amber line around it, on every layer.
+    vec2 line = outline(uBorder, uv, uSelected);
+    color = mix(color, vec3(0.03, 0.05, 0.09), 0.7 * line.y);
+    color = mix(color, vec3(0.98, 0.72, 0.30), line.x);
+  }
+
   color = mix(color, vec3(1.0), 0.16 * graticule(ll));
-  return vec4(color, (water || lake) ? 1.0 : 0.0);
+  // Ice does not glint.
+  return vec4(color, (water || lake) ? 1.0 - frozen : 0.0);
+}
+
+// How much of the star's light a point gets, 0 on the night side to 1 by day.
+float daylight(vec3 dir) {
+  float facing = dot(dir, uSun);
+  return uNight > 0.5 ? smoothstep(-0.10, 0.14, facing) : smoothstep(-0.15, 0.35, facing);
+}
+
+// Day and night. Without uNight the far side is only dimmed, by uSunAmount.
+// With it the far side is dark, and the towns light up as dusk falls.
+vec3 sunlight(vec3 color, vec2 uv, vec3 dir) {
+  float day = daylight(dir);
+  if (uNight < 0.5) return color * mix(1.0, 0.22 + 0.78 * day, uSunAmount);
+  float gray = dot(color, vec3(0.299, 0.587, 0.114));
+  vec3 night = mix(vec3(gray), color, 0.5) * vec3(0.055, 0.075, 0.125);
+  float lamp = texture2D(uLights, uv).r;
+  // Amber where the lamps are few, near white in the heart of a city.
+  vec3 lamps = mix(vec3(1.0, 0.66, 0.30), vec3(1.0, 0.92, 0.74), lamp) * lamp * 1.35;
+  float dusk = 1.0 - smoothstep(-0.16, 0.02, dot(dir, uSun));
+  return mix(night, color, day) + lamps * dusk;
 }

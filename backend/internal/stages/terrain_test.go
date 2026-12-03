@@ -279,7 +279,7 @@ func TestWholePipelineIsDeterministic(t *testing.T) {
 	p.DriftSteps = 20
 	sum := func() []byte {
 		r := pipeline.NewRunner(stages.New(), pipeline.NewCache(1<<30), 1, nil)
-		if _, err := r.Compute(context.Background(), p, stages.Final); err != nil {
+		if err := computeAll(context.Background(), r, p); err != nil {
 			t.Fatal(err)
 		}
 		h := sha256.New()

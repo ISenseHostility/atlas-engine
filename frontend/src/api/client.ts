@@ -11,14 +11,25 @@ export interface ParamSpec {
   step: number;
   default: string | number;
   advanced?: boolean;
+  /** Never shown in the settings panel; it still belongs to the recipe and the link. */
+  hidden?: boolean;
   hint?: string;
 }
 
 export type Params = Record<string, string | number | unknown>;
 
+/** A starting point: settings that give a kind of world. Picking one puts every other setting back to its default. */
+export interface Preset {
+  id: string;
+  name: string;
+  about: string;
+  params: Record<string, string | number>;
+}
+
 export interface Schema {
   params: ParamSpec[];
   defaults: Params;
+  presets?: Preset[];
   stages: string[];
   final: string;
   engine: string;
@@ -61,11 +72,29 @@ export interface BiomeDef {
   color: string;
 }
 
+/** How much of each resource something holds. For a country: its share of the world's total, in percent. */
+export interface ResourceShares {
+  ore: number;
+  coal: number;
+  salt: number;
+  soil: number;
+}
+
 export interface CountryRow {
   id: number;
+  /** Stays the same for this country however its neighbours change; hand edits name it by this. */
+  key?: string;
   name: string;
   /** The capital's name. */
   capital: string;
+  /** The capital's own key. */
+  capitalKey?: string;
+  /** True when the capital has a harbour. */
+  capitalPort?: boolean;
+  /** True when the capital was put there by hand. */
+  pinned?: boolean;
+  /** Its share of the world's ore, coal, salt and good soil, percent. */
+  resources?: ResourceShares;
   /** Where the country's name stands: deep inside it, degrees. */
   labelLon: number;
   labelLat: number;
@@ -82,11 +111,45 @@ export interface CountryRow {
   capitalPopulation: number;
   /** The id of the culture whose language the country speaks, 0 for none. */
   culture: number;
+  /** The ids of the countries it shares a land border with, longest border first. */
+  neighbours?: number[];
+  /** True when it has no coast. */
+  landlocked?: boolean;
+  /** Its highest point. */
+  peak?: { key?: string; name: string; lon: number; lat: number; /** Metres above the sea. */ height: number; /** The mountain range it stands in, if that has a name. */ range?: string };
+  /** The named river that runs furthest through it. */
+  river?: { name: string; /** Km inside the country. */ km: number; /** Km in all. */ totalKm: number; lon: number; lat: number };
+}
+
+/** One stretch of a way between two towns: by road, or over the sea between two harbours. */
+export interface RouteLeg {
+  mode: 'road' | 'sea';
+  km: number;
+  /** lon°, lat° per vertex. */
+  points: [number, number][];
+}
+
+/** The way between two towns, by road and, where there are ports, by sea. */
+export interface Route {
+  /** False when nothing links them. */
+  found: boolean;
+  /** The whole way: roadKm + seaKm. */
+  km: number;
+  /** How much of it is road and how much sea. An older server sends neither: the way is all road then. */
+  roadKm?: number;
+  seaKm?: number;
+  /** The whole way, lon°, lat° per vertex. */
+  points: [number, number][];
+  /** The same way in stretches, each by road or by sea. */
+  legs?: RouteLeg[];
+  /** The towns passed on the way, by their number: the capitals in table order, then the cities. */
+  via: number[];
 }
 
 /** A people with a language of its own; several countries may share one. */
 export interface CultureRow {
   id: number;
+  key?: string;
   name: string;
   areaKm2: number;
   speakers: number;
@@ -97,6 +160,7 @@ export type SightKind = 'peak' | 'volcano' | 'trench' | 'waterfall' | 'canyon' |
 /** A notable natural place, pinned on the map. */
 export interface SightRow {
   kind: SightKind;
+  key?: string;
   name: string;
   lon: number;
   lat: number;
@@ -108,6 +172,7 @@ export interface SightRow {
 
 /** A settlement other than a capital. */
 export interface CityRow {
+  key?: string;
   name: string;
   lon: number;
   lat: number;
@@ -115,6 +180,48 @@ export interface CityRow {
   country: number;
   /** People in the city itself. */
   population: number;
+  /** True when it has a harbour. */
+  port?: boolean;
+}
+
+/** A town's harbour. */
+export interface PortRow {
+  /** The town's number, as in the route: the capitals in table order, then the cities. */
+  site: number;
+  /** Where the harbour lies, degrees. */
+  lon: number;
+  lat: number;
+  /** How good a harbour it is, 0 to 1. */
+  harbour: number;
+}
+
+export type DepositKind = 'ore' | 'coal' | 'salt';
+
+/** A named place where a resource is dug. */
+export interface DepositRow {
+  key: string;
+  kind: DepositKind;
+  /** What is dug there: iron, copper, gold, silver or tin for ore; else the kind. */
+  what: string;
+  name: string;
+  lon: number;
+  lat: number;
+  /** 0 to 1. */
+  richness: number;
+  /** The id of the country it lies in, 0 for none. */
+  country: number;
+  /** The ids of the two countries that both lie within reach of it. */
+  contested?: [number, number];
+  /** One line about it. */
+  note: string;
+}
+
+/** One kind of resource on the Resources layer. */
+export interface ResourceDef {
+  id: number;
+  key: string;
+  name: string;
+  color: string;
 }
 
 export type PlaceKind = 'ocean' | 'sea' | 'lake' | 'river' | 'range' | 'desert' | 'island' | 'continent';
@@ -122,11 +229,14 @@ export type PlaceKind = 'ocean' | 'sea' | 'lake' | 'river' | 'range' | 'desert' 
 /** A named piece of geography. */
 export interface FeatureRow {
   kind: PlaceKind;
+  key?: string;
   name: string;
   lon: number;
   lat: number;
   /** Area in km², or for a river its length in km. */
   size: number;
+  /** For a river or a range: the line its name runs along, lon°, lat° per vertex. */
+  path?: [number, number][];
 }
 
 /** One Köppen climate class. */
@@ -137,9 +247,15 @@ export interface KoppenClass {
   color: string;
 }
 
-/** One stretch of road: lon°, lat° per vertex. */
+/** One stretch of road or of sea lane: lon°, lat° per vertex. */
 export interface Road {
   points: [number, number][];
+}
+
+/** The roads between the towns and, from a server that lays them, the sea lanes between the ports. */
+export interface RoadNet {
+  roads: Road[];
+  lanes?: Road[];
 }
 
 export interface Manifest {
@@ -147,6 +263,10 @@ export interface Manifest {
   key: string;
   level: number;
   layers: LayerInfo[];
+  /** The planet's radius in km. An older server sends none: 6371 then. */
+  radiusKm?: number;
+  /** The final climate: 12 when it holds a temperature and a rain layer per month. */
+  months?: number;
   seaLevel?: number;
   normalExaggeration: number;
   plates?: PlateRow[];
@@ -158,6 +278,10 @@ export interface Manifest {
   features?: FeatureRow[];
   cultures?: CultureRow[];
   sights?: SightRow[];
+  ports?: PortRow[];
+  deposits?: DepositRow[];
+  /** The resources stage: the kinds its "resource" layer draws, ids 1 and up. */
+  resources?: ResourceDef[];
   koppen?: KoppenClass[];
 }
 
@@ -214,7 +338,8 @@ export const api = {
   cancel: (jobId: string) => fetch(`/api/jobs/${jobId}`, { method: 'DELETE' }),
   manifest: (key: string) => fetch(`/api/stages/${key}/manifest`).then((r) => unwrap<Manifest>(r)),
   rivers: (key: string) => fetch(`/api/stages/${key}/rivers`).then((r) => unwrap<{ rivers: River[] }>(r)),
-  roads: (key: string) => fetch(`/api/stages/${key}/roads`).then((r) => unwrap<{ roads: Road[] }>(r)),
+  roads: (key: string) => fetch(`/api/stages/${key}/roads`).then((r) => unwrap<RoadNet>(r)),
+  route: (key: string, from: number, to: number) => fetch(`/api/stages/${key}/route?from=${from}&to=${to}`).then((r) => unwrap<Route>(r)),
   heightmapURL: (key: string, size: number) => `/api/export/heightmap?key=${key}&size=${size}`,
   vectorURL: (key: string, format: 'svg' | 'geojson') => `/api/export/vector?key=${key}&format=${format}`,
   layerURL: (key: string, layer: string, size: number) => `/api/stages/${key}/layers/${layer}?size=${size}`,

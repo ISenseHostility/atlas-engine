@@ -577,7 +577,7 @@ func TestPlaceNamesLeaveCountryNamesAlone(t *testing.T) {
 	s.count, s.cities = 20, 60
 	caps, spacing := pickCapitals(l, s)
 	cities := pickCities(l, s, caps)
-	bare, _ := assemble(l, s, caps, cities, growCultures(l, s), spacing, 5, testRand(1))
+	bare, _ := assemble(l, s, caps, nil, cities, growCultures(l, s), spacing, 5, testRand(1))
 	if full := named(t, 1); !reflect.DeepEqual(allNames(bare), allNames(full)) {
 		t.Fatal("naming the geography changed the names of countries or cities")
 	}
