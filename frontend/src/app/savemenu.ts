@@ -1,0 +1,121 @@
+import { api } from '../api/client';
+import { atlasFileName, atlasURL, rasterize, visibleBounds } from '../atlas';
+import { capturePicture } from '../capture';
+import { createAtlasDialog } from '../ui/atlasdialog';
+import { attachMenu } from '../ui/menu';
+import type { App } from './app';
+import { download, el } from './dom';
+
+/** The Save menu: the world as a file, a picture, a heightmap, a map, an atlas page or a gazetteer. */
+export function setupSaveMenu(app: App): void {
+  const { schema, params, view, world, shown, manifest } = app;
+  const { setStatus } = app.status;
+  const { canvas, renderer, labelOverlay } = app.scene;
+
+  /** Saves what the planet view shows right now, names included, at twice the size it has on screen. */
+  async function savePicture(): Promise<void> {
+    if (!shown.elevation) {
+      setStatus('There is nothing to take a picture of yet. Press Generate first.');
+      return;
+    }
+    const ratio = renderer.getPixelRatio();
+    try {
+      renderer.setPixelRatio(Math.max(2, ratio));
+      app.scene.renderFrame();
+      const shot = capturePicture(canvas, labelOverlay.shown());
+      renderer.setPixelRatio(ratio);
+      const url = URL.createObjectURL(await shot);
+      const stem = String(params.seed).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'world';
+      download(url, `${stem}-${view.layer}.png`);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      renderer.setPixelRatio(ratio);
+      setStatus(`Could not save the picture: ${(err as Error).message}`, 'error');
+    }
+  }
+
+  // Save menu: the whole world, with or without the drift frames, or just the recipe.
+  const saveMenu = el<HTMLDivElement>('save-menu');
+  const saveItems = [...saveMenu.querySelectorAll<HTMLButtonElement>('[data-save]')];
+  const saving = attachMenu(el<HTMLButtonElement>('save'), saveMenu);
+  // Atlas print: a page drawn on the server, saved as it is or drawn into a PNG here.
+  const atlasDialog = createAtlasDialog(async ({ options, format }) => {
+    const stage = [...schema.stages].reverse().find((s) => manifest(s));
+    if (!stage || !manifest('countries')) {
+      setStatus('There is no finished world to print yet. Press Generate first.');
+      return;
+    }
+    const url = atlasURL(world.keys[stage], options);
+    if (format === 'svg') {
+      download(url);
+      setStatus('Drawing the atlas page…', 'info', 6);
+      return;
+    }
+    setStatus(`Drawing the atlas page at ${format} dpi…`);
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        let message = `the server answered ${resp.status}`;
+        try {
+          message = ((await resp.json()) as { error?: string }).error ?? message;
+        } catch {
+          // not JSON: keep the status
+        }
+        throw new Error(message);
+      }
+      const png = await rasterize(await resp.text(), format);
+      const href = URL.createObjectURL(png);
+      download(href, atlasFileName(String(params.seed), options, format));
+      window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+      setStatus('Atlas page saved.', 'info', 5);
+    } catch (err) {
+      setStatus(`Could not make the atlas page: ${(err as Error).message}.`, 'error');
+    }
+  });
+  for (const item of saveItems) {
+    item.addEventListener('click', () => {
+      saving.close();
+      const what = item.dataset.save ?? '';
+      const stage = [...schema.stages].reverse().find((s) => manifest(s));
+      if (what === 'picture') {
+        void savePicture();
+        return;
+      }
+      if (what === 'atlas') {
+        if (!stage || !manifest('countries')) {
+          setStatus('There is no finished world to print yet. Press Generate first.');
+          return;
+        }
+        atlasDialog.open({ bounds: visibleBounds(app.scene.pick, canvas.clientWidth, canvas.clientHeight), seed: String(params.seed) });
+        return;
+      }
+      if (what === 'gazetteer' || what === 'gazetteer-md') {
+        if (!stage || !manifest('countries')) {
+          setStatus('The gazetteer describes the countries. Generate the world through its countries first.');
+          return;
+        }
+        download(api.gazetteerURL(world.keys[stage], what === 'gazetteer' ? 'html' : 'md'));
+        setStatus('Writing the gazetteer…', 'info', 6);
+        return;
+      }
+      if (what === 'heightmap' || what === 'svg' || what === 'geojson') {
+        // These need the finished terrain; the map also the countries on it.
+        if (!stage || !manifest('erosion') || (what !== 'heightmap' && !manifest('countries'))) {
+          setStatus('There is no finished world to export yet. Press Generate first.');
+          return;
+        }
+        const key = world.keys[stage];
+        const size = Math.max(4096, view.textureSize);
+        download(what === 'heightmap' ? api.heightmapURL(key, size) : api.vectorURL(key, what));
+        setStatus(what === 'heightmap' ? `Rendering the heightmap, ${size} × ${size / 2}…` : 'Drawing the map…', 'info', 6);
+        return;
+      }
+      const kind = what === 'recipe' ? 'recipe' : 'full';
+      if (!stage || (kind === 'full' && !manifest('erosion'))) {
+        setStatus('There is no finished world to save yet. Press Generate first.');
+        return;
+      }
+      download(api.exportURL(world.keys[stage], kind, what === 'full-frames'));
+    });
+  }
+}

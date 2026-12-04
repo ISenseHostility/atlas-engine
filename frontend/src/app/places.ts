@@ -1,0 +1,148 @@
+import { api } from '../api/client';
+import { chartCaption, climateChartSVG } from '../climatechart';
+import { cardExtras, countryFacts } from '../countries';
+import { countryFaithText } from '../faiths';
+import { listTowns, type Town } from '../measure';
+import { buildIndex, scaleFor, search, type Found } from '../search';
+import { tradeRows } from '../trade';
+import { Card } from '../ui/card';
+import { Finder } from '../ui/finder';
+import type { App } from './app';
+import { RAD } from './constants';
+import { el } from './dom';
+
+export interface Places {
+  card: Card;
+  finder: Finder;
+  /** Turns the view to a place and, unless told not to, rings it and writes its name beside it. Degrees. */
+  showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark?: boolean): void;
+  /** Opens a country's card and outlines the country. fly also turns the view to it. */
+  openCountry(id: number, fly?: boolean): void;
+  closeCard(): void;
+  /** The capitals and cities of the world on screen. */
+  towns(): Town[];
+  /** A new world has other countries and other towns: what was picked on the old one is let go. */
+  forgetPlaces(): void;
+}
+
+/** The places of the world on screen: flying to one, a country's card, the towns and the search. */
+export function createPlaces(app: App): Places {
+  const { view, world, shown, measure, edit, canEdit, state, manifest, atPresent, dropPin } = app;
+  const { canvas, uniforms, globe, map } = app.scene;
+
+  /** Turns the view to a place and, unless told not to, rings it and writes its name beside it. Degrees. */
+  function showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark = true): void {
+    const w = canvas.clientWidth;
+    const hgt = canvas.clientHeight;
+    // An area is fitted into the view; a town is looked at from close by, or from where the view is if that is closer still.
+    const scale = span > 0 ? scaleFor(span, w, hgt) : Math.max(app.scene.scaleNow(), scaleFor(0, w, hgt));
+    if (view.view === 'globe') globe.flyTo(lonDeg * RAD, latDeg * RAD, scale);
+    else map.flyTo(lonDeg * RAD, latDeg * RAD, scale);
+    if (mark) {
+      state.pin = [lonDeg * RAD, latDeg * RAD];
+      state.pinLabel = name;
+    }
+    app.probe.queueProbe();
+  }
+
+  let names: { key: string; index: Found[] } | null = null;
+  /** Every name on this world, or null before the countries stage has run. */
+  function placeIndex(): Found[] | null {
+    const political = manifest('countries');
+    if (!political?.countries) return null;
+    if (names?.key !== political.key) names = { key: political.key, index: buildIndex(political) };
+    return names.index;
+  }
+
+  const card = new Card(el('card'), {
+    goTo: (spot) => showPlace(spot.lon, spot.lat, spot.name, 0),
+    openCountry: (id) => openCountry(id, true),
+    close: () => closeCard(),
+    rename: (what, id) => {
+      const thing = app.tools.namedNow()?.list.find((n) => (what === 'country' ? n.country === id : n.capitalOf === id));
+      if (!thing) return;
+      app.tools.setEditing(true);
+      if (edit.on) app.tools.pickThing(thing, what === 'capital' ? [thing.lon, thing.lat] : null);
+    },
+  });
+
+  /** Opens a country's card and outlines the country. fly also turns the view to it. */
+  function openCountry(id: number, fly = false): void {
+    // A card tells of a country of today; in an era of the past the map shows other states.
+    if (!atPresent()) return closeCard();
+    const political = manifest('countries');
+    const facts = political?.countries ? countryFacts(id, political.countries, political.cities, political.cultures, 5, cardExtras(political)) : null;
+    if (!facts) return closeCard();
+    const row = political!.countries!.find((r) => r.id === id);
+    card.show(facts, { country: canEdit && !!row?.key, capital: canEdit && !!row?.capitalKey }, api.flagURL(world.keys.countries, id, 72));
+    // The faith most of its people hold.
+    const faiths = manifest('faiths')?.faiths;
+    const faith = faiths ? countryFaithText(faiths.countries[id - 1], faiths.faiths) : null;
+    if (faith) card.addFacts([['Faith', faith[0], faith[1]]]);
+    // What it sells and buys, where the trade is worked out.
+    const trade = manifest('trade');
+    if (trade?.trade && trade.goods) {
+      const names = new Map(political!.countries!.map((r) => [r.id, r.name]));
+      card.addFacts(tradeRows(trade.trade.countries[id - 1], trade.goods, (c) => names.get(c) ?? ''));
+    }
+    // The climate of its capital, once the server has read it.
+    if (row) {
+      void app.probe.loadChart(row.lon, row.lat).then((chart) => {
+        if (chart && card.country === id) card.setClimate(climateChartSVG(chart, 240, 104, `Climate at ${row.capital}`), chartCaption(chart), row.capital);
+      });
+    }
+    // The outline is drawn from the country layer; when the shader does not hold it yet, the next redraw loads it.
+    if (shown.countryLayer) uniforms.uSelected.value = id;
+    else app.display.queueDisplay();
+    if (fly) {
+      const found = placeIndex()?.find((f) => f.country === id);
+      if (found) showPlace(found.lon, found.lat, found.name, found.span, false);
+    }
+  }
+
+  function closeCard(): void {
+    if (card.country === null) return;
+    card.hide();
+    uniforms.uSelected.value = -1;
+  }
+
+  let townList: { key: string; list: Town[] } | null = null;
+  function towns(): Town[] {
+    const political = manifest('countries');
+    if (!political?.countries) return [];
+    if (townList?.key !== political.key) townList = { key: political.key, list: listTowns(political.countries, political.cities ?? []) };
+    return townList.list;
+  }
+
+  /** A new world has other countries and other towns: what was picked on the old one is let go. */
+  function forgetPlaces(): void {
+    closeCard();
+    if (state.pinLabel) dropPin();
+    shown.countryLayer = false;
+    uniforms.uSelected.value = -1;
+    measure.ends = [];
+    measure.road = null;
+    if (measure.on) app.tools.paintRuler();
+    if (edit.target) app.tools.pickNothing();
+  }
+
+  const finder = new Finder(el('finder'), {
+    search: (typed) => {
+      const index = placeIndex();
+      return index && search(index, typed);
+    },
+    go: (found) => {
+      if (found.country !== undefined && !measure.on) {
+        // A country is marked by its outline and its card, not by a ring.
+        dropPin();
+        openCountry(found.country);
+        showPlace(found.lon, found.lat, found.name, found.span, false);
+      } else {
+        showPlace(found.lon, found.lat, found.name, found.span);
+      }
+    },
+  });
+  el('find').addEventListener('click', () => (finder.isOpen ? finder.close() : finder.open()));
+
+  return { card, finder, showPlace, openCountry, closeCard, towns, forgetPlaces };
+}

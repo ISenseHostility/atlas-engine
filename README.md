@@ -170,6 +170,8 @@ backend/
     web             the embedded frontend build (build tag `embed`)
   testdata/golden   per-stage output hashes for three fixed seeds
 frontend/src/
+  main.ts           starts the page: asks the server what it can do, makes the parts under app/, paints the first world
+  app               the page, a part to a file: what the parts share (app.ts), the picture and its overlays (scene), what each layer draws (layers) and its loading (display), the readout (probe), clicks, places and the search, the four tools (tools/), runs on the server (run), the controls, the top bar, the Save menu and the keys
   api               REST + WebSocket client, 16-bit PNG decoder
   shaders           shading.glsl (shared), projections.glsl, globe.vert/frag, map.frag
   globe map2d       the two views

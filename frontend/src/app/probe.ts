@@ -1,0 +1,226 @@
+import { api } from '../api/client';
+import { chartCaption, chartSpot, climateChartSVG, type ClimateChart } from '../climatechart';
+import { countryReadout, formatPeople, placeNear, sightNear } from '../countries';
+import { eraReadout, eraRows } from '../history';
+import { MONTHS } from '../months';
+import { HAZARD_KEYS, hazardReadout } from '../nature';
+import { depositNear, RESOURCE_KEYS, resourceReadout } from '../resources';
+import { sampleCategory, sampleScalar, type Layer } from '../textures';
+import { formatWhole, Probe } from '../ui/probe';
+import type { App } from './app';
+import { LIMITS, RAD, UNSCORED } from './constants';
+import { el } from './dom';
+
+/** The width of the layers the readout samples. */
+export const PROBE_SIZE = 1024; // plenty for a readout, and small to download
+/** The layers the readout samples, each loaded on its own after the picture. */
+export type ProbeData = {
+  temp: Layer | null;
+  rain: Layer | null;
+  rainScale: number;
+  /** 'mm/yr', or 'mm/month' when a month is read. */
+  rainUnit: string;
+  biome: Layer | null;
+  zone: Layer | null;
+  ice: Layer | null;
+  people: Layer | null;
+  culture: Layer | null;
+  score: Layer | null;
+  limit: Layer | null;
+  /** How much of each resource there is, 0 to 1; only loaded on the Resources layer. */
+  ore: Layer | null;
+  coal: Layer | null;
+  salt: Layer | null;
+  soil: Layer | null;
+  faith: Layer | null;
+  volcano: Layer | null;
+  earthquake: Layer | null;
+  cyclone: Layer | null;
+  flood: Layer | null;
+  eco: Layer | null;
+  country: Layer | null;
+  plate: Layer | null;
+  plateStage: string;
+  climateStage: string;
+};
+
+export interface ProbeReadout {
+  /** Reads the spot under the pointer, or at the pin, before the next frame. */
+  queueProbe(): void;
+  /** The chart of the final climate at a place, degrees; null where there is none. */
+  loadChart(lonDeg: number, latDeg: number): Promise<ClimateChart | null>;
+}
+
+/** The readout under the pointer or at the pin: what the layers say of one spot, and the year's climate there. */
+export function createProbe(app: App): ProbeReadout {
+  const { view, world, shown, state, manifest, historyNow, eraShown, atPresent, dropPin } = app;
+  const { canvas } = app.scene;
+
+  const probe = new Probe(el('probe'));
+  let pointer: { x: number; y: number } | null = null;
+
+  // ---- climate charts: the year at a place, asked of the server one place at a time ----
+  const charts = new Map<string, ClimateChart | null>();
+  const chartLoads = new Map<string, Promise<ClimateChart | null>>();
+  /** The chart of the final climate at a place, degrees; null where there is none (no months, or the server could not say). */
+  function loadChart(lonDeg: number, latDeg: number): Promise<ClimateChart | null> {
+    const key = world.keys.climate;
+    if (!key || manifest('climate')?.months !== MONTHS) return Promise.resolve(null);
+    const spot = `${key}/${chartSpot(lonDeg, latDeg)}`;
+    if (charts.has(spot)) return Promise.resolve(charts.get(spot)!);
+    let load = chartLoads.get(spot);
+    if (!load) {
+      load = api.climate(key, lonDeg, latDeg).then(
+        (c) => c,
+        () => null,
+      );
+      chartLoads.set(spot, load);
+      void load.then((c) => {
+        chartLoads.delete(spot);
+        // A few hundred charts are plenty to keep: the oldest go first.
+        if (charts.size > 500) charts.delete(charts.keys().next().value!);
+        charts.set(spot, c);
+      });
+    }
+    return load;
+  }
+  let chartTimer: number | undefined;
+  let chartWanted = '';
+  /** The chart for the readout: at once when it is known, else asked for once the pointer rests (undefined meanwhile). */
+  function probeChart(lonDeg: number, latDeg: number): ClimateChart | null | undefined {
+    const key = world.keys.climate;
+    if (!key || manifest('climate')?.months !== MONTHS) return null;
+    const spot = `${key}/${chartSpot(lonDeg, latDeg)}`;
+    if (charts.has(spot)) return charts.get(spot)!;
+    if (chartWanted !== spot) {
+      chartWanted = spot;
+      window.clearTimeout(chartTimer);
+      chartTimer = window.setTimeout(() => {
+        if (chartWanted === spot) void loadChart(lonDeg, latDeg).then(() => queueProbe());
+      }, 140);
+    }
+    return undefined;
+  }
+
+  function readProbe(): void {
+    const { elevation, sea } = shown;
+    const hovered = pointer ? app.scene.pick(pointer.x, pointer.y) : null;
+    const at = hovered ?? state.pin;
+    if (!at || !elevation) return probe.hide();
+    const [lon, lat] = at;
+    const rows: [string, string][] = [];
+    const height = sampleScalar(elevation, lon, lat) - sea;
+    rows.push([height >= 0 ? 'Height' : 'Depth', `${formatWhole(Math.abs(height))} m`]);
+    if (state.probeData.temp) rows.push(['Temperature', `${formatWhole(sampleScalar(state.probeData.temp, lon, lat))} °C`]);
+    if (state.probeData.rain) rows.push(['Rain', `${formatWhole(Math.max(0, sampleScalar(state.probeData.rain, lon, lat)) * state.probeData.rainScale)} ${state.probeData.rainUnit}`]);
+    if (state.probeData.biome) {
+      const id = sampleCategory(state.probeData.biome, lon, lat);
+      const biome = world.manifests.get('biomes')?.biomes?.find((b) => b.id === id);
+      if (biome) rows.push(['Biome', biome.name]);
+    }
+    if (state.probeData.zone && height >= 0) {
+      const id = sampleCategory(state.probeData.zone, lon, lat);
+      const zone = world.manifests.get(state.probeData.climateStage)?.koppen?.find((k) => k.id === id);
+      if (zone) rows.push(['Climate', `${zone.code} · ${zone.name}`]);
+    }
+    if (state.probeData.ice && height >= 0) {
+      const ice = sampleScalar(state.probeData.ice, lon, lat);
+      if (ice > 1) rows.push(['Ice', `${formatWhole(ice)} m thick`]);
+    }
+    if (state.probeData.score && state.probeData.limit && height >= 0) {
+      const id = sampleCategory(state.probeData.limit, lon, lat);
+      const factor = LIMITS.find((l) => l.id === id);
+      if (factor) {
+        const score = Math.min(1, Math.max(0, sampleScalar(state.probeData.score, lon, lat)));
+        rows.push(['Habitability', `${score.toFixed(2)} · limited by ${factor.name.toLowerCase()}`]);
+      } else if (id === UNSCORED.id) {
+        rows.push(['Habitability', 'not scored']);
+      }
+    }
+    if (height >= 0 && RESOURCE_KEYS.every((key) => state.probeData[key])) {
+      const amounts = Object.fromEntries(RESOURCE_KEYS.map((key) => [key, sampleScalar(state.probeData[key]!, lon, lat)]));
+      rows.push(['Resources', resourceReadout(amounts)]);
+    }
+    if (HAZARD_KEYS.every((key) => state.probeData[key])) {
+      const risk = Object.fromEntries(HAZARD_KEYS.map((key) => [key, sampleScalar(state.probeData[key]!, lon, lat)]));
+      rows.push(['Hazards', hazardReadout(risk)]);
+    }
+    if (state.probeData.faith && height >= 0) {
+      const id = sampleCategory(state.probeData.faith, lon, lat);
+      const faith = world.manifests.get('faiths')?.faiths?.faiths[id - 1];
+      if (faith && id > 0 && id < 255) rows.push(['Faith', faith.name]);
+    }
+    if (state.probeData.eco) {
+      const id = sampleCategory(state.probeData.eco, lon, lat);
+      const eco = world.manifests.get('nature')?.ecosystems?.find((d) => d.id === id);
+      if (eco) rows.push(['Ecosystem', eco.name]);
+    }
+    const era = eraShown();
+    const past = era !== null ? historyNow() : undefined;
+    if (state.probeData.country && height >= 0 && past) {
+      // The layer read is that of the era: its states, and their seats.
+      const text = eraReadout(past, era!, sampleCategory(state.probeData.country, lon, lat));
+      if (text) rows.push(['State', text]);
+      const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, eraRows(past, era!), []);
+      if (place) rows.push(['Seat', place.replace(/ · capital of /, ' · seat of ')]);
+    } else if (state.probeData.country && height >= 0) {
+      const political = world.manifests.get('countries');
+      const text = countryReadout(sampleCategory(state.probeData.country, lon, lat), political?.countries ?? []);
+      if (text) rows.push(['Country', text]);
+      const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.countries ?? [], political?.cities ?? []);
+      if (place) rows.push(['City', place]);
+    }
+    if (state.probeData.culture && height >= 0) {
+      const id = sampleCategory(state.probeData.culture, lon, lat);
+      const culture = world.manifests.get('countries')?.cultures?.find((c) => c.id === id);
+      rows.push(['Culture', culture ? `${culture.name} · ${formatPeople(culture.speakers)} speakers` : 'none']);
+    }
+    if (view.sights && state.frameIndex === null) {
+      const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
+      if (sight) rows.push(['Sight', sight]);
+    }
+    if (view.deposits && atPresent()) {
+      const political = world.manifests.get('countries');
+      const deposit = depositNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.deposits ?? [], political?.countries ?? []);
+      if (deposit) rows.push(['Deposit', deposit]);
+    }
+    if (state.probeData.people && height >= 0) {
+      const density = Math.max(0, sampleScalar(state.probeData.people, lon, lat));
+      rows.push(['People', `${density >= 10 ? formatWhole(density) : density.toFixed(density >= 1 ? 1 : 2)} per km²`]);
+    }
+    if (state.probeData.plate) {
+      const id = sampleCategory(state.probeData.plate, lon, lat);
+      const plate = world.manifests.get(state.probeData.plateStage)?.plates?.find((p) => p.id === id);
+      rows.push(['Plate', plate ? `${id} · ${plate.continental ? 'continental' : 'oceanic'}` : String(id)]);
+    }
+    probe.show(lon, lat, rows, !hovered);
+    // The year at this place, while the world on screen is the finished one.
+    const chart = state.frameIndex === null ? probeChart(lon / RAD, lat / RAD) : null;
+    if (chart === null) probe.setChart('', null);
+    else if (chart) probe.setChart(`${chart.lon},${chart.lat}`, climateChartSVG(chart), chartCaption(chart));
+  }
+
+  let probeQueued = false;
+  const queueProbe = () => {
+    if (probeQueued) return;
+    probeQueued = true;
+    requestAnimationFrame(() => {
+      probeQueued = false;
+      readProbe();
+    });
+  };
+  canvas.addEventListener('pointermove', (e) => {
+    pointer = e.pointerType === 'touch' ? null : { x: e.offsetX, y: e.offsetY };
+    queueProbe();
+  });
+  canvas.addEventListener('pointerleave', () => {
+    pointer = null;
+    queueProbe();
+  });
+  el('probe').addEventListener('click', () => {
+    dropPin();
+    queueProbe();
+  });
+
+  return { queueProbe, loadChart };
+}
