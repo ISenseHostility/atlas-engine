@@ -4,6 +4,7 @@ package stages
 import (
 	"planet/internal/pipeline"
 	"planet/internal/stages/biomes"
+	"planet/internal/stages/chronicle"
 	"planet/internal/stages/climate"
 	"planet/internal/stages/countries"
 	"planet/internal/stages/drift"
@@ -22,7 +23,7 @@ import (
 )
 
 // Final is the last stage of a full generation.
-const Final = "faiths"
+const Final = "chronicle"
 
 // New returns the pipeline in run order.
 func New() *pipeline.Pipeline {
@@ -44,5 +45,6 @@ func New() *pipeline.Pipeline {
 		trade.Stage{},
 		history.Stage{},
 		faiths.Stage{},
+		chronicle.Stage{},
 	)
 }

@@ -20,6 +20,27 @@ type Gazetteer struct {
 	Summary   []string
 	Countries []GazCountry
 	Faiths    []GazFaith
+	// Sections are further chapters about the whole world, after the
+	// countries and the faiths: its languages, its calendar, its past.
+	Sections []GazSection
+}
+
+// GazSection is one chapter of plain lines. A line may start with a name and
+// a colon: the name is then set in bold.
+type GazSection struct {
+	Title string
+	// Intro is a sentence under the title; "" for none.
+	Intro string
+	Lines []string
+}
+
+// splitLine parts a section's line into the name before its first ": " and
+// the rest; the name is "" when there is none.
+func splitLine(line string) (name, rest string) {
+	if k := strings.Index(line, ": "); k > 0 && k <= 48 {
+		return line[:k], line[k+2:]
+	}
+	return "", line
 }
 
 // GazCountry is one country's entry.
@@ -42,6 +63,10 @@ type GazCountry struct {
 	OtherFaiths       []string
 	Hazards           []string // "cyclones over 34% of its land"
 	Resources         string   // "3% of the world's ore, …"
+	// CapitalMeaning is what the capital's name says, "" for a mere sound.
+	CapitalMeaning string
+	// More are further lines, label and text, after the ones above.
+	More [][2]string
 }
 
 // GazClimate is the year at a capital.
@@ -127,7 +152,11 @@ func (c GazCountry) facts() [][2]string {
 			out = append(out, [2]string{label, text})
 		}
 	}
-	add("Capital", fmt.Sprintf("%s (%s people)", c.Capital, People(c.CapitalPopulation)))
+	capital := fmt.Sprintf("%s (%s people)", c.Capital, People(c.CapitalPopulation))
+	if c.CapitalMeaning != "" {
+		capital = fmt.Sprintf("%s, “%s” (%s people)", c.Capital, c.CapitalMeaning, People(c.CapitalPopulation))
+	}
+	add("Capital", capital)
 	add("People", People(c.Population))
 	land := Area(c.AreaKm2)
 	if c.Landlocked {
@@ -156,6 +185,9 @@ func (c GazCountry) facts() [][2]string {
 	add("Faith", faith)
 	add("Natural hazards", list(c.Hazards))
 	add("Resources", c.Resources)
+	for _, m := range c.More {
+		add(m[0], m[1])
+	}
 	return out
 }
 
@@ -196,6 +228,19 @@ func GazetteerMarkdown(g Gazetteer) []byte {
 		b.WriteString("\n## Faiths\n\n")
 		for _, f := range g.Faiths {
 			fmt.Fprintf(&b, "- **%s**: %s\n", f.Name, faithLine(f))
+		}
+	}
+	for _, s := range g.Sections {
+		fmt.Fprintf(&b, "\n## %s\n\n", s.Title)
+		if s.Intro != "" {
+			fmt.Fprintf(&b, "%s\n\n", s.Intro)
+		}
+		for _, line := range s.Lines {
+			if name, rest := splitLine(line); name != "" {
+				fmt.Fprintf(&b, "- **%s**: %s\n", name, rest)
+			} else {
+				fmt.Fprintf(&b, "- %s\n", line)
+			}
 		}
 	}
 	return []byte(b.String())
@@ -309,6 +354,21 @@ func GazetteerHTML(g Gazetteer) []byte {
 		b.WriteString("<section><h2>Faiths</h2><ul class=\"faiths\">")
 		for _, f := range g.Faiths {
 			fmt.Fprintf(&b, "<li><b>%s</b>: %s</li>", e(f.Name), e(faithLine(f)))
+		}
+		b.WriteString("</ul></section>\n")
+	}
+	for _, s := range g.Sections {
+		fmt.Fprintf(&b, "<section><h2>%s</h2>", e(s.Title))
+		if s.Intro != "" {
+			fmt.Fprintf(&b, "<p class=\"lede\">%s</p>", e(s.Intro))
+		}
+		b.WriteString("<ul class=\"faiths\">")
+		for _, line := range s.Lines {
+			if name, rest := splitLine(line); name != "" {
+				fmt.Fprintf(&b, "<li><b>%s</b>: %s</li>", e(name), e(rest))
+			} else {
+				fmt.Fprintf(&b, "<li>%s</li>", e(line))
+			}
 		}
 		b.WriteString("</ul></section>\n")
 	}

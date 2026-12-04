@@ -1,4 +1,5 @@
-import type { Route } from '../api/client';
+import type { JourneyProfile, Route } from '../api/client';
+import { profileSVG, seasonRows, seasonSVG } from '../journey';
 import { crowKm, formatKm, RADIUS_KM, routeRows, type Town } from '../measure';
 import { h } from './controls';
 import { ICONS } from './icons';
@@ -22,7 +23,7 @@ export class Ruler {
   }
 
   /** ends: the towns picked so far, none to two. names: the towns the way passes, in order. radiusKm: the planet's radius. */
-  show(ends: Town[], road: RoadAnswer | null, names: string[] = [], radiusKm = RADIUS_KM): void {
+  show(ends: Town[], road: RoadAnswer | null, names: string[] = [], radiusKm = RADIUS_KM, journey: JourneyProfile | null = null): void {
     const head = h('header', 'card-head');
     const title = h('h2', '', 'Measure');
     const close = h('button', 'card-close');
@@ -65,7 +66,22 @@ export class Ruler {
       if (road === 'loading' || road === null) row('By road', '…');
       else if (road === 'failed') row('By road', 'unknown', 'The server did not answer.');
       else for (const line of routeRows(road, straight, names)) row(...line);
+      if (journey && road && typeof road === 'object') for (const line of seasonRows(journey)) row(...line);
       parts.push(facts);
+      if (journey && road && typeof road === 'object') {
+        // The heights along the way, and under them the days the journey takes in each month.
+        const figure = h('figure', 'ruler-profile');
+        const heights = h('div');
+        heights.innerHTML = profileSVG(journey);
+        figure.append(h('h3', 'eyebrow', 'Heights along the way'), heights);
+        const bars = seasonSVG(journey);
+        if (bars) {
+          const year = h('div');
+          year.innerHTML = bars;
+          figure.append(h('h3', 'eyebrow', 'Days by month'), year, h('figcaption', '', 'Month 1 follows the northern spring equinox. Green is a clear road; other colours are snow, mud, heat, ice or storms.'));
+        }
+        parts.push(figure);
+      }
       const again = h('button', 'btn', 'Measure another');
       again.type = 'button';
       again.addEventListener('click', () => this.actions.restart());

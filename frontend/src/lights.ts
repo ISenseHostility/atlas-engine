@@ -45,6 +45,10 @@ export interface LightSources {
   countries: CountryRow[];
   cities: CityRow[];
   roads: Road[];
+  /** How brightly each country's lamps burn, by its id: 1 is the world's mean. A country not listed burns at 1. */
+  bright?: Map<number, number>;
+  /** The country layer, an id per pixel, which says whose lamps the countryside's are. */
+  owner?: Layer;
 }
 
 /** Draws the lamplight texture: equirectangular, north at the top, brightness in the red channel. */
@@ -57,15 +61,23 @@ export function lightsTexture(src: LightSources): THREE.DataTexture {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const image = ctx.createImageData(w, h);
   const values = src.people.values;
+  const bright = src.bright;
+  const owner = bright?.size ? src.owner : undefined;
+  const brightOf = (country: number) => bright?.get(country) ?? 1;
   if (values) {
     const sx = src.people.width / w;
     const sy = src.people.height / h;
+    const ox = owner ? owner.width / w : 0;
+    const oy = owner ? owner.height / h : 0;
     for (let y = 0; y < h; y++) {
       const row = Math.min(src.people.height - 1, Math.floor((y + 0.5) * sy)) * src.people.width;
+      const ownerRow = owner ? Math.min(owner.height - 1, Math.floor((y + 0.5) * oy)) * owner.width : 0;
       for (let x = 0; x < w; x++) {
         const density = values[row + Math.min(src.people.width - 1, Math.floor((x + 0.5) * sx))];
+        // A richer country burns more lamps and burns them brighter.
+        const k = owner?.bytes ? brightOf(owner.bytes[ownerRow + Math.min(owner.width - 1, Math.floor((x + 0.5) * ox))]) : 1;
         // Lamps two pixels across: single pixels would flicker as the planet turns.
-        const v = Math.round(255 * glow(density, src.peakDensity, speckle(x >> 1, y >> 1)));
+        const v = Math.min(255, Math.round(255 * k * glow(density * k, src.peakDensity, speckle(x >> 1, y >> 1))));
         const i = 4 * (y * w + x);
         image.data[i] = image.data[i + 1] = image.data[i + 2] = v;
         image.data[i + 3] = 255;
@@ -94,8 +106,10 @@ export function lightsTexture(src: LightSources): THREE.DataTexture {
   }
   ctx.stroke();
 
-  const town = (lon: number, lat: number, people: number, boost: number) => {
-    const r = townRadius(people) * boost;
+  const town = (lon: number, lat: number, people: number, boost: number, k: number) => {
+    // A town's glow is wider in a rich country and dimmer in a poor one.
+    const r = townRadius(people) * boost * (0.6 + 0.4 * k);
+    ctx.globalAlpha = Math.min(1, 0.25 + 0.75 * k);
     // Meridians close in toward the poles: a round town is a wide one on this map.
     const widen = 1 / Math.max(Math.cos((lat * Math.PI) / 180), 0.2);
     const y = py(lat);
@@ -116,8 +130,9 @@ export function lightsTexture(src: LightSources): THREE.DataTexture {
       ctx.restore();
     }
   };
-  for (const c of src.cities) town(c.lon, c.lat, c.population, 1);
-  for (const c of src.countries) town(c.lon, c.lat, c.capitalPopulation, 1.25);
+  for (const c of src.cities) town(c.lon, c.lat, c.population, 1, brightOf(c.country));
+  for (const c of src.countries) town(c.lon, c.lat, c.capitalPopulation, 1.25, brightOf(c.id));
+  ctx.globalAlpha = 1;
 
   const drawn = ctx.getImageData(0, 0, w, h).data;
   const red = new Uint8Array(w * h);

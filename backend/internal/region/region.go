@@ -58,7 +58,15 @@ type Region struct {
 	Lanes  []Line
 	Sights []Sight
 	Labels []Label
-	Stats  Stats
+	// What the region is furnished with (furnish.go): villages, the fields
+	// around every settlement (1 = farmland), the tracks from the villages
+	// to the towns and roads, and the bridges over the rivers. Empty for a
+	// world without countries.
+	Villages []Village
+	Farm     []uint8
+	Tracks   []Line
+	Bridges  []Bridge
+	Stats    Stats
 
 	countries *world.Countries
 	mu        sync.Mutex
@@ -121,6 +129,10 @@ type Stats struct {
 	Finer float64 `json:"finer"`
 	// WorldLandPct is the land share the world's own map gives this square.
 	WorldLandPct float64 `json:"worldLandPct"`
+	// What the region is furnished with: villages, km² of fields, bridges.
+	Villages int     `json:"villages"`
+	FarmKm2  float64 `json:"farmKm2"`
+	Bridges  int     `json:"bridges"`
 	// BiomePct is the share of the region each biome covers, by biome id.
 	BiomePct map[int]float64 `json:"biomePct"`
 }
@@ -128,7 +140,7 @@ type Stats struct {
 // SizeBytes is about what the region holds in memory.
 func (r *Region) SizeBytes() int64 {
 	n := int64(r.Size * r.Size)
-	b := n * (4*9 + 5)
+	b := n * (4*9 + 6)
 	r.mu.Lock()
 	for _, p := range r.pictures {
 		b += int64(len(p))
@@ -390,6 +402,8 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	r.figures(g, q)
 	r.findSights(g, w, rec, q)
 	r.placeWorld(w)
+	progress(0.96, "furnishing the land")
+	r.furnish(w, q)
 	progress(1, "done")
 	return r, ctx.Err()
 }

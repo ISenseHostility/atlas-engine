@@ -91,6 +91,8 @@ export interface CountryRow {
   name: string;
   /** The capital's name. */
   capital: string;
+  /** What the capital's name says in its language, when it says something. */
+  capitalMeaning?: string;
   /** The capital's own key. */
   capitalKey?: string;
   /** True when the capital has a harbour. */
@@ -120,7 +122,7 @@ export interface CountryRow {
   /** True when it has no coast. */
   landlocked?: boolean;
   /** Its highest point. */
-  peak?: { key?: string; name: string; lon: number; lat: number; /** Metres above the sea. */ height: number; /** The mountain range it stands in, if that has a name. */ range?: string };
+  peak?: { key?: string; name: string; meaning?: string; lon: number; lat: number; /** Metres above the sea. */ height: number; /** The mountain range it stands in, if that has a name. */ range?: string };
   /** The named river that runs furthest through it. */
   river?: { name: string; /** Km inside the country. */ km: number; /** Km in all. */ totalKm: number; lon: number; lat: number };
 }
@@ -150,6 +152,27 @@ export interface Route {
   via: number[];
 }
 
+/** A journey between two towns: the heights along the way, what it passes, and the days it takes month by month. */
+export interface JourneyProfile {
+  found: boolean;
+  km: number;
+  roadKm: number;
+  seaKm: number;
+  /** Points along the way; h is metres above the sea, 0 at sea. */
+  samples: { km: number; h: number; biome: number; sea?: boolean; lon: number; lat: number }[];
+  /** Towns ("town"), the highest point ("top") and rivers ("river"), in order. */
+  marks: { km: number; kind: string; name: string; h: number }[];
+  climbM: number;
+  dropM: number;
+  highestM: number;
+  /** With nothing in the way but the hills. */
+  fairDays: number;
+  /** Twelve, the first the month after the northern spring equinox; null where the climate has no months. */
+  months: { days: number; note?: string; closed?: boolean }[] | null;
+  best: number;
+  worst: number;
+}
+
 /** A people with a language of its own; several countries may share one. */
 export interface CultureRow {
   id: number;
@@ -157,6 +180,29 @@ export interface CultureRow {
   name: string;
   areaKm2: number;
   speakers: number;
+  /** The hearth it spread from, degrees. */
+  lon?: number;
+  lat?: number;
+  /** The language family it belongs to, 1 and up; 0 or missing on an older server. */
+  family?: number;
+  /** The culture it branched from, 0 for the family's homeland, and how long ago. */
+  parent?: number;
+  splitYearsAgo?: number;
+}
+
+/** A language family: cultures whose languages come from one proto-language. */
+export interface FamilyRow {
+  id: number;
+  name: string;
+  /** The culture the others branched from, and all of them in the order they branched. */
+  homeland: number;
+  cultures: number[];
+}
+
+/** One root of a language and the idea it stands for. */
+export interface Word {
+  root: string;
+  means: string;
 }
 
 export type SightKind = 'peak' | 'volcano' | 'trench' | 'waterfall' | 'canyon' | 'strait' | 'pass' | 'delta' | 'lake';
@@ -172,6 +218,8 @@ export interface SightRow {
   note: string;
   /** The greatest of its kind: shown from far out. */
   major: boolean;
+  /** What its name says in its language, when it says something. */
+  meaning?: string;
 }
 
 /** A settlement other than a capital. */
@@ -186,6 +234,10 @@ export interface CityRow {
   population: number;
   /** True when it has a harbour. */
   port?: boolean;
+  /** What its name says in its language, when it says something. */
+  meaning?: string;
+  /** True when the town was put there by hand. */
+  placed?: boolean;
 }
 
 /** A town's harbour. */
@@ -218,6 +270,8 @@ export interface DepositRow {
   contested?: [number, number];
   /** One line about it. */
   note: string;
+  /** What its name says in its language, when it says something. */
+  meaning?: string;
 }
 
 /** One kind of resource on the Resources layer. */
@@ -248,6 +302,121 @@ export interface CountryFaith {
   faith: number;
   pct: number;
   others: number[];
+}
+
+/** One state's hold on a town, in years ago; toYearsAgo is 0 for a hold that lasts to the present. */
+export interface Holder {
+  polity: number;
+  name: string;
+  fromYearsAgo: number;
+  toYearsAgo: number;
+}
+
+/** How one of today's countries came to be. */
+export interface Lineage {
+  country: number;
+  foundedYearsAgo: number;
+  /** "dawn", "rise", "split" or "collapse". */
+  origin: string;
+  /** The polity it came out of, 0 for none. */
+  parent: number;
+  parentName?: string;
+  /** Who has held its capital, the oldest first. */
+  seat: Holder[];
+  /** The other states that have held its land, most first. */
+  rulers: string[];
+  /** Its largest share of all the land, when, and its share today, percent. */
+  peakPct: number;
+  peakYearsAgo: number;
+  nowPct: number;
+  text: string;
+  events: { era: number; yearsAgo: number; kind: string; text: string; lon: number; lat: number }[];
+}
+
+/** What a town has been through. */
+export interface TownPast {
+  name: string;
+  lon: number;
+  lat: number;
+  country: number;
+  foundedYearsAgo: number;
+  /** It stood when the chronicle begins. */
+  ancient?: boolean;
+  holders: Holder[];
+  seatOf?: string[];
+  /** Indices into the chronicle's disasters. */
+  disasters?: number[];
+  /** The faith whose holy city it is. */
+  holy?: number;
+  text: string;
+  storied: number;
+}
+
+export interface Disaster {
+  kind: string;
+  /** The era whose events it is told with. */
+  era: number;
+  yearsAgo: number;
+  province: number;
+  town: string;
+  lon: number;
+  lat: number;
+  polity: number;
+  severity: number;
+  reached?: number[];
+  text: string;
+  ruin: number;
+}
+
+export interface Ruin {
+  kind: string;
+  name: string;
+  lon: number;
+  lat: number;
+  province: number;
+  yearsAgo: number;
+  note: string;
+}
+
+export interface HolyPlace {
+  faith: number;
+  /** "city", or the kind of sight it is. */
+  kind: string;
+  name: string;
+  lon: number;
+  lat: number;
+  province: number;
+  site: number;
+  note: string;
+  lost?: boolean;
+}
+
+export interface PilgrimRoute {
+  faith: number;
+  from: string;
+  to: string;
+  km: number;
+  seaKm: number;
+  points: [number, number][];
+}
+
+export interface CultureMonths {
+  culture: number;
+  names: { name: string; meaning: string }[];
+}
+
+/** The chronicle stage: the history tied to the map of today. */
+export interface ChronicleData {
+  /** By country id - 1. */
+  lineage: Lineage[];
+  /** By province, as the history has them. */
+  towns: TownPast[];
+  disasters: Disaster[];
+  ruins: Ruin[];
+  holy: HolyPlace[];
+  routes: PilgrimRoute[];
+  months: CultureMonths[];
+  tides: { site: number; name: string; lon: number; lat: number; rangeM: number }[];
 }
 
 export interface FaithsData {
@@ -284,12 +453,58 @@ export interface CountryTrade {
   imports: GoodAmount[];
   partners: number[];
   balance: number;
+  /** How well off its people are: an index with the world's mean at 100. Missing on an older server. */
+  wealth?: number;
+  /** What crosses it on its way between two others, in percent of each good's world output, summed. */
+  transit?: number;
+}
+
+/** What the trade means to one town. Towns come by site: the capitals in table order, then the cities. */
+export interface TownTrade {
+  site: number;
+  country: number;
+  name: string;
+  lon: number;
+  lat: number;
+  capital?: boolean;
+  port?: boolean;
+  /** What passes through it, in percent of each good's world output, summed; and the good it handles most of. */
+  traffic: number;
+  good?: string;
+  /** The town's own wealth index. */
+  wealth: number;
+  /** One of the busiest market towns of the world. */
+  hub?: boolean;
 }
 
 export interface TradeData {
   flows: { from: number; to: number; good: string; amount: number }[];
   links: TradeLink[];
   countries: CountryTrade[];
+  /** Missing on an older server. */
+  towns?: TownTrade[];
+}
+
+/** One moon: how long it takes to go round, in the planet's own days and in hours; how heavy it is beside the first; its tide beside that of Earth's Moon. */
+export interface Moon {
+  days: number;
+  hours: number;
+  size: number;
+  tide: number;
+}
+
+/** How the planet's people can count time, and how strong its tides are (Earth: 1.46). */
+export interface Calendar {
+  dayHours: number;
+  yearHours: number;
+  /** The planet's own days in a year. */
+  yearDays: number;
+  moons: Moon[];
+  /** Whole months in a year, how long one is, and the days of the year left over. */
+  months: number;
+  monthDays: number;
+  oddDays: number;
+  tide: number;
 }
 
 /** One class on the Hazards or the Ecosystems layer. */
@@ -314,6 +529,8 @@ export interface FeatureRow {
   size: number;
   /** For a river or a range: the line its name runs along, lon°, lat° per vertex. */
   path?: [number, number][];
+  /** What its name says in its language, when it says something. */
+  meaning?: string;
 }
 
 /** One Köppen climate class. */
@@ -424,6 +641,9 @@ export interface Manifest {
   cities?: CityRow[];
   features?: FeatureRow[];
   cultures?: CultureRow[];
+  /** The language families, and each culture's words by culture id - 1. */
+  families?: FamilyRow[];
+  glossaries?: Word[][];
   sights?: SightRow[];
   ports?: PortRow[];
   deposits?: DepositRow[];
@@ -431,10 +651,14 @@ export interface Manifest {
   resources?: ResourceDef[];
   /** The nature stage: the classes of its "hazard" and "ecosystem" layers, ids 1 and up. */
   hazards?: NatureDef[];
+  /** The nature stage: the moons and the calendar. Missing on an older server. */
+  calendar?: Calendar;
   /** The trade stage: its goods, and who sells what to whom. */
   goods?: TradeGood[];
   /** The faiths stage: one layer per era ("faith00"…), the last the present. */
   faiths?: FaithsData;
+  /** The chronicle stage. Missing on an older server. */
+  chronicle?: ChronicleData;
   trade?: TradeData;
   ecosystems?: NatureDef[];
   koppen?: KoppenClass[];
@@ -496,7 +720,14 @@ export interface RegionData {
   lanes: [number, number][][];
   sights: (RegionPlace & { kind: string; note: string; fine?: boolean; major?: boolean })[];
   labels: (RegionPlace & { kind: string })[];
+  /** What the region is furnished with; missing on an older server. */
+  villages?: (RegionPlace & { country?: string; population: number })[];
+  tracks?: [number, number][][];
+  bridges?: { x: number; y: number; track?: boolean; flow: number }[];
   stats: {
+    villages?: number;
+    farmKm2?: number;
+    bridges?: number;
     landPct: number;
     worldLandPct: number;
     highest: number;
@@ -551,6 +782,9 @@ export interface Explored {
   thumb: string;
 }
 
+/** The notes on the planet, for an export: no stage reads them, so the server has only what it is told here. */
+const notesQuery = (notes: string): string => (notes ? `&notes=${encodeURIComponent(notes)}` : '');
+
 export const api = {
   schema: () => fetch('/api/schema').then((r) => unwrap<Schema>(r)),
   plan: (params: Params) => post<Plan>('/api/plan', params),
@@ -571,14 +805,16 @@ export const api = {
   /** The flag of a country (countries stage key) or of a state of the history (history stage key), as SVG. */
   flagURL: (key: string, id: number, width = 120) => `/api/stages/${key}/flags/${id}.svg?w=${width}`,
   route: (key: string, from: number, to: number) => fetch(`/api/stages/${key}/route?from=${from}&to=${to}`).then((r) => unwrap<Route>(r)),
+  /** The journey between two towns: heights, marks and days by month. Missing on an older server. */
+  profile: (key: string, from: number, to: number) => fetch(`/api/stages/${key}/profile?from=${from}&to=${to}`).then((r) => unwrap<JourneyProfile>(r)),
   heightmapURL: (key: string, size: number) => `/api/export/heightmap?key=${key}&size=${size}`,
   vectorURL: (key: string, format: 'svg' | 'geojson') => `/api/export/vector?key=${key}&format=${format}`,
   /** The world as a book of its countries. */
-  gazetteerURL: (key: string, format: 'html' | 'md') => `/api/export/gazetteer?key=${key}&format=${format}`,
+  gazetteerURL: (key: string, format: 'html' | 'md', notes = '') => `/api/export/gazetteer?key=${key}&format=${format}${notesQuery(notes)}`,
   layerURL: (key: string, layer: string, size: number) => `/api/stages/${key}/layers/${layer}?size=${size}`,
   frameURL: (key: string, n: number, layer: string) => `/api/stages/${key}/frames/${n}?layer=${layer}`,
-  exportURL: (key: string, kind: 'full' | 'recipe', frames: boolean) =>
-    `/api/export?key=${key}&kind=${kind}${frames ? '&frames=1' : ''}`,
+  exportURL: (key: string, kind: 'full' | 'recipe', frames: boolean, notes = '') =>
+    `/api/export?key=${key}&kind=${kind}${frames ? '&frames=1' : ''}${notesQuery(notes)}`,
   defaultBiomeTable: () => fetch('/api/biomes/default').then((r) => r.text()),
   habitabilitySettings: () => fetch('/api/habitability/default').then((r) => r.text()),
 
@@ -592,6 +828,8 @@ export const api = {
     }).then((r) => unwrap<RegionData>(r)),
   regionLayerURL: (id: string, layer: string) => `/api/regions/${id}/layers/${layer}`,
   regionHeightmapURL: (id: string) => `/api/regions/${id}/heightmap`,
+  /** A region as a page for print, in one of the atlas styles. */
+  regionAtlasURL: (id: string, style: 'parchment' | 'ink' | 'hex', title: string) => `/api/regions/${id}/atlas?style=${style}&title=${encodeURIComponent(title)}`,
   regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>
     fetch(`/api/regions/${id}/probe?x=${x}&y=${y}`, { signal }).then((r) => unwrap<RegionProbe>(r)),
 

@@ -48,11 +48,12 @@ func findDeposits(l *land, s settings, speech *tongues, out *world.Countries) []
 		}
 		taken[c] = true
 		lg := speech.at(g, c)
-		word := speech.names.unique(speech.names.of(streamDeposit+kind.stream, c), lg.root, lg)
 		lon, lat := geo.LonLat(g.Pos[c])
+		word, meaning := speech.names.meaningful(speech.names.of(streamDeposit+kind.stream, c), lg, placeMeans,
+			wordsFor("deposit", ground{lat: lat * deg, height: float64(l.height[c]), what: site.Kind}), lg.root)
 		d := world.Deposit{Key: depositKey(c), Kind: site.Kind, What: site.What, Name: strings.Replace(kind.form, "%s", word, 1),
-			Cell: c, Lon: lon * deg, Lat: lat * deg, Richness: math.Round(100*site.Richness) / 100}
-		s.rename(d.Key, &d.Name)
+			Cell: c, Lon: lon * deg, Lat: lat * deg, Richness: math.Round(100*site.Richness) / 100, Meaning: meaning}
+		s.renamed(d.Key, &d.Name, &d.Meaning)
 
 		what := site.What
 		if site.Kind == "ore" {

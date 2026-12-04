@@ -4,7 +4,8 @@
 // Where the land yields more than the people need there is a surplus to
 // sell, and a gravity model sends it to the countries short of it: the more
 // to near partners, and over the sea more cheaply than over land. Nothing
-// later reads it, so it leaves the history as it was.
+// later reads it, so it leaves the history as it was. From the trade it
+// works out who is well off: see wealth.go.
 package trade
 
 import (
@@ -38,7 +39,7 @@ const (
 type Stage struct{}
 
 func (Stage) Name() string   { return "trade" }
-func (Stage) Version() int   { return 1 }
+func (Stage) Version() int   { return 2 }
 func (Stage) Deps() []string { return []string{"erosion", "biomes", "habitability", "resources", "countries"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius"}
@@ -126,10 +127,24 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 	for c := range out.Countries {
 		out.Countries[c] = world.CountryTrade{ID: c + 1, Exports: []world.GoodAmount{}, Imports: []world.GoodAmount{}, Partners: []int{}}
 	}
-	if n < 2 {
+	g := grid.Get(co.Level)
+	supply := Supply(er, bi, ha, rs, co)
+	people := 0.0
+	for _, c := range co.Table {
+		people += c.Population
+	}
+	goodCount := len(world.TradeGoods)
+	// What each country sells each other of each good, and what crosses each
+	// on its way elsewhere: the wealth is worked out from them.
+	var pair [][]float64
+	transit := make([]float64, n)
+	finish := func() (*world.Trade, error) {
+		enrich(out, co, g, supply, people, pair, transit, radiusKm)
 		return out, nil
 	}
-	g := grid.Get(co.Level)
+	if n < 2 {
+		return finish()
+	}
 
 	// The network: roads between neighbours' capitals, and the sea lanes
 	// between ports of different countries, the shortest for each pair.
@@ -195,13 +210,12 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 		cost[s], prev[s] = dijkstra(adj, s)
 	}
 
-	supply := Supply(er, bi, ha, rs, co)
-	people := 0.0
-	for _, c := range co.Table {
-		people += c.Population
-	}
 	if people <= 0 {
-		return out, nil
+		return finish()
+	}
+	pair = make([][]float64, n)
+	for c := range pair {
+		pair[c] = make([]float64, n*goodCount)
 	}
 	exports := make([]map[string]float64, n)
 	imports := make([]map[string]float64, n)
@@ -248,6 +262,7 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 				imports[j][good.Key] += amount
 				partner[i][j+1] += amount
 				partner[j][i+1] += amount
+				pair[i][j*goodCount+gi] += amount
 				// Every leg of the way carries it.
 				sea := false
 				for at := j; at != i; {
@@ -263,6 +278,9 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 						at = l.B - 1
 					} else {
 						at = l.A - 1
+					}
+					if at != i {
+						transit[at] += amount
 					}
 				}
 				allVolume += amount
@@ -318,7 +336,7 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 	if allVolume > 0 {
 		out.Stats.SeaPct = math.Round(10000*seaVolume/allVolume) / 100
 	}
-	return out, nil
+	return finish()
 }
 
 // sorted lists the goods of a map, the most first.

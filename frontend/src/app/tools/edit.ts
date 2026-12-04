@@ -1,5 +1,5 @@
 import { COUNTRY_UNCLAIMED, COUNTRY_WATER, labelShows } from '../../countries';
-import { addCapital, cleanName, describeEdits, moveCapital, parseEdits, rename, serialiseEdits, type Edits } from '../../edits';
+import { addCapital, addTown, cleanName, describeEdits, moveCapital, parseEdits, rename, serialiseEdits, type Edits } from '../../edits';
 import { namedNear, namedThings, thingsByKey, type Named } from '../../renames';
 import { recipeURL } from '../../state';
 import { sampleCategory, sampleScalar } from '../../textures';
@@ -65,6 +65,7 @@ export function createEditing(app: App): Editing {
       commitEdits(rename(now, key, name));
     },
     newCapital: (lon, lat) => commitEdits(addCapital(parseEdits(params.edits), lon, lat)),
+    newTown: (lon, lat) => commitEdits(addTown(parseEdits(params.edits), lon, lat)),
     moveCapital: (id, lon, lat) => {
       const row = manifest('countries')?.countries?.find((r) => r.id === id);
       if (row) commitEdits(moveCapital(parseEdits(params.edits), row, lon, lat));
@@ -82,7 +83,12 @@ export function createEditing(app: App): Editing {
     const text = String(params.edits ?? '');
     // While the countries are drawn again there is no table to read names from: the list stays as it was worded.
     if (political?.countries || edit.linesFor !== text) {
-      edit.lines = describeEdits(parseEdits(text), { things: namedNow()?.byKey, capitals: political?.countries, before: edit.before });
+      edit.lines = describeEdits(parseEdits(text), {
+        things: namedNow()?.byKey,
+        capitals: political?.countries,
+        before: edit.before,
+        placed: political?.cities?.filter((c) => c.placed),
+      });
       edit.linesFor = text;
     }
     editor.show({ target: edit.target, lines: edit.lines, busy: !!state.job || state.starting });
@@ -108,7 +114,7 @@ export function createEditing(app: App): Editing {
     if (on === edit.on) return;
     if (on && !canEdit) return;
     if (on && !manifest('countries')?.countries) {
-      setStatus('Names and capitals can be edited once the planet has been generated.', 'info', 8);
+      setStatus('Names, towns and capitals can be edited once the planet has been generated.', 'info', 8);
       return;
     }
     if (on && !atPresent()) {
@@ -119,6 +125,7 @@ export function createEditing(app: App): Editing {
       app.tools.setMeasuring(false);
       app.tools.setRegioning(false);
       app.tools.setSculpting(false);
+      app.tools.setNoting(false);
     }
     if (edit.target) dropPin();
     edit.on = on;
@@ -158,15 +165,25 @@ export function createEditing(app: App): Editing {
     if (edit.target) dropPin();
     edit.target = null;
     paintEditor();
+    app.tools.notesReplaced();
   }
 
   /** Hand edits name the things of one world: under another seed they mean nothing. */
   function dropEdits(): void {
+    const hadNotes = typeof params.notes === 'string' && params.notes !== '';
     if (typeof params.edits === 'string' && params.edits !== '') {
       params.edits = '';
-      setStatus('The hand edits belonged to the old seed and were dropped.', 'info', 7);
+      setStatus(hadNotes ? 'The hand edits and the notes belonged to the old seed and were dropped.' : 'The hand edits belonged to the old seed and were dropped.', 'info', 7);
+    } else if (hadNotes) {
+      setStatus('The notes belonged to the old seed and were dropped.', 'info', 7);
     }
+    // Notes are pinned to places of one world too, and so are the squares of the regional zoom.
+    if (hadNotes) params.notes = '';
+    if ('regions' in params) params.regions = '';
+    if ('region' in params) params.region = '';
     editsReplaced();
+    app.tools.notesReplaced();
+    app.tools.regionsReplaced();
   }
 
   /** A click with the edit tool out: the nearest name or town within reach, else the land under the pointer. Degrees. */

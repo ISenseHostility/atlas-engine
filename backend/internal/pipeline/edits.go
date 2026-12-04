@@ -12,9 +12,9 @@ import (
 
 // Hand edits travel as one text setting, "edits": a line of JSON with the
 // names given by hand, by the key of the thing renamed, and the capitals put
-// or moved by hand.
+// or moved by hand, and the towns added by hand.
 //
-//	{"names":{"c123":"Monora"},"capitals":[{"lon":12.5,"lat":-3.25,"from":[10.1,-2]},{"lon":40,"lat":5}]}
+//	{"names":{"c123":"Monora"},"capitals":[{"lon":12.5,"lat":-3.25,"from":[10.1,-2]},{"lon":40,"lat":5}],"towns":[{"lon":8,"lat":51.5}]}
 //
 // The text is kept canonical: keys sorted, degrees to three decimals, names
 // trimmed, empty parts left out, and "" for no edits.
@@ -22,6 +22,7 @@ const (
 	MaxEditsText     = 20000 // bytes; longer text is not read at all
 	MaxEditNames     = 500
 	MaxEditCapitals  = 250
+	MaxEditTowns     = 250
 	MaxEditNameRunes = 40
 	maxEditKey       = 32
 )
@@ -33,14 +34,20 @@ type CapitalEdit struct {
 	From     *[2]float64
 }
 
+// TownEdit is a town put down by hand, in degrees.
+type TownEdit struct {
+	Lon, Lat float64
+}
+
 // Edits is the edits setting, read.
 type Edits struct {
 	Names    map[string]string // the new name of each thing, by its key
 	Capitals []CapitalEdit     // in the order they were made
+	Towns    []TownEdit        // in the order they were made
 }
 
 // Empty says there is nothing to apply.
-func (e Edits) Empty() bool { return len(e.Names) == 0 && len(e.Capitals) == 0 }
+func (e Edits) Empty() bool { return len(e.Names) == 0 && len(e.Capitals) == 0 && len(e.Towns) == 0 }
 
 // round3 keeps three decimals, rounding halves up as JavaScript does, and
 // never gives a negative zero.
@@ -177,6 +184,26 @@ func ParseEdits(text string) Edits {
 			}
 		}
 	}
+	var towns []json.RawMessage
+	if json.Unmarshal(top["towns"], &towns) == nil {
+		for _, raw := range towns {
+			var c map[string]json.RawMessage
+			if json.Unmarshal(raw, &c) != nil {
+				continue
+			}
+			lon, okLon := number(c["lon"])
+			lat, okLat := number(c["lat"])
+			if !okLon || !okLat {
+				continue
+			}
+			edit := TownEdit{}
+			edit.Lon, edit.Lat = spot(lon, lat)
+			e.Towns = append(e.Towns, edit)
+			if len(e.Towns) == MaxEditTowns {
+				break
+			}
+		}
+	}
 	return e
 }
 
@@ -193,8 +220,8 @@ func jsonText(s string) string {
 func degrees(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 // Text writes edits in the canonical form; no edits is "". When that comes
-// out longer than MaxEditsText the last names, then the last capitals, are
-// left out, so the text can always be read back.
+// out longer than MaxEditsText the last names, then the last towns, then the
+// last capitals, are left out, so the text can always be read back.
 func (e Edits) Text() string {
 	keys := make([]string, 0, len(e.Names))
 	for k := range e.Names {
@@ -213,7 +240,11 @@ func (e Edits) Text() string {
 		}
 		caps[i] = s + "}"
 	}
-	// The length of the text, worked out without writing it: {"names":{…},"capitals":[…]}.
+	towns := make([]string, len(e.Towns))
+	for i, c := range e.Towns {
+		towns[i] = `{"lon":` + degrees(c.Lon) + `,"lat":` + degrees(c.Lat) + "}"
+	}
+	// The length of the text, worked out without writing it: {"names":{…},"capitals":[…],"towns":[…]}.
 	sum := func(parts []string) int {
 		n := 0
 		for _, p := range parts {
@@ -221,17 +252,20 @@ func (e Edits) Text() string {
 		}
 		return n
 	}
-	size := 2 + sum(names) + len(`"names":{}`) + sum(caps) + len(`"capitals":[]`)
+	size := 2 + sum(names) + len(`"names":{}`) + sum(caps) + len(`"capitals":[]`) + sum(towns) + len(`"towns":[]`)
 	for size > MaxEditsText {
 		if len(names) > 0 {
 			size -= len(names[len(names)-1]) + 1
 			names = names[:len(names)-1]
+		} else if len(towns) > 0 {
+			size -= len(towns[len(towns)-1]) + 1
+			towns = towns[:len(towns)-1]
 		} else {
 			size -= len(caps[len(caps)-1]) + 1
 			caps = caps[:len(caps)-1]
 		}
 	}
-	if len(names) == 0 && len(caps) == 0 {
+	if len(names) == 0 && len(caps) == 0 && len(towns) == 0 {
 		return ""
 	}
 	var parts []string
@@ -240,6 +274,9 @@ func (e Edits) Text() string {
 	}
 	if len(caps) > 0 {
 		parts = append(parts, `"capitals":[`+strings.Join(caps, ",")+"]")
+	}
+	if len(towns) > 0 {
+		parts = append(parts, `"towns":[`+strings.Join(towns, ",")+"]")
 	}
 	return "{" + strings.Join(parts, ",") + "}"
 }

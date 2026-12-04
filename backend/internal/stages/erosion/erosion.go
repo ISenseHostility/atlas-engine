@@ -34,7 +34,7 @@ func (Stage) Version() int   { return 6 }
 func (Stage) Deps() []string { return []string{"drift", "surface", "sealevel", "climate1"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "erosionIterations", "erodibility", "erosionM", "talusAngle", "seaLevelShift",
-		"lakeEvaporation", "holdSeaLevel"}
+		"iceSeaLevel", "lakeEvaporation", "holdSeaLevel"}
 }
 
 const (
@@ -90,7 +90,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		out := &world.Erosion{Level: sf.Level, Elevation: append([]float32(nil), sf.Elevation...),
 			SeaLevel: sl.SeaLevel, Ocean: append([]uint8(nil), ocean...), LandFrac: sl.LandFrac, Basis: sl.Basis,
 			RadiusKm: radiusKm}
-		if shiftSea(g, out, p.SeaLevelShift) {
+		if shiftSea(g, out, p.SeaLevelShift-iceDrop(g, out, cl, p)) {
 			out.Basis = climate.BuildBasis(sf.Level, out.Ocean)
 		}
 		return out, nil
@@ -329,7 +329,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *
 		out.SeaLevel, out.Ocean, out.LandFrac = sealevel.Fit(g, out.Elevation, p.LandTarget())
 	}
 	// 10. The sea level change, on the finished terrain.
-	shiftSea(g, out, p.SeaLevelShift)
+	shiftSea(g, out, p.SeaLevelShift-iceDrop(g, out, cl, p))
 	out.Basis = climate.BuildBasis(sf.Level, out.Ocean)
 	progress(1, "done")
 	return out, ctx.Err()
@@ -362,6 +362,39 @@ func fillOpenBasins(g *grid.Grid, h []float64, ocean []uint8, steps, runoff, eva
 // Hydrology floods with the same ones, so its rivers keep to the channels
 // erosion cut across the plains.
 func FlatSeed(p pipeline.Params) int64 { return rng.Derive(p.MasterSeed(), "flats") }
+
+// Ice that lowers the sea. Ice is this much lighter than the water it melts
+// to, and however much ice there is the sea falls no further than iceDropMax.
+const (
+	iceDensity = 0.917
+	iceDropMax = 300.0 // m
+)
+
+// iceDrop is how far the water held in the ice sheets lowers the sea, in
+// metres, where the setting asks for it; 0 otherwise. The ice is that of the
+// first climate pass: its volume as water, spread over the sea as it stands.
+// It is noted on the output.
+func iceDrop(g *grid.Grid, out *world.Erosion, cl *world.Climate, p pipeline.Params) float64 {
+	if p.IceSeaLevel == 0 || len(cl.Ice) != g.N {
+		return 0
+	}
+	water, sea := 0.0, 0.0
+	for i := 0; i < g.N; i++ {
+		a := float64(g.Area[i])
+		if out.Ocean[i] != 0 {
+			sea += a
+		} else {
+			water += iceDensity * float64(cl.Ice[i]) * a
+		}
+	}
+	if sea <= 0 {
+		return 0
+	}
+	// To the nearest metre: the figure is shown, and a metre is finer than the model.
+	drop := math.Min(iceDropMax, math.Round(water/sea))
+	out.IceDropM = float32(drop)
+	return drop
+}
 
 // shiftSea is the sea level change: it moves the sea by shift metres on the
 // finished terrain and redoes the ocean mask and the land fraction, which

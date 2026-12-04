@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCapital, capitalEdit, cleanName, describeEdits, isEmpty, moveCapital, NAME_LIMIT, noEdits, parseEdits, removeCapital, rename, serialiseEdits, type Edits } from './edits';
+import { addCapital, addTown, capitalEdit, cleanName, describeEdits, isEmpty, moveCapital, NAME_LIMIT, noEdits, parseEdits, removeCapital, removeTown, rename, serialiseEdits, type Edits } from './edits';
 
 describe('the edits setting', () => {
   it('is the empty text when there are no edits', () => {
@@ -12,14 +12,15 @@ describe('the edits setting', () => {
     const edits: Edits = {
       names: { 't9': 'Minas Tirith', 'c12': 'Gondor' },
       capitals: [{ lon: 12.5, lat: -3.25, from: [10.1, -2] }, { lon: -170, lat: 60 }],
+      towns: [],
     };
     expect(serialiseEdits(edits)).toBe('{"names":{"c12":"Gondor","t9":"Minas Tirith"},"capitals":[{"lon":12.5,"lat":-3.25,"from":[10.1,-2]},{"lon":-170,"lat":60}]}');
-    expect(serialiseEdits({ names: { c1: 'Rohan' }, capitals: [] })).toBe('{"names":{"c1":"Rohan"}}');
-    expect(serialiseEdits({ names: {}, capitals: [{ lon: 1, lat: 2 }] })).toBe('{"capitals":[{"lon":1,"lat":2}]}');
+    expect(serialiseEdits({ names: { c1: 'Rohan' }, capitals: [], towns: [] })).toBe('{"names":{"c1":"Rohan"}}');
+    expect(serialiseEdits({ names: {}, capitals: [{ lon: 1, lat: 2 }], towns: [] })).toBe('{"capitals":[{"lon":1,"lat":2}]}');
   });
 
   it('reads back what it wrote', () => {
-    const edits: Edits = { names: { c12: 'Gondor', 'p-river-88': 'Anduin' }, capitals: [{ lon: 12.5, lat: -3.25, from: [10.1, -2] }, { lon: -170, lat: 60 }] };
+    const edits: Edits = { names: { c12: 'Gondor', 'p-river-88': 'Anduin' }, capitals: [{ lon: 12.5, lat: -3.25, from: [10.1, -2] }, { lon: -170, lat: 60 }], towns: [{ lon: 3, lat: 4.5 }] };
     expect(parseEdits(serialiseEdits(edits))).toEqual(edits);
     expect(serialiseEdits(parseEdits(serialiseEdits(edits)))).toBe(serialiseEdits(edits));
   });
@@ -43,6 +44,7 @@ describe('the edits setting', () => {
         { lon: 5, lat: 6 },
         { lon: -170, lat: 90, from: [7, -8] },
       ],
+      towns: [],
     });
     expect(parseEdits('{"names":[1,2],"capitals":{"lon":1}}')).toEqual(noEdits());
   });
@@ -71,7 +73,7 @@ describe('renaming', () => {
     const edits = rename(noEdits(), 'c12', 'Gondor');
     rename(edits, 'c12', 'Arnor');
     addCapital(edits, 1, 2);
-    expect(edits).toEqual({ names: { c12: 'Gondor' }, capitals: [] });
+    expect(edits).toEqual({ names: { c12: 'Gondor' }, capitals: [], towns: [] });
   });
 });
 
@@ -166,9 +168,30 @@ describe('the list of edits in words', () => {
     edits = addCapital(edits, 1, 2);
     const lines = describeEdits(edits, { things });
     expect(lines.map((l) => l.text)).toEqual(['Monora → Gondor', 'Vel Tarin → Minas Tirith', 'New capital at 2.0° N · 1.0° E']);
-    expect(lines[0].without).toEqual({ names: { t9: 'Minas Tirith' }, capitals: [{ lon: 1, lat: 2 }] });
-    expect(lines[2].without).toEqual({ names: { c12: 'Gondor', t9: 'Minas Tirith' }, capitals: [] });
+    expect(lines[0].without).toEqual({ names: { t9: 'Minas Tirith' }, capitals: [{ lon: 1, lat: 2 }], towns: [] });
+    expect(lines[2].without).toEqual({ names: { c12: 'Gondor', t9: 'Minas Tirith' }, capitals: [], towns: [] });
     expect(serialiseEdits(lines[1].without)).toBe('{"names":{"c12":"Gondor"},"capitals":[{"lon":1,"lat":2}]}');
     expect(describeEdits(noEdits())).toEqual([]);
+  });
+
+  it('adds towns by hand: after the capitals, the same spot once, each with its undo', () => {
+    let edits = addTown(addCapital(noEdits(), 1, 2), 30.12345, -200);
+    edits = addTown(edits, 30.12345, -90);
+    expect(edits.towns).toEqual([{ lon: 30.123, lat: -90 }]);
+    edits = addTown(edits, -181, 10);
+    expect(serialiseEdits(edits)).toBe('{"capitals":[{"lon":1,"lat":2}],"towns":[{"lon":30.123,"lat":-90},{"lon":179,"lat":10}]}');
+    expect(parseEdits(serialiseEdits(edits))).toEqual(edits);
+    // An older link has no towns; one alone is still an edit.
+    expect(parseEdits('{"names":{"c1":"Rohan"}}').towns).toEqual([]);
+    expect(isEmpty(addTown(noEdits(), 1, 1))).toBe(false);
+    expect(parseEdits('{"towns":[{"lon":"x","lat":1},7,{"lon":2,"lat":3}]}').towns).toEqual([{ lon: 2, lat: 3 }]);
+    const lines = describeEdits(edits, { placed: [{ lon: 179.4, lat: 10.2, name: 'Nonost' }] });
+    expect(lines.map((l) => l.text)).toEqual(['New capital at 2.0° N · 1.0° E', 'New town at 90.0° S · 30.1° E', 'New town: Nonost']);
+    expect(lines[2].undo).toBe('Take this town away');
+    expect(lines[2].without.towns).toEqual([{ lon: 30.123, lat: -90 }]);
+    expect(removeTown(edits, 0).towns).toEqual([{ lon: 179, lat: 10 }]);
+    // Renaming and moving a capital leave the towns alone.
+    expect(rename(edits, 'c1', 'Rohan').towns).toEqual(edits.towns);
+    expect(removeCapital(edits, 0).towns).toEqual(edits.towns);
   });
 });

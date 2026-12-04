@@ -6,6 +6,11 @@ import { MONTHS } from '../months';
 import { HAZARD_KEYS, hazardReadout } from '../nature';
 import { depositNear, RESOURCE_KEYS, resourceReadout } from '../resources';
 import { sampleCategory, sampleScalar, type Layer } from '../textures';
+import { townTradeNear, wealthText } from '../trade';
+import { tideText } from '../calendar';
+import { relicNear, townPastLine, townPastNear } from '../chronicle';
+import { localTimeText } from '../daytime';
+import { noteNear } from '../notes';
 import { formatWhole, Probe } from '../ui/probe';
 import type { App } from './app';
 import { LIMITS, RAD, UNSCORED } from './constants';
@@ -24,6 +29,10 @@ export type ProbeData = {
   zone: Layer | null;
   ice: Layer | null;
   people: Layer | null;
+  /** The wealth index; only loaded on the Wealth layer. */
+  wealth: Layer | null;
+  /** The tidal range in metres; only loaded on the Tides and the ecosystems layers. */
+  tide: Layer | null;
   culture: Layer | null;
   score: Layer | null;
   limit: Layer | null;
@@ -169,6 +178,9 @@ export function createProbe(app: App): ProbeReadout {
       if (text) rows.push(['Country', text]);
       const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.countries ?? [], political?.cities ?? []);
       if (place) rows.push(['City', place]);
+      // What the town has been through, where the chronicle tells it.
+      const townPast = place ? townPastNear(world.manifests.get('chronicle')?.chronicle, (lon * 180) / Math.PI, (lat * 180) / Math.PI) : null;
+      if (townPast) rows.push(['Past', townPastLine(townPast)]);
     }
     if (state.probeData.culture && height >= 0) {
       const id = sampleCategory(state.probeData.culture, lon, lat);
@@ -179,6 +191,15 @@ export function createProbe(app: App): ProbeReadout {
       const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
       if (sight) rows.push(['Sight', sight]);
     }
+    {
+      const pins = app.tools.notesNow();
+      const hit = pins[noteNear(pins, (lon * 180) / Math.PI, (lat * 180) / Math.PI, 0.8)];
+      if (hit && state.frameIndex === null) rows.push(['Note', hit.text ? `${hit.title} · ${hit.text.replace(/\n+/g, ' ')}` : hit.title]);
+    }
+    if (atPresent() && (view.sights || view.layer === 'religion')) {
+      const relic = relicNear(world.manifests.get('chronicle')?.chronicle, (lon * 180) / Math.PI, (lat * 180) / Math.PI, view.layer === 'religion');
+      if (relic && (relic[0] !== 'Ruin' || view.sights)) rows.push(relic);
+    }
     if (view.deposits && atPresent()) {
       const political = world.manifests.get('countries');
       const deposit = depositNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, political?.deposits ?? [], political?.countries ?? []);
@@ -187,6 +208,20 @@ export function createProbe(app: App): ProbeReadout {
     if (state.probeData.people && height >= 0) {
       const density = Math.max(0, sampleScalar(state.probeData.people, lon, lat));
       rows.push(['People', `${density >= 10 ? formatWhole(density) : density.toFixed(density >= 1 ? 1 : 2)} per km²`]);
+    }
+    if (view.night && state.frameIndex === null) {
+      rows.push(['Local time', localTimeText(app.scene.sunLonNow(), app.scene.globe.declination, lon, lat, Number(app.params.dayLength) || 24)]);
+    }
+    if (state.probeData.tide) {
+      const range = sampleScalar(state.probeData.tide, lon, lat);
+      if (range >= 0.15) rows.push(['Tide', `${tideText(range)} from low water to high`]);
+    }
+    if (state.probeData.wealth && height >= 0) {
+      const trade = world.manifests.get('trade');
+      const index = sampleScalar(state.probeData.wealth, lon, lat);
+      if (index >= 1) rows.push(['Wealth', `${wealthText(index)} · the world’s mean is 100`]);
+      const town = townTradeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, trade?.trade?.towns, trade?.goods ?? []);
+      if (town) rows.push(['Market', town]);
     }
     if (state.probeData.plate) {
       const id = sampleCategory(state.probeData.plate, lon, lat);

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   describeDetail,
+  dropRegion,
+  hexKmFor,
+  keepRegion,
   latLonText,
+  openRegionText,
+  parseOpenRegion,
+  parseSavedRegions,
+  SAVED_REGION_LIMIT,
+  savedIndex,
+  savedRegionText,
+  serialiseSavedRegions,
   maxRegionKm,
   probeLines,
   RegionCamera,
@@ -164,5 +174,43 @@ describe('the region camera', () => {
     const zoomed = cam.scale;
     cam.resize(900, 900);
     expect(cam.scale).toBe(zoomed);
+  });
+});
+
+describe('regions kept with the recipe', () => {
+  it('writes the open region as the server keeps it, and reads it back', () => {
+    expect(openRegionText({ lon: 12.50049, lat: -3.25, sizeKm: 600, size: 768 })).toBe('12.5,-3.25,600,768');
+    expect(openRegionText({ lon: 190, lat: 95, sizeKm: 600.4, size: 300 })).toBe('-170,90,600,768');
+    expect(openRegionText(null)).toBe('');
+    expect(parseOpenRegion('12.5,-3.25,600,768')).toEqual({ lon: 12.5, lat: -3.25, sizeKm: 600, size: 768 });
+    for (const bad of ['', '1,2,600', 'a,b,c,d', '1,2,0,768', '1,,600,768', undefined, 7]) expect(parseOpenRegion(bad)).toBeNull();
+  });
+  it('keeps named squares, each once', () => {
+    const a = { lon: 12.5, lat: -3.25, sizeKm: 600, size: 768 };
+    let list = keepRegion([], a, '  The   delta ');
+    list = keepRegion(list, { lon: 1, lat: 2, sizeKm: 300, size: 512 }, '');
+    expect(list).toEqual([{ name: 'The delta', ...a }, { lon: 1, lat: 2, sizeKm: 300, size: 512 }]);
+    expect(serialiseSavedRegions(list)).toBe('[{"name":"The delta","lon":12.5,"lat":-3.25,"sizeKm":600,"size":768},{"lon":1,"lat":2,"sizeKm":300,"size":512}]');
+    expect(parseSavedRegions(serialiseSavedRegions(list))).toEqual(list);
+    // The same square again takes the new name and stays where it was.
+    expect(keepRegion(list, a, 'River mouths')).toEqual([{ name: 'River mouths', ...a }, list[1]]);
+    expect(savedIndex(list, a)).toBe(0);
+    expect(savedIndex(list, { ...a, sizeKm: 1200 })).toBe(-1);
+    expect(dropRegion(list, 0)).toEqual([list[1]]);
+    expect(serialiseSavedRegions([])).toBe('');
+    expect(savedRegionText(list[0])).toBe('The delta · 600 km');
+  });
+  it('reads only what is a region, up to its limit', () => {
+    for (const bad of ['', '{', 'null', '[]', '"x"', '[1,null]', 7]) expect(parseSavedRegions(bad)).toEqual([]);
+    expect(parseSavedRegions('[{"lon":"x","lat":2,"sizeKm":300},{"lon":1,"lat":2,"sizeKm":300},{"lon":1,"lat":2,"sizeKm":300,"size":768}]')).toEqual([{ lon: 1, lat: 2, sizeKm: 300, size: 768 }]);
+    let list: ReturnType<typeof parseSavedRegions> = [];
+    for (let i = 0; i < SAVED_REGION_LIMIT + 4; i++) list = keepRegion(list, { lon: i, lat: 0, sizeKm: 600, size: 512 }, `n${i}`);
+    expect(list).toHaveLength(SAVED_REGION_LIMIT);
+  });
+  it('picks a round hex for the hex page', () => {
+    expect(hexKmFor(800)).toBe(25);
+    expect(hexKmFor(100)).toBe(5);
+    expect(hexKmFor(3000)).toBe(100);
+    expect(hexKmFor(600)).toBe(20);
   });
 });

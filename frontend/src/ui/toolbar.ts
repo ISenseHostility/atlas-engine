@@ -1,4 +1,6 @@
+import { CLOCK_STEPS, clockText } from '../daytime';
 import { monthCaption, MONTHS, monthSeason, monthStop, stopMonth } from '../months';
+import { ICONS } from './icons';
 import { h, segmented, select, toggle, type Control } from './controls';
 import { LAYERS, type ViewState } from './stages';
 
@@ -6,9 +8,18 @@ import { LAYERS, type ViewState } from './stages';
 export class Toolbar {
   private controls: Control[] = [];
   private monthBox = h('label', 'toolbar-field month');
+  private clockBox = h('div', 'toolbar-field clock');
+  private clockControl: Control = { element: this.clockBox, refresh: () => {} };
 
   /** layers: the entries of the layer menu, when the server cannot fill all of LAYERS. */
-  constructor(root: HTMLElement, view: ViewState, onChange: (key: keyof ViewState) => void, layers: [string, string][] = LAYERS) {
+  constructor(
+    root: HTMLElement,
+    view: ViewState,
+    onChange: (key: keyof ViewState) => void,
+    layers: [string, string][] = LAYERS,
+    /** The clock: the length of the planet's day in hours, and the hour the picture shows at longitude 0 while the star follows the view. */
+    day: { hours: () => number; shown: () => number } = { hours: () => 24, shown: () => 0.5 },
+  ) {
     const bind = <K extends keyof ViewState>(key: K) => ({
       get: () => view[key],
       set: (value: ViewState[K]) => {
@@ -81,6 +92,66 @@ export class Toolbar {
       },
     };
 
+    // The clock of the night side: the hour at longitude 0, a button that lets the day run, and one that hands the star back to the view.
+    const { clockBox } = this;
+    clockBox.hidden = true;
+    clockBox.setAttribute('role', 'group');
+    clockBox.setAttribute('aria-label', 'Time of day');
+    clockBox.title = 'The time of day at longitude 0. Play turns the planet under its star.';
+    const clockPlay = h('button', 'clock-play');
+    clockPlay.type = 'button';
+    const clockRange = h('input');
+    clockRange.type = 'range';
+    clockRange.min = '0';
+    clockRange.max = String(CLOCK_STEPS);
+    clockRange.step = '1';
+    clockRange.setAttribute('aria-label', 'Time of day at longitude 0');
+    const clockCaption = h('span', 'clock-caption');
+    const clockFree = h('button', 'clock-free');
+    clockFree.type = 'button';
+    clockFree.innerHTML = ICONS.close;
+    clockFree.title = 'Let the star follow the view again';
+    clockFree.setAttribute('aria-label', 'Let the star follow the view again');
+    clockBox.append(clockPlay, clockRange, clockCaption, clockFree);
+    clockPlay.addEventListener('click', () => {
+      // Started with no hour set, the clock takes up the hour the picture shows.
+      if (!view.clockPlaying && view.clock === null) view.clock = day.shown();
+      view.clockPlaying = !view.clockPlaying;
+      onChange('clockPlaying');
+    });
+    clockRange.addEventListener('input', () => {
+      view.clock = (Number(clockRange.value) % CLOCK_STEPS) / CLOCK_STEPS;
+      onChange('clock');
+    });
+    clockFree.addEventListener('click', () => {
+      view.clock = null;
+      view.clockPlaying = false;
+      onChange('clock');
+    });
+    let clockIcon = '';
+    this.clockControl = {
+      element: clockBox,
+      refresh: () => {
+        if (clockBox.hidden === view.night) clockBox.hidden = !view.night;
+        if (!view.night) return;
+        const icon = view.clockPlaying ? 'pause' : 'play';
+        if (clockIcon !== icon) {
+          clockIcon = icon;
+          clockPlay.innerHTML = ICONS[icon];
+          clockPlay.title = view.clockPlaying ? 'Stop the clock' : 'Let the day run';
+          clockPlay.setAttribute('aria-label', clockPlay.title);
+        }
+        const time = view.clock ?? day.shown();
+        const stop = Math.round(time * CLOCK_STEPS) % CLOCK_STEPS;
+        const caption = view.clock === null ? 'Star follows the view' : `${clockText(view.clock, day.hours())} at 0°`;
+        if (document.activeElement !== clockRange || view.clockPlaying) clockRange.value = String(stop);
+        clockRange.style.setProperty('--p', String(stop / CLOCK_STEPS));
+        clockRange.setAttribute('aria-valuetext', caption);
+        if (clockCaption.textContent !== caption) clockCaption.textContent = caption;
+        if (clockFree.hidden !== (view.clock === null)) clockFree.hidden = view.clock === null;
+      },
+    };
+
     const overlays = h('div', 'seg');
     overlays.setAttribute('role', 'group');
     overlays.setAttribute('aria-label', 'Drawn on top');
@@ -120,12 +191,17 @@ export class Toolbar {
       cloudy,
       toggle('Night', night.get, night.set),
     ];
-    toggles[toggles.length - 1].element.title = 'A night side with the lights of the towns. Turn the planet to move the edge of the day.';
+    toggles[toggles.length - 1].element.title = 'A night side with the lights of the towns, brighter where the people are better off. Turn the planet to move the edge of the day, or set the clock.';
     overlays.append(...toggles.map((t) => t.element));
 
-    root.replaceChildren(viewPicker.element, layerBox, seasonPicker.element, monthBox, overlays);
-    this.controls = [viewPicker, layerPicker, seasonPicker, monthPicker, ...toggles];
+    root.replaceChildren(viewPicker.element, layerBox, seasonPicker.element, monthBox, overlays, clockBox);
+    this.controls = [viewPicker, layerPicker, seasonPicker, monthPicker, ...toggles, this.clockControl];
     this.refresh();
+  }
+
+  /** Moves the clock's hand and its caption: called with every frame while the clock runs. */
+  refreshClock(): void {
+    this.clockControl.refresh();
   }
 
   /** Shows the month scrubber while the world on screen has a climate for each month. */

@@ -11,10 +11,10 @@ export const HAZARD_KEYS = ['volcano', 'earthquake', 'cyclone', 'flood'] as cons
 export type HazardKey = (typeof HAZARD_KEYS)[number];
 
 export const HAZARD_PATTERNS: Record<string, number> = { volcano: GLYPH.mountain, earthquake: GLYPH.crosshatch, cyclone: GLYPH.rings, flood: GLYPH.waves };
-export const ECO_PATTERNS: Record<string, number> = { reef: GLYPH.dots, kelp: GLYPH.grass, mangrove: GLYPH.palm, permafrost: GLYPH.snow };
+export const ECO_PATTERNS: Record<string, number> = { reef: GLYPH.dots, kelp: GLYPH.grass, mangrove: GLYPH.palm, permafrost: GLYPH.snow, tidalflat: GLYPH.waves };
 
 export const CVD_HAZARDS: Record<string, string> = { volcano: OKABE_ITO.vermillion, earthquake: OKABE_ITO.purple, cyclone: OKABE_ITO.sky, flood: OKABE_ITO.blue };
-export const CVD_ECOSYSTEMS: Record<string, string> = { reef: OKABE_ITO.orange, kelp: OKABE_ITO.yellow, mangrove: OKABE_ITO.green, permafrost: '#d9d9d9' };
+export const CVD_ECOSYSTEMS: Record<string, string> = { reef: OKABE_ITO.orange, kelp: OKABE_ITO.yellow, mangrove: OKABE_ITO.green, permafrost: '#d9d9d9', tidalflat: OKABE_ITO.vermillion };
 
 /** A word for a risk, or '' for too little to mention. */
 export function riskWord(value: number): '' | 'low' | 'moderate' | 'high' | 'severe' {

@@ -192,12 +192,20 @@ func sources(out pipeline.Output) []source {
 		return []source{category("resource", o.Level, o.Kind),
 			scalar("ore", o.Level, o.Ore, 0, 1, ""), scalar("coal", o.Level, o.Coal, 0, 1, ""),
 			scalar("salt", o.Level, o.Salt, 0, 1, ""), scalar("soil", o.Level, o.Soil, 0, 1, "")}
+	case *world.Trade:
+		// The wealth index: a country's on its land, more near its rich
+		// towns; 0 on water and on land no country holds.
+		if len(o.Wealth) == 0 {
+			return nil
+		}
+		return []source{scalar("wealth", o.Level, o.Wealth, 0, world.WealthMax, "")}
 	case *world.Nature:
 		// "hazard" is the greatest hazard drawn per cell and "ecosystem" the
 		// living shore or frozen ground; 0 is none in both.
 		return []source{category("hazard", o.Level, o.Hazard), category("ecosystem", o.Level, o.Eco),
 			scalar("volcano", o.Level, o.Volcano, 0, 1, ""), scalar("earthquake", o.Level, o.Earthquake, 0, 1, ""),
-			scalar("cyclone", o.Level, o.Cyclone, 0, 1, ""), scalar("flood", o.Level, o.Flood, 0, 1, "")}
+			scalar("cyclone", o.Level, o.Cyclone, 0, 1, ""), scalar("flood", o.Level, o.Flood, 0, 1, ""),
+			scalar("tide", o.Level, o.Tide, 0, world.TideMax, "m")}
 	case *world.Countries:
 		// Id 0 is water and 255 unclaimed land; everything between is a country.
 		s := []source{category("country", o.Level, o.Country)}

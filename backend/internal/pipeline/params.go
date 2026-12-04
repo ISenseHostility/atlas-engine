@@ -61,6 +61,7 @@ type Params struct {
 	DayLength    float64 `json:"dayLength"`
 	Eccentricity float64 `json:"eccentricity"`
 	Perihelion   float64 `json:"perihelion"`
+	MonthlyRain  int     `json:"monthlyRain"` // 1: the rain of each month is modelled on its own
 
 	// erosion
 	ErosionIterations int     `json:"erosionIterations"`
@@ -68,6 +69,7 @@ type Params struct {
 	ErosionM          float64 `json:"erosionM"`
 	TalusAngle        float64 `json:"talusAngle"`
 	SeaLevelShift     float64 `json:"seaLevelShift"`
+	IceSeaLevel       int     `json:"iceSeaLevel"` // 1: the water held in the ice sheets is taken from the sea
 
 	// hydrology
 	RiverThreshold  float64 `json:"riverThreshold"`
@@ -95,6 +97,13 @@ type Params struct {
 
 	// resources
 	ResourceAbundance float64 `json:"resourceAbundance"`
+
+	// chronicle
+	Disasters float64 `json:"disasters"`
+
+	// nature: the moons
+	Moons     int     `json:"moons"`
+	MoonMonth float64 `json:"moonMonth"`
 
 	// countries
 	CountryCount       int     `json:"countryCount"`
@@ -125,6 +134,15 @@ type Params struct {
 
 	// faiths
 	FaithCount int `json:"faithCount"`
+
+	// Notes holds the pins stuck on the planet by hand, as canonical JSON
+	// (see notes.go). No stage reads it.
+	Notes string `json:"notes"`
+	// Region is the square of the regional zoom that is open,
+	// "lon,lat,sizeKm,size", and Regions the named squares kept for later,
+	// as canonical JSON (see regions.go). No stage reads either.
+	Region  string `json:"region"`
+	Regions string `json:"regions"`
 
 	// ImportID ties a recipe to one uploaded .planet file (a hash of its
 	// content). It is part of every stage key, so uploaded data can never be
@@ -188,6 +206,7 @@ var specs = []ParamSpec{
 	{Key: "dayLength", Label: "Day length (hours)", Stage: "climate", Kind: "number", Min: 6, Max: 240, Step: 1, Default: 24.0, Hint: "a faster spin gives more and narrower wind belts and colder poles; a slow one evens the heat out"},
 	{Key: "eccentricity", Label: "Orbit eccentricity", Stage: "climate", Kind: "number", Min: 0, Max: 0.4, Step: 0.005, Default: 0, Hint: "0 is a circle; Earth 0.017, Mars 0.093. The planet is nearer its star for part of the year, and the season there is shorter and stronger"},
 	{Key: "perihelion", Label: "Perihelion (°)", Stage: "climate", Kind: "number", Min: 0, Max: 360, Step: 1, Default: 283, Advanced: true, Hint: "where in the year the planet is nearest its star, from the northern spring equinox: 90 at the northern summer solstice, 270 at the northern winter one (Earth 283)"},
+	{Key: "monthlyRain", Label: "Rain month by month", Stage: "climate", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 0, Hint: "works out the winds and the rain of each of the twelve months on its own, so a monsoon breaks when its winds turn and not on a smooth curve; the year's totals stay as they are. Several times slower"},
 	{Key: "monsoon", Label: "Monsoon pull", Stage: "climate", Kind: "number", Min: 0, Max: 2, Step: 0.05, Default: 1.0, Advanced: true, Hint: "summer winds drawn toward hot continents"},
 
 	{Key: "erosionIterations", Label: "Iterations", Stage: "erosion", Kind: "int", Min: 0, Max: 60, Step: 1, Default: 20},
@@ -195,6 +214,7 @@ var specs = []ParamSpec{
 	{Key: "erosionM", Label: "Area exponent m", Stage: "erosion", Kind: "number", Min: 0.3, Max: 0.7, Step: 0.01, Default: 0.5},
 	{Key: "talusAngle", Label: "Talus angle (°)", Stage: "erosion", Kind: "number", Min: 1, Max: 20, Step: 0.5, Default: 4.0},
 	{Key: "seaLevelShift", Label: "Sea level change (m)", Stage: "erosion", Kind: "number", Min: -300, Max: 300, Step: 5, Default: 0.0, Hint: "raises or lowers the sea on the finished terrain; land % no longer holds exactly when it is not 0"},
+	{Key: "iceSeaLevel", Label: "Ice lowers the sea", Stage: "erosion", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 0, Hint: "takes the water held in the ice sheets out of the sea: a cold world has a lower sea and wider shores, and land % no longer holds exactly"},
 
 	{Key: "riverThreshold", Label: "River threshold (m³/s)", Stage: "hydrology", Kind: "number", Min: 20, Max: 5000, Step: 10, Default: 300.0},
 	{Key: "lakeEvaporation", Label: "Lake evaporation factor", Stage: "hydrology", Kind: "number", Min: 0, Max: 5, Step: 0.05, Default: 1.0},
@@ -217,6 +237,9 @@ var specs = []ParamSpec{
 
 	{Key: "resourceAbundance", Label: "Abundance", Stage: "resources", Kind: "number", Min: 0.2, Max: 3, Step: 0.1, Default: 1.0, Hint: "how much of the land holds ore, coal, salt or fertile soil worth drawing; 1 is about Earth's"},
 
+	{Key: "moons", Label: "Moons", Stage: "nature", Kind: "int", Min: 0, Max: 3, Step: 1, Default: 1, Hint: "each raises tides; with none only the star does, and the year is counted in twelve parts"},
+	{Key: "moonMonth", Label: "Month (days)", Stage: "nature", Kind: "number", Min: 5, Max: 120, Step: 0.5, Default: 29.5, Hint: "how long the first moon takes to go round, in the planet's own days. A short month means a near moon and high tides; the calendar counts its months by it"},
+
 	{Key: "countryCount", Label: "Countries", Stage: "countries", Kind: "int", Min: 2, Max: 250, Step: 1, Default: 40, Hint: "the map may hold fewer if the land runs out of room"},
 	{Key: "capitalSpread", Label: "Capital spread", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.6, Hint: "0 puts capitals on the very best land wherever it is; 1 spreads them evenly"},
 	{Key: "wilderness", Label: "Wilderness below", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.01, Default: 0.10, Hint: "land with a lower habitability score belongs to no one; 0 leaves no wilderness"},
@@ -236,9 +259,16 @@ var specs = []ParamSpec{
 	{Key: "riverTravel", Label: "Travel along rivers", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "how much more easily a country spreads up and down a river than over open ground"},
 	{Key: "heartlandAdvantage", Label: "Heartland advantage", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "the head start a capital gets from rich land around it; 0 treats every capital alike"},
 	{Key: "edits", Label: "Edits", Stage: "countries", Kind: "text", Default: "", Hidden: true},
+	// The pins and notes stuck on the planet: saved with the recipe, read by no stage.
+	{Key: "notes", Label: "Notes", Stage: "notes", Kind: "text", Default: "", Hidden: true},
+	// The regional zoom's open square and the named squares kept: saved with the recipe, read by no stage.
+	{Key: "region", Label: "Open region", Stage: "regions", Kind: "text", Default: "", Hidden: true},
+	{Key: "regions", Label: "Saved regions", Stage: "regions", Kind: "text", Default: "", Hidden: true},
 
 	{Key: "historyCenturies", Label: "Centuries", Stage: "history", Kind: "int", Min: 0, Max: 50, Step: 1, Default: 20, Hint: "how far back the history reaches, in half-century steps; 0 writes none"},
 	{Key: "faithCount", Label: "First faiths", Stage: "faiths", Kind: "int", Min: 1, Max: 8, Step: 1, Default: 3, Hint: "the faiths preached at the dawn of the history; more begin later, and some break apart"},
+
+	{Key: "disasters", Label: "Disasters", Stage: "chronicle", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often eruptions, earthquakes, floods, storms, plagues and famines strike in the history. They fall where the land is dangerous, and before the states the history brings down"},
 	{Key: "historyTurmoil", Label: "Turmoil", Stage: "history", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often states conquer each other, break apart and gather into empires; 0 only lets them grow"},
 }
 
@@ -307,6 +337,9 @@ func Normalize(p Params) Params {
 		out.Seed = out.Seed[:200]
 	}
 	out.Edits = CanonicalEdits(p.Edits)
+	out.Notes = CanonicalNotes(p.Notes)
+	out.Region = CanonicalRegion(p.Region)
+	out.Regions = CanonicalRegions(p.Regions)
 	out.Sketch = sculpt.Canonical(p.Sketch)
 	out.Brushes = sculpt.CanonicalBrushes(p.Brushes)
 	return out

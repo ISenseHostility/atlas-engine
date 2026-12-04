@@ -114,7 +114,9 @@ func countryFacts(l *land, speech *tongues, gy *geography, out *world.Countries)
 				peak.Name = name
 			} else {
 				lg := speech.at(g, t)
-				word := speech.names.unique(speech.names.of(streamPeak, t), lg.root, lg)
+				var word string
+				word, peak.Meaning = speech.names.meaningful(speech.names.of(streamPeak, t), lg, placeMeans,
+					wordsFor("hill", ground{lat: lat * deg, height: peak.Height}), lg.root)
 				if peak.Height >= mountHeight {
 					peak.Name = "Mount " + word
 				} else {

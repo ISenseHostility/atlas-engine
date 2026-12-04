@@ -18,6 +18,7 @@ export const STAGE_TEXT: Record<string, string> = {
   countries: 'Drawing countries',
   history: 'Writing the history',
   faiths: 'Spreading the faiths',
+  chronicle: 'Writing the chronicle',
 };
 
 export const ELEVATION = { min: -12000, max: 12000 };

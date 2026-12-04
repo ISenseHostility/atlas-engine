@@ -737,6 +737,55 @@ input[type='range']::-moz-range-thumb {
   white-space: nowrap;
 }
 
+/* The clock of the night side: play, the hour at longitude 0, and a way back to a star that follows the view. */
+.toolbar-field.clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.toolbar-field.clock[hidden] {
+  display: none;
+}
+
+.toolbar-field.clock input {
+  flex: none;
+  width: 104px;
+}
+
+.clock-caption {
+  min-width: 128px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clock-play,
+.clock-free {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.clock-play:hover,
+.clock-free:hover {
+  color: var(--ink);
+  background: var(--raised-hi);
+}
+
+.clock-play svg,
+.clock-free svg {
+  width: 14px;
+  height: 14px;
+}
+
 #probe {
   align-self: flex-end;
   width: 214px;
@@ -1083,6 +1132,10 @@ input[type='range']::-moz-range-thumb {
 .events li[data-kind='faith'],
 .events li[data-kind='schism'] {
   --dot: #c58fd6;
+}
+
+.events li[data-kind='disaster'] {
+  --dot: #e0603c;
 }
 
 .events li[data-kind]::before {
@@ -2097,7 +2150,8 @@ input[type='range']::-moz-range-thumb {
 #ruler,
 #editor,
 #region-tool,
-#sculpt-tool {
+#sculpt-tool,
+#notes-tool {
   flex: none;
   align-self: stretch;
   width: 272px;
@@ -2113,7 +2167,8 @@ input[type='range']::-moz-range-thumb {
 #ruler,
 #editor,
 #region-tool,
-#sculpt-tool {
+#sculpt-tool,
+#notes-tool {
   width: 252px;
 }
 
@@ -2161,7 +2216,7 @@ input[type='range']::-moz-range-thumb {
 
 /* The map key steps aside while a card is open, where the stage is wide enough to hold both. */
 @container stage (min-width: 701px) {
-  #stage:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden]), #sculpt-tool:not([hidden])) #legend {
+  #stage:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden]), #sculpt-tool:not([hidden]), #notes-tool:not([hidden])) #legend {
     margin-left: 280px;
   }
 }
@@ -2295,6 +2350,48 @@ input[type='range']::-moz-range-thumb {
   margin: 10px 0 0;
 }
 
+/* A few words of a language, folded away under its name. */
+.card-words {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.card-words summary {
+  cursor: pointer;
+}
+
+.card-words summary:hover {
+  color: var(--amber);
+}
+
+.card-words p {
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
+/* The country's own history: a paragraph, and its events folded away. */
+.card-history p {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.card-events {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-events .card-link {
+  text-align: left;
+  line-height: 1.4;
+}
+
 #card h3 {
   margin: 14px 0 6px;
   padding-top: 12px;
@@ -2362,9 +2459,104 @@ input[type='range']::-moz-range-thumb {
   margin-top: 13px;
 }
 
+/* The notes tool: a title, a few lines, a mark, and the list of every note. */
+#notes-tool .note-title,
+#notes-tool .note-text {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 6px;
+}
+
+#notes-tool .note-text {
+  resize: vertical;
+  min-height: 64px;
+  line-height: 1.4;
+}
+
+#notes-tool .note-title:focus-visible,
+#notes-tool .note-text:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.note-icons,
+.note-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.note-icons button {
+  width: 30px;
+  height: 28px;
+  font-size: 14px;
+  color: var(--ink-soft);
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.note-icons button[aria-checked='true'] {
+  color: var(--ink);
+  border-color: var(--amber);
+  background: var(--raised-hi);
+}
+
+#notes-tool .eyebrow {
+  margin: 14px 0 6px;
+}
+
+.note-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-list .card-link {
+  text-align: left;
+}
+
+.note-list .card-link[aria-current='true'] {
+  color: var(--amber);
+}
+
+/* The heights along a measured way and the days it takes by month. */
+.ruler-profile {
+  margin: 10px 0 0;
+}
+
+.ruler-profile h3 {
+  margin: 10px 0 4px;
+}
+
+.ruler-profile svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ruler-profile figcaption {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
 /* While the measure tool is out, the pointer picks towns; with the edit tool, names and spots. */
 #stage[data-measure] #view,
 #stage[data-edit] #view,
+#stage[data-notes] #view,
 #stage[data-region] #view {
   cursor: crosshair;
 }
@@ -2636,7 +2828,7 @@ input[type='range']::-moz-range-thumb {
     width: min(272px, 100%);
   }
 
-  .stage-panels:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden]), #sculpt-tool:not([hidden])) #probe {
+  .stage-panels:has(#card:not([hidden]), #ruler:not([hidden]), #editor:not([hidden]), #region-tool:not([hidden]), #sculpt-tool:not([hidden]), #notes-tool:not([hidden])) #probe {
     display: none;
   }
 }
@@ -2816,6 +3008,47 @@ input[type='range']::-moz-range-thumb {
 .region-saves {
   display: flex;
   gap: 6px;
+}
+
+.region-atlas-style,
+.region-keep-name {
+  height: 30px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 6px;
+}
+
+.region-keep {
+  display: flex;
+  gap: 6px;
+}
+
+.region-keep-name {
+  width: 150px;
+}
+
+/* The regions kept with the recipe, in the regional zoom's panel. */
+.region-kept {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.region-kept li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.region-kept .card-link {
+  text-align: left;
 }
 
 .region-facts {

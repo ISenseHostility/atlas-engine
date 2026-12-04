@@ -50,6 +50,8 @@ export class Globe {
   declination = 0;
   /** With a night side the star stands further round, so the edge of the day runs through the view. */
   night = false;
+  /** The longitude the star stands over, in radians, when a clock sets it; null lets it follow the view. */
+  sunLon: number | null = null;
   private raycaster = new THREE.Raycaster();
   /** Camera distance the zoom buttons are easing toward, if any. */
   private zoomTarget: number | null = null;
@@ -209,7 +211,8 @@ export class Globe {
     // the season's declination. With a night side it stands almost square to
     // the view, so turning the planet sweeps the edge of the day across it.
     const sun = this.uniforms.uSun.value as THREE.Vector3;
-    sun.copy(this.camera.position).setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.night ? -1.3 : -0.75);
+    if (this.sunLon !== null) sun.set(Math.sin(this.sunLon), 0, Math.cos(this.sunLon));
+    else sun.copy(this.camera.position).setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.night ? -1.3 : -0.75);
     sun.multiplyScalar(Math.cos(this.declination)).setY(Math.sin(this.declination)).normalize();
     renderer.render(this.scene, this.camera);
   }

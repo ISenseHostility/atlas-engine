@@ -46,6 +46,37 @@ func (s settings) rename(key string, name *string) {
 	}
 }
 
+// renamed is rename for a thing whose name means something: a name given by
+// hand means nothing the language knows of.
+func (s settings) renamed(key string, name, meaning *string) {
+	if v, ok := s.edits.Names[key]; ok {
+		*name, *meaning = v, ""
+	}
+}
+
+// placeTowns adds the towns put by hand to the cities: each on the nearest
+// land within pinRings rings of the point asked for, in the order the edits
+// were made. One is left out when there is no such land or a capital or a
+// town stands there already. It returns the cities and which of them were
+// put by hand.
+func placeTowns(l *land, cities []int32, held map[int32]bool, edits []pipeline.TownEdit) ([]int32, map[int32]bool) {
+	const rad = math.Pi / 180
+	placed := map[int32]bool{}
+	taken := map[int32]bool{}
+	for _, c := range cities {
+		taken[c] = true
+	}
+	for _, e := range edits {
+		target, ok := landNear(l, geo.FromLonLat(e.Lon*rad, e.Lat*rad))
+		if !ok || held[target] || taken[target] {
+			continue
+		}
+		taken[target], placed[target] = true, true
+		cities = append(cities, target)
+	}
+	return cities, placed
+}
+
 // landNear is the land cell nearest p within pinRings rings of cells around
 // it, scored land before unscored; false when there is none. Ties go to the
 // lower cell.
@@ -149,6 +180,19 @@ func placeByHand(l *land, caps []capital, edits []pipeline.CapitalEdit) ([]capit
 // picks the cities. A city never stands where a capital stands or was
 // generated: it would share that capital's key.
 func towns(l *land, s settings) (caps []capital, seats map[int32]seat, cities []int32, spacingKm float64) {
+	caps, seats, cities, _, spacingKm = townsPlaced(l, s)
+	return caps, seats, cities, spacingKm
+}
+
+// markPlaced notes on the finished map which cities were put by hand.
+func markPlaced(out *world.Countries, placed map[int32]bool) {
+	for k := range out.Cities {
+		out.Cities[k].Placed = placed[out.Cities[k].Cell]
+	}
+}
+
+// townsPlaced is towns, and which of the cities were put by hand.
+func townsPlaced(l *land, s settings) (caps []capital, seats map[int32]seat, cities []int32, placed map[int32]bool, spacingKm float64) {
 	caps, spacingKm = placeCapitals(l, s)
 	caps, seats = placeByHand(l, caps, s.edits.Capitals)
 	weigh(l, s, caps, spacingKm)
@@ -161,5 +205,6 @@ func towns(l *land, s settings) (caps []capital, seats map[int32]seat, cities []
 			cities = append(cities, c)
 		}
 	}
-	return caps, seats, cities, spacingKm
+	cities, placed = placeTowns(l, cities, held, s.edits.Towns)
+	return caps, seats, cities, placed, spacingKm
 }

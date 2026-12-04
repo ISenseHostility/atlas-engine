@@ -1,4 +1,5 @@
 import { formatDensity, formatPeople, listNames, type CountryFacts, type Spot } from '../countries';
+import { meaningText } from '../peoples';
 import { sharesText } from '../resources';
 import { h } from './controls';
 import { ICONS } from './icons';
@@ -37,6 +38,15 @@ function link(text: string, title: string, onClick: () => void): HTMLButtonEleme
   b.type = 'button';
   b.title = title;
   b.addEventListener('click', onClick);
+  return b;
+}
+
+/** A town's name as a link that remembers where the town is, so its past can be looked up. */
+function townLink(town: Spot, onClick: () => void): HTMLButtonElement {
+  const b = link(town.name, `Show ${town.name}`, onClick);
+  b.dataset.town = '1';
+  b.dataset.lon = String(town.lon);
+  b.dataset.lat = String(town.lat);
   return b;
 }
 
@@ -85,8 +95,9 @@ export class Card {
     head.append(close);
 
     const capital = h('p', 'card-capital');
-    capital.append('Capital ', link(f.capital.name, `Show ${f.capital.name}`, () => this.actions.goTo(f.capital, true)));
+    capital.append('Capital ', townLink(f.capital, () => this.actions.goTo(f.capital, true)));
     if (edits.capital) capital.append(' ', pencil(f.capital.name, () => this.actions.rename('capital', f.id)));
+    if (f.capital.meaning) capital.append(` ${meaningText(f.capital.meaning)}`);
     if (f.capital.people > 0) capital.append(` · ${formatPeople(f.capital.people)} people`);
 
     const facts = h('dl', 'card-facts');
@@ -103,11 +114,19 @@ export class Card {
     row('Area', `${formatWhole(f.areaKm2)} km²`, small(`${f.landlocked ? 'Landlocked' : 'On the sea'} · habitability ${f.habitability.toFixed(2)}`));
     if (f.language) {
       const shared = f.language.sharedWith.length ? `Shared with ${listNames(f.language.sharedWith, 'other countries')}` : 'Spoken nowhere else';
-      row('Language', f.language.name, small(`${formatPeople(f.language.speakers)} speakers · ${shared}`));
+      const notes = [small(`${formatPeople(f.language.speakers)} speakers · ${shared}`)];
+      if (f.language.origin) notes.push(small(f.language.origin));
+      if (f.language.words.length) {
+        // A few of its words, folded away: the names on the map are made of them.
+        const words = h('details', 'card-words');
+        words.append(h('summary', '', 'Some of its words'), h('p', '', f.language.words.join(' · ')));
+        notes.push(words);
+      }
+      row('Language', f.language.name, ...notes);
     }
     if (f.peak) {
       const peak = f.peak;
-      row('Highest point', link(peak.name, `Show ${peak.name}`, () => this.actions.goTo(peak, false)), small(`${formatWhole(peak.height)} m${peak.range ? ` · in the ${peak.range}` : ''}`));
+      row('Highest point', link(peak.name, `Show ${peak.name}`, () => this.actions.goTo(peak, false)), small(`${peak.meaning ? `${meaningText(peak.meaning)} · ` : ''}${formatWhole(peak.height)} m${peak.range ? ` · in the ${peak.range}` : ''}`));
     }
     if (f.river) {
       const river = f.river;
@@ -157,7 +176,7 @@ export class Card {
       const list = h('ul', 'card-cities');
       for (const city of f.cities) {
         const item = h('li');
-        item.append(link(city.name, `Show ${city.name}`, () => this.actions.goTo(city, true)), h('span', '', formatPeople(city.people)));
+        item.append(townLink(city, () => this.actions.goTo(city, true)), h('span', '', formatPeople(city.people)));
         list.append(item);
       }
       const more = f.cityCount - f.cities.length;
@@ -194,6 +213,36 @@ export class Card {
       dd.append(value);
       if (note) dd.append(h('small', '', note));
       facts.append(h('dt', '', name), dd);
+    }
+  }
+
+  /** The country's own history under its facts: how it came to be, who else held its land, and the events that name it. */
+  setHistory(text: string, lines: { text: string; lon: number; lat: number }[], rulers: string[]): void {
+    this.root.querySelector('.card-history')?.remove();
+    const block = h('section', 'card-history');
+    block.append(h('h3', 'eyebrow', 'History'), h('p', '', text));
+    if (rulers.length) block.append(h('p', 'card-note', `Its land has also been held by ${listNames(rulers, 'other states')}.`));
+    if (lines.length) {
+      const fold = h('details', 'card-words');
+      const list = h('ol', 'card-events');
+      for (const line of lines) {
+        const item = h('li');
+        item.append(link(line.text, 'Show where', () => this.actions.goTo({ name: line.text.split(' · ')[0], lon: line.lon, lat: line.lat }, false)));
+        list.append(item);
+      }
+      fold.append(h('summary', '', `${lines.length} ${lines.length === 1 ? 'event names it' : 'events name it'}`), list);
+      block.append(fold);
+    }
+    const facts = this.root.querySelector('.card-facts');
+    if (facts) facts.after(block);
+    else this.root.append(block);
+  }
+
+  /** Gives each town named on the card its past as a tooltip, where past knows one. */
+  describeTowns(past: (name: string, lon: number, lat: number) => string | undefined): void {
+    for (const node of this.root.querySelectorAll<HTMLButtonElement>('button[data-town]')) {
+      const text = past(node.textContent ?? '', Number(node.dataset.lon), Number(node.dataset.lat));
+      if (text) node.title = text;
     }
   }
 

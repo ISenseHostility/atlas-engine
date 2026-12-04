@@ -73,6 +73,7 @@ export function createSculpting(app: App): Sculpting {
       app.tools.setMeasuring(false);
       app.tools.setEditing(false);
       app.tools.setRegioning(false);
+      app.tools.setNoting(false);
       app.places.closeCard();
       dropPin();
       // What the recipe holds now: a reset or a new world may have changed it.

@@ -656,7 +656,12 @@ func nameFeatures(l *land, speech *tongues, gy *geography) {
 			f.Name = speech.names.unique(r, lg.country, lg)
 			continue
 		}
-		word := speech.names.unique(r, lg.root, lg)
+		at := ground{lat: f.Lat}
+		if !l.water[f.Cell] {
+			at.height = float64(l.height[f.Cell])
+		}
+		var word string
+		word, f.Meaning = speech.names.meaningful(r, lg, placeMeans, wordsFor(f.Kind, at), lg.root)
 		p := r.Float64()
 		switch f.Kind {
 		case world.PlaceOcean:

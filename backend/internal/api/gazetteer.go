@@ -9,6 +9,7 @@ import (
 	"planet/internal/export"
 	"planet/internal/heraldry"
 	"planet/internal/koppen"
+	"planet/internal/pipeline"
 	"planet/internal/world"
 )
 
@@ -39,7 +40,11 @@ func (s *Server) exportGazetteer(w http.ResponseWriter, r *http.Request) {
 	tr, _ := need("trade").(*world.Trade)
 	fa, _ := need("faiths").(*world.Faiths)
 	na, _ := need("nature").(*world.Nature)
-	g := gazetteer(p.Seed, p.MasterSeed(), co, bi, er, cl, tr, fa, na)
+	ch, _ := need("chronicle").(*world.Chronicle)
+	g := gazetteer(p.Seed, p.MasterSeed(), co, bi, er, cl, tr, fa, na, ch)
+	if s := notesSection(pipeline.ParseNotes(p.Notes), co); len(s.Lines) > 0 {
+		g.Sections = append(g.Sections, s)
+	}
 	if format == "md" {
 		attach(w, "text/markdown; charset=utf-8", fileStem(p.Seed)+"-gazetteer.md", export.GazetteerMarkdown(g))
 		return
@@ -57,7 +62,7 @@ func pctText(v float64) string {
 // gazetteer gathers the book from a world's outputs; any but the countries,
 // biomes and terrain may be nil.
 func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes, er *world.Erosion,
-	cl *world.Climate, tr *world.Trade, fa *world.Faiths, na *world.Nature) export.Gazetteer {
+	cl *world.Climate, tr *world.Trade, fa *world.Faiths, na *world.Nature, ch *world.Chronicle) export.Gazetteer {
 	title := seed
 	if title == "" {
 		title = "An unnamed world"
@@ -159,8 +164,13 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 			AreaKm2: c.AreaKm2, Landlocked: c.Landlocked,
 			FlagSVG: heraldry.SVG(heraldry.ForCountry(master, co, lands, k), 72),
 		}
+		e.CapitalMeaning = c.CapitalMeaning
 		if c.Culture > 0 && c.Culture <= len(co.Cultures) {
-			e.Language = co.Cultures[c.Culture-1].Name
+			cu := co.Cultures[c.Culture-1]
+			e.Language = cu.Name
+			if cu.Family > 0 && cu.Family <= len(co.Families) {
+				e.Language += ", of the " + co.Families[cu.Family-1].Name + " family"
+			}
 		}
 		for _, n := range c.Neighbours {
 			if s := name(n); s != "" {
@@ -169,6 +179,9 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 		}
 		if pk := c.Peak; pk != nil {
 			e.Peak = fmt.Sprintf("%s, %s m", pk.Name, export.Whole(pk.Height))
+			if pk.Meaning != "" {
+				e.Peak = fmt.Sprintf("%s (“%s”), %s m", pk.Name, pk.Meaning, export.Whole(pk.Height))
+			}
 			if pk.Range != "" {
 				e.Peak += " in the " + pk.Range
 			}
@@ -190,6 +203,9 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 		}
 		if tr != nil && k < len(tr.Countries) {
 			t := tr.Countries[k]
+			if t.Wealth > 0 {
+				e.More = append(e.More, [2]string{"Wealth", fmt.Sprintf("%s, at %.0f against a world mean of 100", wealthWord(t.Wealth), t.Wealth)})
+			}
 			e.Exports, e.Imports = goods(t.Exports), goods(t.Imports)
 			for j, id := range t.Partners {
 				if j == 3 {
@@ -210,6 +226,9 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 					e.OtherFaiths = append(e.OtherFaiths, n)
 				}
 			}
+		}
+		if ch != nil && k < len(ch.Lineage) && ch.Lineage[k].Text != "" {
+			e.More = append(e.More, [2]string{"History", ch.Lineage[k].Text})
 		}
 		if risk != nil {
 			for h, d := range world.HazardTable {
@@ -247,5 +266,126 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 			return 0
 		})
 	}
+	if tr != nil {
+		if s := markets(co, tr, goodName); len(s.Lines) > 0 {
+			g.Sections = append(g.Sections, s)
+		}
+	}
+	if s := languages(co); len(s.Lines) > 0 {
+		g.Sections = append(g.Sections, s)
+	}
+	if na != nil {
+		if s := calendarSection(co, na, ch); len(s.Lines) > 0 {
+			g.Sections = append(g.Sections, s)
+		}
+	}
+	if ch != nil {
+		g.Sections = append(g.Sections, chronicleSections(ch, fa)...)
+	}
 	return g
+}
+
+// wealthWord puts a wealth index in a word, as the app does.
+func wealthWord(index float64) string {
+	switch {
+	case index >= 220:
+		return "Rich"
+	case index >= 135:
+		return "Well off"
+	case index >= 75:
+		return "Middling"
+	case index >= 45:
+		return "Poor"
+	}
+	return "Very poor"
+}
+
+// markets is the chapter on the towns the trade runs through: the hubs, the
+// busiest first.
+func markets(co *world.Countries, tr *world.Trade, goodName map[string]string) export.GazSection {
+	s := export.GazSection{
+		Title: "Market towns",
+		Intro: "The towns the most goods pass through on their way from one country to another, the busiest first.",
+	}
+	var hubs []world.TownTrade
+	for _, t := range tr.Towns {
+		if t.Hub {
+			hubs = append(hubs, t)
+		}
+	}
+	slices.SortStableFunc(hubs, func(a, b world.TownTrade) int {
+		switch {
+		case a.Traffic > b.Traffic:
+			return -1
+		case a.Traffic < b.Traffic:
+			return 1
+		}
+		return 0
+	})
+	for _, t := range hubs {
+		line := t.Name + ": "
+		switch {
+		case t.Capital && t.Country >= 1 && t.Country <= len(co.Table):
+			line += "capital of " + co.Table[t.Country-1].Name
+		case t.Country >= 1 && t.Country <= len(co.Table):
+			line += "in " + co.Table[t.Country-1].Name
+		default:
+			line += "a free town"
+		}
+		if t.Port {
+			line += ", a port"
+		}
+		if n := goodName[t.Good]; n != "" {
+			line += "; deals most in " + strings.ToLower(n)
+		}
+		line += fmt.Sprintf("; wealth %.0f", t.Wealth)
+		s.Lines = append(s.Lines, line)
+	}
+	return s
+}
+
+// languages is the chapter on the world's languages: family by family, each
+// from its homeland outward, with who branched from whom and a few words.
+func languages(co *world.Countries) export.GazSection {
+	s := export.GazSection{
+		Title: "Languages",
+		Intro: "The names on the map are made of these words. Languages of one family grew from one older language, and their words still show it.",
+	}
+	const shown = 8
+	words := func(k int) string {
+		if k < 0 || k >= len(co.Languages) {
+			return ""
+		}
+		var parts []string
+		for _, w := range co.Languages[k].Words {
+			if len(parts) == shown {
+				break
+			}
+			parts = append(parts, fmt.Sprintf("%s “%s”", w.Root, w.Means))
+		}
+		return strings.Join(parts, ", ")
+	}
+	for _, f := range co.Families {
+		for _, id := range f.Cultures {
+			if id < 1 || id > len(co.Cultures) {
+				continue
+			}
+			cu := co.Cultures[id-1]
+			line := cu.Name + ": " + f.Name + " family"
+			switch {
+			case len(f.Cultures) == 1:
+				line += ", its only language"
+			case cu.Parent > 0 && cu.Parent <= len(co.Cultures):
+				line += fmt.Sprintf(", branched from %s %s years ago", co.Cultures[cu.Parent-1].Name, export.Whole(float64(cu.SplitYearsAgo)))
+			default:
+				line += ", spoken in its homeland"
+			}
+			line += fmt.Sprintf("; %s speakers", export.People(cu.Speakers))
+			if w := words(id - 1); w != "" {
+				line += ". Words: " + w
+			}
+			s.Lines = append(s.Lines, line)
+		}
+	}
+	return s
 }

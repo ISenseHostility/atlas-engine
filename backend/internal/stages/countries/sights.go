@@ -378,14 +378,20 @@ func findSights(l *land, speech *tongues, gy *geography, roads [][]int32) []worl
 	const deg = 180 / math.Pi
 	out := make([]world.Sight, 0, len(pins))
 	for _, p := range pins {
+		lon, lat := geo.LonLat(g.Pos[p.cell])
+		meaning := ""
 		if p.name == "" {
 			lg := speech.at(g, p.cell)
-			word := speech.names.unique(speech.names.of(streamSight+sightStreams[p.kind], p.cell), lg.root, lg)
+			at := ground{lat: lat * deg}
+			if !l.water[p.cell] {
+				at.height = float64(l.height[p.cell])
+			}
+			var word string
+			word, meaning = speech.names.meaningful(speech.names.of(streamSight+sightStreams[p.kind], p.cell), lg, placeMeans, wordsFor(p.kind, at), lg.root)
 			p.name = strings.Replace(p.form, "%s", word, 1)
 		}
-		lon, lat := geo.LonLat(g.Pos[p.cell])
 		out = append(out, world.Sight{Kind: p.kind, Key: sightKey(p.kind, p.cell), Name: p.name, Cell: p.cell,
-			Lon: lon * deg, Lat: lat * deg, Note: p.note, Major: major[p.cell]})
+			Lon: lon * deg, Lat: lat * deg, Note: p.note, Major: major[p.cell], Meaning: meaning})
 	}
 	return out
 }

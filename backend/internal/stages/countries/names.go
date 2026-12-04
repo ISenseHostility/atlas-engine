@@ -1,6 +1,7 @@
 package countries
 
 import (
+	"math"
 	"math/rand/v2"
 	"strings"
 
@@ -27,6 +28,8 @@ var (
 type language struct {
 	onsets, vowels, codas  []string
 	countryEnds, placeEnds []string
+	// words is its root for each idea; nil for a language read back without them.
+	words map[string]root
 }
 
 // some returns n of the pool's entries, in an order the generator picks.
@@ -225,6 +228,53 @@ func (lg language) people(r *rand.Rand) string {
 	return title(join(lg.word(r, 1+r.IntN(2)), pick(r, peopleEnds)))
 }
 
+// speak makes the languages: one proto-language per family, with its words,
+// and for each culture the language of the culture it branched from put
+// through a few sound shifts of its own (the homeland's: the proto-language
+// through one). A world without cultures has one language. It names the
+// families after a word of their proto-language.
+func speak(r *rand.Rand, out *world.Countries) []language {
+	if len(out.Cultures) == 0 {
+		lg := newLanguage(r)
+		lg.words = lg.lexicon(r)
+		return []language{lg}
+	}
+	langs := make([]language, len(out.Cultures))
+	done := make([]bool, len(out.Cultures))
+	for f := range out.Families {
+		fam := &out.Families[f]
+		proto := newLanguage(r)
+		proto.words = proto.lexicon(r)
+		fam.Name = title(join(proto.word(r, 1+r.IntN(2)), "ic"))
+		for _, id := range fam.Cultures {
+			from, n := proto, 1
+			if p := out.Cultures[id-1].Parent; p >= 1 && p <= len(langs) && done[p-1] {
+				from, n = langs[p-1], 3
+			}
+			langs[id-1], done[id-1] = from.derive(r, n), true
+		}
+	}
+	for k := range langs {
+		if !done[k] { // a culture no family lists: a language of its own
+			langs[k] = newLanguage(r)
+			langs[k].words = langs[k].lexicon(r)
+		}
+	}
+	return langs
+}
+
+// groundOf is what a town's name may speak of: its height, its river, its shore.
+func groundOf(l *land, cell int32) ground {
+	_, lat := geo.LonLat(l.g.Pos[cell])
+	return ground{lat: lat * 180 / math.Pi, height: float64(l.height[cell]), river: big(l.discharge[cell]) >= 0.5, coast: l.onSea(cell)}
+}
+
+// town names a capital or a city: about half the time two words of the
+// language put together, else a mere sound.
+func (t *tongues) town(l *land, r *rand.Rand, lg language, cell int32) (name, meaning string) {
+	return t.names.meaningful(r, lg, townMeans, wordsFor("town", groundOf(l, cell)), lg.place)
+}
+
 // nameWorld names every culture, country, capital and city. Each culture has
 // a language of its own; a country speaks the language of the culture its
 // capital was generated in, and a city that of its own ground, so a country
@@ -237,10 +287,7 @@ func (lg language) people(r *rand.Rand) string {
 func nameWorld(r *rand.Rand, l *land, out *world.Countries, added []bool) *tongues {
 	g := l.g
 	t := &tongues{names: namer{used: map[string]bool{}}, culture: l.culture, added: added}
-	t.langs = make([]language, max(1, len(out.Cultures)))
-	for i := range t.langs {
-		t.langs[i] = newLanguage(r)
-	}
+	t.langs = speak(r, out)
 	for i := range out.Cultures {
 		out.Cultures[i].Name = t.names.unique(r, t.langs[i].people, t.langs[i])
 	}
@@ -260,17 +307,17 @@ func nameWorld(r *rand.Rand, l *land, out *world.Countries, added []bool) *tongu
 		if i < len(added) && added[i] {
 			capital = streamCity
 		}
-		c.CapitalName = t.names.unique(t.names.of(capital, c.Origin), lg.place, lg)
+		c.CapitalName, c.CapitalMeaning = t.town(l, t.names.of(capital, c.Origin), lg, c.Origin)
 		t.capitals[i] = g.Pos[c.Origin]
 	}
 	for i := range out.Cities {
 		city := &out.Cities[i]
 		lg := t.at(g, city.Cell)
-		city.Name = t.names.unique(t.names.of(streamCity, city.Cell), lg.place, lg)
+		city.Name, city.Meaning = t.town(l, t.names.of(streamCity, city.Cell), lg, city.Cell)
 	}
 	out.Languages = make([]world.Language, len(t.langs))
 	for i, lg := range t.langs {
-		out.Languages[i] = world.Language{Onsets: lg.onsets, Vowels: lg.vowels, Codas: lg.codas, CountryEnds: lg.countryEnds, PlaceEnds: lg.placeEnds}
+		out.Languages[i] = world.Language{Onsets: lg.onsets, Vowels: lg.vowels, Codas: lg.codas, CountryEnds: lg.countryEnds, PlaceEnds: lg.placeEnds, Words: lg.glossary()}
 	}
 	return t
 }

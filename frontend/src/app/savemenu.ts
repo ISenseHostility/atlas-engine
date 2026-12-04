@@ -94,7 +94,7 @@ export function setupSaveMenu(app: App): void {
           setStatus('The gazetteer describes the countries. Generate the world through its countries first.');
           return;
         }
-        download(api.gazetteerURL(world.keys[stage], what === 'gazetteer' ? 'html' : 'md'));
+        download(api.gazetteerURL(world.keys[stage], what === 'gazetteer' ? 'html' : 'md', String(app.params.notes ?? '')));
         setStatus('Writing the gazetteer…', 'info', 6);
         return;
       }
@@ -115,7 +115,7 @@ export function setupSaveMenu(app: App): void {
         setStatus('There is no finished world to save yet. Press Generate first.');
         return;
       }
-      download(api.exportURL(world.keys[stage], kind, what === 'full-frames'));
+      download(api.exportURL(world.keys[stage], kind, what === 'full-frames', String(app.params.notes ?? '')));
     });
   }
 }

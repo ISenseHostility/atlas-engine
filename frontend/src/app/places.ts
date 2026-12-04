@@ -1,10 +1,12 @@
 import { api } from '../api/client';
 import { chartCaption, climateChartSVG } from '../climatechart';
+import { chronicleFound, lineageLines, lineageOf, monthsOf, monthsRow, originText, townPastOf, agoText } from '../chronicle';
 import { cardExtras, countryFacts } from '../countries';
 import { countryFaithText } from '../faiths';
 import { listTowns, type Town } from '../measure';
+import { notesFound } from '../notes';
 import { buildIndex, scaleFor, search, type Found } from '../search';
-import { tradeRows } from '../trade';
+import { tradeRows, wealthRow } from '../trade';
 import { Card } from '../ui/card';
 import { Finder } from '../ui/finder';
 import type { App } from './app';
@@ -46,11 +48,14 @@ export function createPlaces(app: App): Places {
   }
 
   let names: { key: string; index: Found[] } | null = null;
-  /** Every name on this world, or null before the countries stage has run. */
+  /** Every name on this world, or null before the countries stage has run. The ruins and the holy places join once the chronicle is written. */
   function placeIndex(): Found[] | null {
     const political = manifest('countries');
     if (!political?.countries) return null;
-    if (names?.key !== political.key) names = { key: political.key, index: buildIndex(political) };
+    const chronicle = manifest('chronicle');
+    const pins = app.tools.notesNow();
+    const key = `${political.key}/${chronicle?.chronicle ? chronicle.key : ''}/${pins.length ? String(app.params.notes) : ''}`;
+    if (names?.key !== key) names = { key, index: [...notesFound(pins), ...buildIndex(political), ...chronicleFound(chronicle?.chronicle, manifest('faiths')?.faiths?.faiths)] };
     return names.index;
   }
 
@@ -83,7 +88,18 @@ export function createPlaces(app: App): Places {
     const trade = manifest('trade');
     if (trade?.trade && trade.goods) {
       const names = new Map(political!.countries!.map((r) => [r.id, r.name]));
-      card.addFacts(tradeRows(trade.trade.countries[id - 1], trade.goods, (c) => names.get(c) ?? ''));
+      card.addFacts([...wealthRow(trade.trade.countries[id - 1], trade.trade.countries), ...tradeRows(trade.trade.countries[id - 1], trade.goods, (c) => names.get(c) ?? '')]);
+    }
+    // Where it comes from, what its towns have been through and how its people name the months.
+    const chronicle = manifest('chronicle')?.chronicle;
+    const lineage = lineageOf(chronicle, id);
+    if (lineage) {
+      card.addFacts([['Founded', lineage.origin === 'dawn' ? 'Before the chronicle' : agoText(lineage.foundedYearsAgo), originText(lineage)]]);
+      card.setHistory(lineage.text, lineageLines(lineage), lineage.rulers);
+    }
+    if (chronicle && row) {
+      card.addFacts(monthsRow(monthsOf(chronicle, row.culture ?? 0), manifest('nature')?.calendar?.months ?? 12));
+      card.describeTowns((name, lon, lat) => townPastOf(chronicle, name, lon, lat)?.text);
     }
     // The climate of its capital, once the server has read it.
     if (row) {
@@ -122,6 +138,7 @@ export function createPlaces(app: App): Places {
     uniforms.uSelected.value = -1;
     measure.ends = [];
     measure.road = null;
+    measure.journey = null;
     if (measure.on) app.tools.paintRuler();
     if (edit.target) app.tools.pickNothing();
   }

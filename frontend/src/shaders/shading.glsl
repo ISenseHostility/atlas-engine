@@ -12,7 +12,7 @@ uniform sampler2D uPalette; // 256×1: colour per category id; alpha 0 = draw as
 uniform sampler2D uBorder;  // the country layer: 0 water, 255 unclaimed land, else a country id
 uniform sampler2D uLights;  // lamplight for the night side, 0 to 1 in R
 
-uniform int uMode;          // 0 terrain, 1 biome, 2 temperature, 3 precipitation, 4 category, 5 flow, 6 sequential, 7 habitability, 8 population, 9 ice
+uniform int uMode;          // 0 terrain, 1 biome, 2 temperature, 3 precipitation, 4 category, 5 flow, 6 sequential, 7 habitability, 8 population, 9 ice, 10 wealth, 11 shore
 uniform float uHasNormal;
 uniform float uHasMask;
 uniform float uLandOnly;    // mode 1: 1 = the layer has ids over the sea too, which are not drawn
@@ -113,6 +113,18 @@ vec3 habitabilityColor(float t) {
 vec3 populationColor(float t) {
   return ramp5(t, vec3(0.10, 0.09, 0.16), vec3(0.30, 0.13, 0.38), vec3(0.62, 0.20, 0.42),
                vec3(0.92, 0.47, 0.27), vec3(1.00, 0.90, 0.60));
+}
+
+// Poor to rich, 0 to 1: dull brown through parchment to deep green and gold.
+vec3 wealthColor(float t) {
+  return ramp5(t, vec3(0.36, 0.22, 0.17), vec3(0.66, 0.50, 0.36), vec3(0.90, 0.86, 0.70),
+               vec3(0.42, 0.68, 0.45), vec3(0.98, 0.80, 0.25));
+}
+
+// Low to high, 0 to 1, for a measure drawn along the shores: pale aqua to deep blue to magenta.
+vec3 shoreColor(float t) {
+  return ramp5(t, vec3(0.80, 0.93, 0.90), vec3(0.45, 0.80, 0.80), vec3(0.16, 0.55, 0.75),
+               vec3(0.25, 0.28, 0.65), vec3(0.75, 0.20, 0.55));
 }
 
 vec3 flowColor(float speed) {
@@ -415,6 +427,28 @@ vec4 shade(vec2 ll, vec3 dir) {
       color = mix(vec3(0.58, 0.78, 0.93), vec3(1.0), clamp(ice / uRange.y, 0.0, 1.0));
     }
     relief = 0.7;
+  } else if (uMode == 10) {
+    // The wealth index on a scale of doublings: uRange.x a quarter of the
+    // world's mean, uRange.y four times it. Land no country holds is grey.
+    float wealth = texture2D(uData, uv).r;
+    if (water || lake) {
+      color = mix(vec3(0.25, 0.27, 0.30), vec3(0.17, 0.18, 0.21), smoothstep(0.0, 4000.0, -h));
+    } else if (wealth < 1.0) {
+      color = vec3(0.44, 0.46, 0.49);
+    } else {
+      color = wealthColor(clamp(log(wealth / uRange.x) / log(uRange.y / uRange.x), 0.0, 1.0));
+    }
+    relief = 0.5;
+  } else if (uMode == 11) {
+    // A measure that only the shores have, over muted terrain: nothing is
+    // drawn under uRange.x, and the ramp tops out at uRange.y.
+    float v = texture2D(uData, uv).r;
+    float gray = dot(terrain, vec3(0.299, 0.587, 0.114));
+    color = mix(terrain, vec3(gray), 0.6) * 0.72;
+    if (v > uRange.x) {
+      color = shoreColor(clamp((v - uRange.x) / max(uRange.y - uRange.x, 1e-6), 0.0, 1.0));
+    }
+    relief = 0.6;
   }
 
   // Cartographic hillshade: light from the local north-west, so relief
