@@ -1,0 +1,293 @@
+import * as THREE from 'three';
+import { mapLabels, type MapLabel } from '../countries';
+import { Globe } from '../globe/globe';
+import { eraRows } from '../history';
+import { Map2D } from '../map2d/map2d';
+import { greatCircle, routeLegs } from '../measure';
+import { monthDeclination } from '../months';
+import { FlowOverlay } from '../overlays/flow';
+import { LabelOverlay } from '../overlays/labels';
+import { MeasureOverlay } from '../overlays/measure';
+import { crossesEdge, globeProjector, mapProjector, type Projector } from '../overlays/projector';
+import { RegionOverlay } from '../overlays/region';
+import { CapitalOverlay, LaneOverlay, PlateOverlay, RiverOverlay, RoadOverlay } from '../overlays/rivers';
+import { SculptOverlay } from '../overlays/sculpt';
+import { TradeOverlay } from '../overlays/trade';
+import { drawAtlas } from '../patterns';
+import { regionOutline } from '../region';
+import { createUniforms, type Uniforms } from '../shading';
+import { sampleScalar, TextureStore, type Layer } from '../textures';
+import { Legend } from '../ui/legend';
+import type { App } from './app';
+import { el } from './dom';
+
+export interface Scene {
+  canvas: HTMLCanvasElement;
+  /** The element around the planet view; the tools mark it while they are out. */
+  stageEl: HTMLElement;
+  renderer: THREE.WebGLRenderer;
+  uniforms: Uniforms;
+  globe: Globe;
+  map: Map2D;
+  store: TextureStore;
+  legend: Legend;
+  labelOverlay: LabelOverlay;
+  /** lon/lat under a point given in canvas pixels, or null off the planet. */
+  pick(x: number, y: number): [number, number] | null;
+  /** Where the pinned spot is on screen right now, in canvas pixels, or null when it is out of sight. */
+  pinScreen(): [number, number] | null;
+  /** Pixels per degree at the middle of the view. */
+  scaleNow(): number;
+  rebuildOverlays(): void;
+  /** Rebuilds the overlays before the next frame, once however often it is asked. */
+  queueOverlays(): void;
+  applyView(): void;
+  applySun(): void;
+  renderFrame(): void;
+}
+
+/** The picture: the renderer, the globe and the flat map, and the lines, names and pin drawn over them. */
+export function createScene(app: App): Scene {
+  const { params, view, world, shown, measure, edit, sculpt, regionTool, reducedMotion, state, historyNow, eraShown, radiusKm, monthNow } = app;
+
+  const canvas = el<HTMLCanvasElement>('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const uniforms = createUniforms();
+  // The glyphs laid over category layers, drawn once.
+  {
+    const atlas = document.createElement('canvas');
+    drawAtlas(atlas);
+    const texture = new THREE.CanvasTexture(atlas);
+    texture.generateMipmaps = false;
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    uniforms.uPatternAtlas.value = texture;
+  }
+  const globe = new Globe(canvas, uniforms);
+  const map = new Map2D(canvas, uniforms);
+  const store = new TextureStore(renderer.extensions.has('OES_texture_float_linear'));
+  const riverOverlay = new RiverOverlay();
+  const plateOverlay = new PlateOverlay();
+  const capitalOverlay = new CapitalOverlay();
+  const roadOverlay = new RoadOverlay();
+  const laneOverlay = new LaneOverlay();
+  const tradeOverlay = new TradeOverlay();
+  const measureOverlay = new MeasureOverlay();
+  const regionOverlay = new RegionOverlay();
+  const sculptOverlay = new SculptOverlay();
+  // Names sit in their own layer between the picture and the controls.
+  const labelRoot = document.createElement('div');
+  labelRoot.className = 'map-labels';
+  canvas.after(labelRoot);
+  const labelOverlay = new LabelOverlay(labelRoot);
+  const NO_LABELS: MapLabel[] = [];
+  let named: { key: string; political: boolean; places: boolean; sights: boolean; deposits: boolean; labels: MapLabel[] } | null = null;
+  const windOverlay = new FlowOverlay('#f6f1e3');
+  const currentOverlay = new FlowOverlay('#7fe0f5');
+  const resolution = new THREE.Vector2(1, 1);
+  // Pointing at a legend entry outlines every area of that kind.
+  const legend = new Legend(el('legend'), (id) => {
+    uniforms.uHighlight.value = id ?? -1;
+  });
+
+  /** How far the globe's surface stands off the sphere at a point, as a fraction of the radius. */
+  const lift = (lon: number, lat: number) =>
+    shown.elevation ? (Math.max(sampleScalar(shown.elevation, lon, lat) - shown.sea, 0) * view.exaggeration) / (shown.radiusKm * 1000) : 0;
+
+  const projector = (): Projector => (view.view === 'map' ? mapProjector(map.projection, map.lon0) : globeProjector(lift));
+
+  function rebuildOverlays(): void {
+    const parent = view.view === 'globe' ? globe.overlays : map.overlays;
+    parent.add(riverOverlay.group, laneOverlay.group, tradeOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, regionOverlay.group, sculptOverlay.group, windOverlay.group, currentOverlay.group);
+    const proj = projector();
+    const final = state.frameIndex === null;
+
+    if (view.rivers && final && state.rivers && state.rivers.key === world.keys.hydrology && shown.source === 'erosion') {
+      riverOverlay.build(state.rivers.data, proj, resolution);
+      // Lines drawn over the planet take no light from its star: with a night side they are held back, so they do not glow in the dark.
+      if (view.night) riverOverlay.setOpacity(0.38);
+    } else {
+      riverOverlay.clear();
+    }
+    const plates = (world.manifests.get('drift') ?? world.manifests.get('plates'))?.plates;
+    if (plates && final && (view.layer === 'plate' || view.layer === 'boundary')) plateOverlay.build(plates, proj, resolution);
+    else plateOverlay.clear();
+    const political = world.manifests.get('countries');
+    const finished = final && shown.source === 'erosion';
+    // In an era of the past its states are named and their seats ringed; the towns of today are not there yet.
+    const era = eraShown();
+    const past = era !== null ? historyNow() : undefined;
+    const states = past ? eraRows(past, era!) : (political?.countries ?? []);
+    const townsNow = past ? [] : (political?.cities ?? []);
+    // The measure tool needs the towns, the roads and the sea routes in sight, whatever the switches say.
+    const measuring = measure.on && finished && !past && !!political?.countries;
+    // The edit tool renames towns and countries, so those are in sight too.
+    const editing = edit.on && finished && !past && !!political?.countries;
+    const net = finished && state.roads && state.roads.key === world.keys.countries ? state.roads : null;
+    if ((view.roads || measuring) && net) roadOverlay.build(net.data, proj, resolution);
+    else roadOverlay.clear();
+    if ((view.lanes || measuring) && net?.lanes.length) {
+      laneOverlay.build(net.lanes, proj, resolution);
+      if (view.night) laneOverlay.setOpacity(0.38);
+    } else {
+      laneOverlay.clear();
+    }
+    const trade = world.manifests.get('trade');
+    if (view.trade && finished && !past && trade?.trade && trade.goods) tradeOverlay.build(trade.trade.links, trade.goods, proj, resolution);
+    else tradeOverlay.clear();
+    if (measuring && measure.ends.length) {
+      const [a, b] = measure.ends;
+      const legs = typeof measure.road === 'object' && measure.road ? routeLegs(measure.road) : [];
+      measureOverlay.build(measure.ends, b ? greatCircle(a, b) : [], legs, proj, resolution);
+    } else {
+      measureOverlay.clear();
+    }
+    if (regionTool.on && regionTool.centre) {
+      const [lon, lat] = regionTool.centre;
+      regionOverlay.build(regionOutline(lon, lat, app.tools.regionSizeKm(), radiusKm()), proj, resolution);
+    } else {
+      regionOverlay.clear();
+    }
+    if (sculpt.on) {
+      const live = sculpt.drawing?.stroke;
+      sculptOverlay.build(sculpt.sketch, live ? [...sculpt.strokes, live] : sculpt.strokes, proj, resolution);
+    } else {
+      sculptOverlay.clear();
+    }
+    // Countries and towns are named with their borders; the geography by its own switch.
+    const withBorders = !!political?.countries && final && (shown.borders || measuring || editing);
+    const withPlaces = !!political?.features && finished && view.names;
+    const withSights = !!political?.sights && finished && view.sights;
+    const withDeposits = !!political?.deposits?.length && finished && view.deposits;
+    if (withBorders) capitalOverlay.build(states, townsNow, proj, resolution);
+    else capitalOverlay.clear();
+    if (political && (withBorders || withPlaces || withSights || withDeposits)) {
+      // The same list for the same world, era and switches, so the names are only rebuilt when one of those changes.
+      const key = `${political.key}/${era ?? 'now'}`;
+      if (named?.key !== key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits) {
+        const labels = mapLabels(
+          withBorders ? states : [],
+          withBorders ? townsNow : [],
+          withPlaces ? political.features! : [],
+          withSights ? political.sights! : [],
+          political.radiusKm,
+          // Deposits are named for the countries of today.
+          withDeposits && !past ? political.deposits! : [],
+        );
+        named = { key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, labels };
+      }
+      labelOverlay.set(named.labels);
+    } else {
+      labelOverlay.set(NO_LABELS);
+    }
+
+    const drawFlow = (overlay: FlowOverlay, on: boolean, vector: Layer | null) => {
+      if (!on || !vector) overlay.clear();
+      else if (view.flowStyle === 'particles') overlay.buildParticles(vector, proj);
+      else overlay.buildArrows(vector, proj);
+    };
+    drawFlow(windOverlay, view.flow, shown.wind);
+    drawFlow(currentOverlay, view.currents, shown.current);
+  }
+
+  /** Dashed lines keep their dashes the same length on screen: before each frame they are told the scale of the view. */
+  function setDashes(): void {
+    const scale = view.view === 'globe' ? globe.pixelsPerDegree() : map.pixelsPerDegree();
+    laneOverlay.setScale(scale);
+    measureOverlay.setScale(scale);
+  }
+
+  let overlayQueued = false;
+  const queueOverlays = () => {
+    if (overlayQueued) return;
+    overlayQueued = true;
+    requestAnimationFrame(() => {
+      overlayQueued = false;
+      rebuildOverlays();
+    });
+  };
+  map.onMove = queueOverlays;
+
+  function applyView(): void {
+    uniforms.uExaggeration.value = view.exaggeration;
+    uniforms.uShade.value = view.hillshade;
+    uniforms.uSunAmount.value = view.sunlight;
+    uniforms.uGraticule.value = view.graticule ? 1 : 0;
+    uniforms.uNight.value = view.night ? 1 : 0;
+    uniforms.uCvd.value = view.palette === 'cvd' ? 1 : 0;
+    uniforms.uPatterns.value = view.patterns ? 1 : 0;
+    uniforms.uClouds.value = view.clouds && state.cloudsReady ? 1 : 0;
+    applySun();
+    globe.night = map.night = view.night;
+    globe.controls.enabled = view.view === 'globe';
+    map.active = view.view === 'map';
+    if (map.projection !== view.projection) map.setProjection(view.projection);
+  }
+
+  /** Where the star stands: over the equator for the year, at the tilt for a half-year, and where a picked month has it. */
+  function applySun(): void {
+    const tilt = (Number(params.axialTilt) * Math.PI) / 180;
+    const month = monthNow();
+    const e = Number(params.eccentricity) || 0;
+    const peri = ((Number(params.perihelion) || 0) * Math.PI) / 180;
+    globe.declination = month !== null ? monthDeclination(tilt, month, e, peri) : view.season === 'A' ? tilt : view.season === 'B' ? -tilt : 0;
+    map.declination = globe.declination;
+  }
+
+  function resize(): void {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w === 0 || h === 0) return;
+    renderer.setSize(w, h, false);
+    resolution.set(w, h);
+    globe.resize(w, h);
+    map.resize(w, h);
+    riverOverlay.setResolution(resolution);
+    plateOverlay.setResolution(resolution);
+    capitalOverlay.setResolution(resolution);
+    roadOverlay.setResolution(resolution);
+    laneOverlay.setResolution(resolution);
+    tradeOverlay.setResolution(resolution);
+    measureOverlay.setResolution(resolution);
+    regionOverlay.setResolution(resolution);
+    sculptOverlay.setResolution(resolution);
+  }
+  new ResizeObserver(resize).observe(canvas.parentElement!);
+  resize();
+
+  const pinEl = el('pin');
+  /** lon/lat under a point given in canvas pixels, or null off the planet. */
+  const pick = (x: number, y: number) =>
+    view.view === 'map' ? map.pick(x, y) : globe.pick(new THREE.Vector2((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2), lift);
+
+  /** Where the pinned spot is on screen right now, in canvas pixels, or null when it is out of sight. */
+  const pinScreen = () => {
+    if (!state.pin || !shown.elevation) return null;
+    return view.view === 'globe' ? globe.screen(state.pin[0], state.pin[1], lift(state.pin[0], state.pin[1]) + 0.012) : map.screen(state.pin[0], state.pin[1]);
+  };
+
+  const stageEl = el('stage');
+  const scaleNow = () => (view.view === 'globe' ? globe.pixelsPerDegree() : map.pixelsPerDegree());
+
+  function renderFrame(): void {
+    // A glyph tile is about 22 pixels across wherever the view stands.
+    uniforms.uPatternScale.value = Math.max(scaleNow(), 0.01) / 22;
+    // The clouds drift on; with reduced motion they hold still.
+    if (view.clouds && !reducedMotion) uniforms.uCloudTime.value = performance.now() / 1000;
+    windOverlay.update();
+    currentOverlay.update();
+    setDashes();
+    if (view.view === 'globe') globe.render(renderer);
+    else map.render(renderer);
+    // After the render, so the names follow the camera as it stands in this frame.
+    if (view.view === 'globe') labelOverlay.update((lon, lat) => globe.screen(lon, lat, lift(lon, lat) + 0.012), globe.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight);
+    else labelOverlay.update((lon, lat) => map.screen(lon, lat), map.pixelsPerDegree(), canvas.clientWidth, canvas.clientHeight, (a, b) => crossesEdge(a, b, map.lon0));
+    const at = pinScreen();
+    pinEl.hidden = !at;
+    if (pinEl.dataset.label !== state.pinLabel) pinEl.dataset.label = state.pinLabel;
+    if (at) pinEl.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
+  }
+  renderer.setAnimationLoop(renderFrame);
+
+  return { canvas, stageEl, renderer, uniforms, globe, map, store, legend, labelOverlay, pick, pinScreen, scaleNow, rebuildOverlays, queueOverlays, applyView, applySun, renderFrame };
+}
