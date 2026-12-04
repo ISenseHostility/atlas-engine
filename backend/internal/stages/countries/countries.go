@@ -17,9 +17,10 @@ func (Stage) Name() string { return "countries" }
 // Version also seeds the stage's random stream, which only the names draw
 // from: bumping it renames every country and city of every seed. Bump it when
 // the map itself changes, as it did when borders began to follow cultures and
-// settle on natural lines, and when names came to be drawn one thing at a
-// time; not for something merely added to the output.
-func (Stage) Version() int { return 5 }
+// settle on natural lines, when names came to be drawn one thing at a time,
+// and when languages got words and families; not for something merely added
+// to the output.
+func (Stage) Version() int { return 6 }
 func (Stage) Deps() []string {
 	return []string{"drift", "erosion", "hydrology", "biomes", "habitability", "resources"}
 }
@@ -73,7 +74,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 	s := settingsFrom(p)
 	s.count = min(s.count, world.MaxCountries)
 
-	caps, seats, cities, spacingKm := towns(l, s)
+	caps, seats, cities, placed, spacingKm := townsPlaced(l, s)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -85,6 +86,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 	// The map follows from the world and the hand edits alone; the seed only
 	// chooses the names.
 	out, speech := assemble(l, s, caps, seats, cities, hearths, spacingKm, er.Level, r)
+	markPlaced(out, placed)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

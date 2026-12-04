@@ -1,5 +1,5 @@
 import { api, type RegionData } from '../api/client';
-import { kmText, latLonText, probeLines, RegionCamera, regionBiomes, riverWidth, scaleBar, whole, type RegionProbe } from '../region';
+import { hexKmFor, kmText, latLonText, probeLines, RegionCamera, regionBiomes, riverWidth, scaleBar, whole, type RegionProbe } from '../region';
 import { h } from './controls';
 import { ICONS } from './icons';
 
@@ -10,6 +10,12 @@ export interface RegionViewActions {
   status(text: string, tone?: 'info' | 'error', seconds?: number): void;
   /** Save a file. */
   download(url: string, name?: string): void;
+  /** What the atlas page of a region is headed with: the planet's seed. */
+  title(): string;
+  /** The name the open region is kept under, "" when kept without one, null when it is not kept. */
+  keptAs(): string | null;
+  /** Keep the open region under a name, or let it go again. */
+  keep(name: string | null): void;
 }
 
 const LAYERS: { id: string; name: string }[] = [
@@ -19,11 +25,12 @@ const LAYERS: { id: string; name: string }[] = [
   { id: 'precipitation', name: 'Rain' },
 ];
 
-type Switch = 'rivers' | 'borders' | 'towns' | 'sights' | 'names';
+type Switch = 'rivers' | 'borders' | 'towns' | 'fields' | 'sights' | 'names';
 const SWITCHES: { id: Switch; name: string; title: string }[] = [
   { id: 'rivers', name: 'Rivers', title: 'Rivers' },
   { id: 'borders', name: 'Borders', title: 'Country borders and names' },
-  { id: 'towns', name: 'Towns', title: 'Towns, roads and sea lanes' },
+  { id: 'towns', name: 'Towns', title: 'Towns and villages, roads, tracks, bridges and sea lanes' },
+  { id: 'fields', name: 'Fields', title: 'The farmland around the towns and villages' },
   { id: 'sights', name: 'Sights', title: 'Peaks, falls, gorges, lakes and islands' },
   { id: 'names', name: 'Names', title: 'Names of seas, rivers, ranges and lands' },
 ];
@@ -40,7 +47,9 @@ export class RegionView {
   private data: RegionData | null = null;
   private cam = new RegionCamera(1);
   private layer = 'terrain';
-  private on: Record<Switch, boolean> = { rivers: true, borders: true, towns: true, sights: true, names: true };
+  private on: Record<Switch, boolean> = { rivers: true, borders: true, towns: true, fields: true, sights: true, names: true };
+  private tracks = new Path2D();
+  private keepBox: HTMLElement;
   private images = new Map<string, HTMLImageElement>();
   private rivers: { q: number; path: Path2D }[] = [];
   private roads = new Path2D();
@@ -107,8 +116,34 @@ export class RegionView {
     saveHeight.setAttribute('aria-label', 'Save the heightmap');
     saveHeight.title = 'Save the ground as a 16-bit greyscale heightmap: −12,000 m black, +12,000 m white';
     saveHeight.addEventListener('click', () => this.data && this.actions.download(api.regionHeightmapURL(this.data.id)));
-    saves.append(savePicture, saveHeight);
-    bar.append(back, heading, this.layerBar, this.switchBar, saves);
+    // The region as a page for print: the style, then the page.
+    const atlasStyle = h('select', 'region-atlas-style');
+    atlasStyle.setAttribute('aria-label', 'Atlas style');
+    for (const [value, text] of [
+      ['parchment', 'Parchment'],
+      ['ink', 'Ink'],
+      ['hex', 'Hex map'],
+    ]) {
+      const o = h('option', '', text);
+      o.value = value;
+      atlasStyle.append(o);
+    }
+    const saveAtlas = h('button', 'btn');
+    saveAtlas.type = 'button';
+    saveAtlas.innerHTML = ICONS.download;
+    saveAtlas.append(h('span', '', 'Atlas page'));
+    saveAtlas.setAttribute('aria-label', 'Save an atlas page');
+    const atlasTitle = () => {
+      const km = this.data ? hexKmFor(this.data.sizeKm) : 0;
+      saveAtlas.title = atlasStyle.value === 'hex' ? `Save the region as a hex map for the table, an SVG${km ? `: a hex is ${km} km across` : ''}` : 'Save the region as a page for print, an SVG, with its villages, fields, tracks and bridges';
+    };
+    atlasStyle.addEventListener('change', atlasTitle);
+    saveAtlas.addEventListener('pointerenter', atlasTitle);
+    saveAtlas.addEventListener('focus', atlasTitle);
+    saveAtlas.addEventListener('click', () => this.data && this.actions.download(api.regionAtlasURL(this.data.id, atlasStyle.value as 'parchment' | 'ink' | 'hex', this.actions.title())));
+    saves.append(savePicture, saveHeight, atlasStyle, saveAtlas);
+    this.keepBox = h('div', 'region-keep');
+    bar.append(back, heading, this.layerBar, this.switchBar, saves, this.keepBox);
 
     this.facts = h('aside', 'region-facts');
     this.facts.setAttribute('aria-label', 'About this region');
@@ -162,10 +197,12 @@ export class RegionView {
     this.buildLines(data);
     this.paintBars();
     this.paintFacts();
+    this.paintKeep();
     this.root.hidden = false;
     this.resize();
     this.load(this.layer);
     if (data.countries) this.load('borders');
+    if (data.layers.includes('farmland') && data.stats.farmKm2) this.load('farmland');
     this.canvas.focus({ preventScroll: true });
   }
 
@@ -203,6 +240,35 @@ export class RegionView {
     };
     this.roads = lines(data.roads);
     this.lanes = lines(data.lanes);
+    this.tracks = lines(data.tracks ?? []);
+  }
+
+  /** The button that keeps the open region with the recipe, and its name while it is kept. */
+  paintKeep(): void {
+    const kept = this.actions.keptAs();
+    const name = h('input', 'region-keep-name');
+    name.type = 'text';
+    name.maxLength = 40;
+    name.placeholder = 'Name this region';
+    name.setAttribute('aria-label', 'Name of this region');
+    name.value = kept ?? '';
+    const keep = h('button', 'btn', kept === null ? 'Keep' : 'Rename');
+    keep.type = 'button';
+    keep.title = kept === null ? 'Keep this region with the planet: it is saved in the link and the file, and reopened from the regional zoom' : 'Keep it under the name typed';
+    keep.addEventListener('click', () => this.actions.keep(name.value));
+    name.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.actions.keep(name.value);
+      e.stopPropagation();
+    });
+    const parts: HTMLElement[] = [name, keep];
+    if (kept !== null) {
+      const drop = h('button', 'btn', 'Forget');
+      drop.type = 'button';
+      drop.title = 'Take this region off the list of kept ones';
+      drop.addEventListener('click', () => this.actions.keep(null));
+      parts.push(drop);
+    }
+    this.keepBox.replaceChildren(...parts);
   }
 
   private load(layer: string): void {
@@ -210,7 +276,7 @@ export class RegionView {
     if (!data || this.images.has(layer)) return;
     const img = new Image();
     this.images.set(layer, img);
-    if (layer !== 'borders') this.loading.hidden = false;
+    if (layer !== 'borders' && layer !== 'farmland') this.loading.hidden = false;
     img.onload = () => {
       if (this.data !== data) return;
       if (layer === this.layer) this.loading.hidden = true;
@@ -252,8 +318,14 @@ export class RegionView {
     const [ox, oy] = cam.toScreen(0, 0);
     ctx.setTransform(ratio * s, 0, 0, ratio * s, ratio * ox, ratio * oy);
     ctx.imageSmoothingEnabled = s < 2.5;
-    const base = this.ready(this.layer) ?? this.ready('terrain') ?? [...this.images.values()].find((i) => i.complete && i.naturalWidth > 0 && i !== this.images.get('borders'));
+    const base =
+      this.ready(this.layer) ??
+      this.ready('terrain') ??
+      [...this.images.values()].find((i) => i.complete && i.naturalWidth > 0 && i !== this.images.get('borders') && i !== this.images.get('farmland'));
     if (base) ctx.drawImage(base, 0, 0, data.size, data.size);
+    // The fields lie on the ground itself: on the terrain and the biomes, not on the climate's pictures.
+    const fields = this.on.fields && (this.layer === 'terrain' || this.layer === 'biome') ? this.ready('farmland') : null;
+    if (fields) ctx.drawImage(fields, 0, 0, data.size, data.size);
     const borders = this.on.borders && data.countries ? this.ready('borders') : null;
     if (borders) {
       ctx.imageSmoothingEnabled = true;
@@ -288,6 +360,15 @@ export class RegionView {
       ctx.strokeStyle = '#ecc98e';
       ctx.lineWidth = 1.2 / s;
       ctx.stroke(this.roads);
+      // Tracks: thinner than a road, and dotted.
+      ctx.setLineDash([2.5 / s, 3.5 / s]);
+      ctx.strokeStyle = 'rgba(36, 24, 15, 0.8)';
+      ctx.lineWidth = 2 / s;
+      ctx.stroke(this.tracks);
+      ctx.strokeStyle = '#e2c79a';
+      ctx.lineWidth = 0.9 / s;
+      ctx.stroke(this.tracks);
+      ctx.setLineDash([]);
     }
     ctx.restore();
     // Names and marks in screen pixels, the most important first; a name that would cover another is left out.
@@ -347,6 +428,37 @@ export class RegionView {
         }
         label(t.name, x + 9, y + 4, `${t.capital ? 650 : 550} 12.5px Inter Variable, system-ui, sans-serif`, '#ffffff');
       }
+    }
+    if (this.on.towns) {
+      // Bridges show once the view is close enough to tell them from the road.
+      if (zoomed >= 1.3) {
+        for (const b of data.bridges ?? []) {
+          const [x, y] = cam.toScreen(b.x, b.y);
+          if (!onScreen(x, y)) continue;
+          ctx.fillStyle = '#f4ead2';
+          ctx.strokeStyle = '#10131a';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.rect(x - 4, y - 2.5, 8, 5);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      const villages = [...(data.villages ?? [])].sort((a, b) => b.population - a.population);
+      villages.forEach((v, k) => {
+        // The largest from furthest out, the rest as the view closes in.
+        if (k >= 8 * zoomed * zoomed) return;
+        const [x, y] = cam.toScreen(v.x, v.y);
+        if (!onScreen(x, y)) return;
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, 2 * Math.PI);
+        ctx.fillStyle = '#10131a';
+        ctx.strokeStyle = '#ecc98e';
+        ctx.lineWidth = 1.3;
+        ctx.fill();
+        ctx.stroke();
+        label(v.name, x + 6, y + 3.5, 'italic 500 11px Inter Variable, system-ui, sans-serif', '#f1dfbd');
+      });
     }
     if (this.on.sights) {
       // The world's own sights first, then what only this raster finds; the first of each kind from furthest out.
@@ -414,7 +526,7 @@ export class RegionView {
       }),
     );
     this.switchBar.replaceChildren(
-      ...SWITCHES.filter((s) => s.id !== 'borders' || data.countries).map((s) => {
+      ...SWITCHES.filter((s) => (s.id !== 'borders' || data.countries) && (s.id !== 'fields' || !!data.stats.farmKm2)).map((s) => {
         const b = h('button', '', s.name);
         b.type = 'button';
         b.title = s.title;
@@ -452,6 +564,9 @@ export class RegionView {
     row('Rivers', `${whole(st.riverKm)} km`, `${whole(data.rivers.length)} drawn`);
     if (st.lakes) row('Lakes', whole(st.lakes));
     if (st.islands) row('Islands', whole(st.islands));
+    if (st.villages) row('Villages', whole(st.villages), `beside ${whole(data.towns.length)} ${data.towns.length === 1 ? 'town' : 'towns'} of the world's map`);
+    if (st.farmKm2) row('Fields', `${whole(st.farmKm2)} km²`, `${((100 * st.farmKm2) / (data.sizeKm * data.sizeKm)).toFixed(1)} % of the square`);
+    if (st.bridges) row('Bridges', whole(st.bridges));
     const parts: HTMLElement[] = [h('h3', '', 'This region'), facts];
 
     const fine = data.sights.filter((s) => s.fine);

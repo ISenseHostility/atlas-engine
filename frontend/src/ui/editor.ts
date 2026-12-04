@@ -31,6 +31,7 @@ export interface EditorActions {
   /** Let go of what was picked. */
   cancel(): void;
   newCapital(lon: number, lat: number): void;
+  newTown(lon: number, lat: number): void;
   moveCapital(country: number, lon: number, lat: number): void;
   /** Pick a country itself, to rename it. */
   pickCountry(country: number): void;
@@ -70,7 +71,7 @@ export class Editor {
     close.title = 'Close';
     close.addEventListener('click', () => this.actions.close());
     head.append(h('h2', '', 'Edit'), close);
-    const parts: HTMLElement[] = [head, h('p', 'card-note', 'Click a name or a town to rename it. Click land to put a capital there.')];
+    const parts: HTMLElement[] = [head, h('p', 'card-note', 'Click a name or a town to rename it. Click land to put a town or a capital there.')];
 
     const button = (text: string, run: () => void, className = 'btn') => {
       const b = h('button', className, text);
@@ -121,6 +122,7 @@ export class Editor {
       const box = h('div', 'edit-pick');
       const country = target.country;
       box.append(h('p', 'eyebrow', country ? `Land in ${country.name}` : 'Land in no country'), h('p', 'edit-name', formatPosition(target.lon * RAD, target.lat * RAD)));
+      box.append(button('Add a town here', () => this.actions.newTown(target.lon, target.lat)));
       box.append(button('New capital here', () => this.actions.newCapital(target.lon, target.lat)));
       if (country) {
         box.append(button(`Move the capital of ${country.name} here`, () => this.actions.moveCapital(country.id, target.lon, target.lat)));
@@ -146,7 +148,7 @@ export class Editor {
         list.append(item);
       }
       parts.push(h('h3', 'eyebrow', lines.length === 1 ? '1 edit' : `${lines.length} edits`), list);
-      parts.push(button('Clear all', () => this.actions.apply({ names: {}, capitals: [] })));
+      parts.push(button('Clear all', () => this.actions.apply({ names: {}, capitals: [], towns: [] })));
     }
 
     this.root.replaceChildren(...parts);

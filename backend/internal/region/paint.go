@@ -13,7 +13,7 @@ import (
 
 // Layers are the pictures a region is drawn as. "borders" is transparent but
 // for the country borders, to lay over any of the others.
-var Layers = []string{"terrain", "biome", "temperature", "precipitation", "borders"}
+var Layers = []string{"terrain", "biome", "temperature", "precipitation", "borders", "farmland"}
 
 type rgb [3]float64
 
@@ -145,6 +145,36 @@ func (r *Region) paint(layer string) (image.Image, error) {
 				}
 			}
 			_ = y
+		}
+		return img, nil
+	}
+	if layer == "farmland" {
+		if r.Farm == nil {
+			return img, nil
+		}
+		// A patchwork: fields a few pixels across, each ploughed its own way
+		// and sown its own crop, clear between the furrows.
+		block := max(6, int(math.Round(2.5/r.KmPerPixel)))
+		crops := [4]rgb{{0.86, 0.78, 0.42}, {0.66, 0.74, 0.36}, {0.78, 0.66, 0.38}, {0.56, 0.68, 0.34}}
+		for i, f := range r.Farm {
+			if f == 0 {
+				continue
+			}
+			x, y := i%w, i/w
+			bx, by := x/block, y/block
+			c := crops[int(speck(bx, by, 0xFA53)*4)%4]
+			a := 0.5
+			// The hedge between two fields, and the furrows inside one: along the rows in half the fields, down the columns in the rest.
+			furrow := y
+			if speck(bx, by, 0x51DE) < 0.5 {
+				furrow = x
+			}
+			if x%block == 0 || y%block == 0 {
+				c, a = rgb{0.3, 0.36, 0.2}, 0.3
+			} else if furrow%3 == 0 {
+				a = 0.4
+			}
+			put(i, c, a)
 		}
 		return img, nil
 	}

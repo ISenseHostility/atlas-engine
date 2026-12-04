@@ -45,16 +45,16 @@ const (
 type Stage struct{}
 
 func (Stage) Name() string   { return "nature" }
-func (Stage) Version() int   { return 1 }
+func (Stage) Version() int   { return 2 }
 func (Stage) Deps() []string { return []string{"drift", "erosion", "climate", "hydrology"} }
 func (Stage) ParamKeys() []string {
-	return []string{"planetRadius"}
+	return []string{"planetRadius", "dayLength", "moons", "moonMonth"}
 }
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
 	return Build(ctx, in.Get("drift").(*world.Drift), in.Get("erosion").(*world.Erosion),
-		in.Get("climate").(*world.Climate), in.Get("hydrology").(*world.Hydrology), p.RadiusKm(), progress)
+		in.Get("climate").(*world.Climate), in.Get("hydrology").(*world.Hydrology), p.RadiusKm(), SkyOf(p), progress)
 }
 
 func smoothstep(lo, hi, v float64) float64 {
@@ -62,9 +62,10 @@ func smoothstep(lo, hi, v float64) float64 {
 	return t * t * (3 - 2*t)
 }
 
-// Build finds the hazards and ecosystems of a finished terrain.
+// Build finds the hazards and ecosystems of a finished terrain, and the
+// tides its moons raise.
 func Build(ctx context.Context, dr *world.Drift, er *world.Erosion, cl *world.Climate, hy *world.Hydrology,
-	radiusKm float64, progress func(float64, string)) (*world.Nature, error) {
+	radiusKm float64, sky Sky, progress func(float64, string)) (*world.Nature, error) {
 	g := grid.Get(er.Level)
 	gt := grid.Get(dr.Level)
 	n := g.N
@@ -241,6 +242,11 @@ func Build(ctx context.Context, dr *world.Drift, er *world.Erosion, cl *world.Cl
 		}
 		ecoCount[out.Eco[i]]++
 	}
+	// The moons, their tides along the shores, and the flats those run over.
+	out.Calendar = calendar(sky)
+	flats := tides(g, out, er, land, out.Calendar.Tide)
+	ecoCount[world.EcoNone] -= flats
+	ecoCount[world.EcoTidalFlat] += flats
 
 	st := &out.Stats
 	st.HazardPct, st.EcoPct = map[string]float64{}, map[string]float64{}
@@ -253,8 +259,20 @@ func Build(ctx context.Context, dr *world.Drift, er *world.Erosion, cl *world.Cl
 	for k := world.HazardVolcano; k <= world.HazardFlood; k++ {
 		st.HazardPct[world.HazardKeys[k]] = pct(hazardCount[k], landCells)
 	}
-	for k := world.EcoReef; k <= world.EcoPermafrost; k++ {
+	for k := world.EcoReef; k <= world.EcoTidalFlat; k++ {
 		st.EcoPct[world.EcoKeys[k]] = pct(ecoCount[k], n)
+	}
+	shores, sum := 0, 0.0
+	for i, t := range out.Tide {
+		if t > 0 && land[i] {
+			shores++
+			sum += float64(t)
+			st.TideMaxM = math.Max(st.TideMaxM, float64(t))
+		}
+	}
+	if shores > 0 {
+		st.TideMeanM = math.Round(100*sum/float64(shores)) / 100
+		st.TideMaxM = math.Round(100*st.TideMaxM) / 100
 	}
 	st.CycloneSeaPct = pct(cycloneSeaCells, seaCells)
 	progress(1, "done")

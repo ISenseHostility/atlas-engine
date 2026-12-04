@@ -1,4 +1,4 @@
-import { describeDetail, kmText, latLonText, REGION_DETAILS, regionSizes } from '../region';
+import { describeDetail, kmText, latLonText, REGION_DETAILS, regionSizes, savedRegionText, type SavedRegion } from '../region';
 import { h } from './controls';
 import { ICONS } from './icons';
 
@@ -11,6 +11,10 @@ export interface RegionPanelActions {
   zoom(): void;
   /** Stop working it out. */
   cancel(): void;
+  /** Open a kept region again. */
+  reopen(index: number): void;
+  /** Take a kept region off the list. */
+  forget(index: number): void;
 }
 
 export interface RegionPanelState {
@@ -23,6 +27,8 @@ export interface RegionPanelState {
   worldKm: number;
   busy: boolean;
   error: string;
+  /** The regions kept with the recipe. */
+  kept: SavedRegion[];
 }
 
 /** The regional zoom's panel: where, how big, how fine, and the button that works it out. */
@@ -102,6 +108,26 @@ export class RegionPanel {
       stop.type = 'button';
       stop.addEventListener('click', () => this.actions.cancel());
       parts.push(stop, h('p', 'card-note', 'A region takes a few seconds: its ground is worn down by rain and rivers again, pixel by pixel.'));
+    }
+    if (s.kept.length) {
+      const list = h('ul', 'region-kept');
+      s.kept.forEach((r, i) => {
+        const item = h('li');
+        const open = h('button', 'card-link', savedRegionText(r));
+        open.type = 'button';
+        open.title = `Open it again: ${kmText(r.sizeKm)} km around ${latLonText(r.lon, r.lat)}`;
+        open.disabled = s.busy;
+        open.addEventListener('click', () => this.actions.reopen(i));
+        const drop = h('button', 'card-close');
+        drop.type = 'button';
+        drop.innerHTML = ICONS.close;
+        drop.title = 'Forget this region';
+        drop.setAttribute('aria-label', `Forget ${savedRegionText(r)}`);
+        drop.addEventListener('click', () => this.actions.forget(i));
+        item.append(open, drop);
+        list.append(item);
+      });
+      parts.push(h('h3', 'eyebrow', `Kept regions · ${s.kept.length}`), list);
     }
     this.root.replaceChildren(...parts);
     this.root.hidden = false;

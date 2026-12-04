@@ -385,10 +385,10 @@ describe('what a country card says', () => {
     const facts = countryFacts(1, rows, cities, cultures, 2)!;
     expect(facts.name).toBe('Veloria');
     expect(facts.color).toBe(toHex(countryColor(3)));
-    expect(facts.capital).toEqual({ name: 'Keth Varo', lon: 4, lat: 5, people: 100_000 });
+    expect(facts.capital).toEqual({ name: 'Keth Varo', lon: 4, lat: 5, people: 100_000, meaning: '' });
     expect(facts.worldPct).toBeCloseTo(60);
     expect(facts.density).toBeCloseTo(12);
-    expect(facts.language).toEqual({ name: 'Veloric', speakers: 9_000_000, sharedWith: ['Tarsis'] });
+    expect(facts.language).toEqual({ name: 'Veloric', speakers: 9_000_000, sharedWith: ['Tarsis'], origin: '', words: [] });
     // Its own towns only, largest first, cut to the number asked for; the count is of them all.
     expect(facts.cities.map((c) => c.name)).toEqual(['Large', 'Middle']);
     expect(facts.cityCount).toBe(3);
@@ -398,7 +398,7 @@ describe('what a country card says', () => {
       { id: 2, name: 'Tarsis' },
     ]);
     expect(facts.landlocked).toBe(true);
-    expect(facts.peak).toEqual({ name: 'Mount Asha', lon: 6, lat: 7, height: 3210, range: 'Grey Range' });
+    expect(facts.peak).toEqual({ name: 'Mount Asha', lon: 6, lat: 7, height: 3210, range: 'Grey Range', meaning: '' });
     expect(facts.river).toEqual({ name: 'Tarasel', lon: 8, lat: 9, km: 410, totalKm: 1240 });
   });
 

@@ -44,7 +44,7 @@ describe('the recipe in the address', () => {
     const p = decodeRecipe('?edits=%7B%22names%22%3A%7B%22c1&landPct=40', withEdits);
     expect(p.edits).toBe('{"names":{"c1');
     expect(p.landPct).toBe(40);
-    expect(parseEdits(p.edits)).toEqual({ names: {}, capitals: [] });
+    expect(parseEdits(p.edits)).toEqual({ names: {}, capitals: [], towns: [] });
     // And they travel on unchanged.
     expect(decodeRecipe(`?${encodeRecipe(p, withEdits)}`, withEdits)).toEqual(p);
   });

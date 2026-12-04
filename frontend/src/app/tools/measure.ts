@@ -23,6 +23,7 @@ export function createMeasuring(app: App): Measuring {
     restart: () => {
       measure.ends = [];
       measure.road = null;
+      measure.journey = null;
       paintRuler();
     },
     close: () => setMeasuring(false),
@@ -36,7 +37,7 @@ export function createMeasuring(app: App): Measuring {
       const list = app.places.towns();
       const road = measure.road;
       const via = road && typeof road === 'object' && road.found ? road.via.map((site) => list[site]?.name ?? '').filter((name) => name !== '') : [];
-      ruler.show(measure.ends, road, via, radiusKm());
+      ruler.show(measure.ends, road, via, radiusKm(), measure.journey);
     }
     app.scene.queueOverlays();
   }
@@ -55,10 +56,12 @@ export function createMeasuring(app: App): Measuring {
       app.tools.setEditing(false);
       app.tools.setRegioning(false);
       app.tools.setSculpting(false);
+      app.tools.setNoting(false);
     }
     measure.on = on;
     measure.ends = [];
     measure.road = null;
+    measure.journey = null;
     measureButton.setAttribute('aria-pressed', String(on));
     stageEl.toggleAttribute('data-measure', on);
     if (on) {
@@ -81,6 +84,7 @@ export function createMeasuring(app: App): Measuring {
     if (measure.ends.length === 2) {
       measure.ends = [];
       measure.road = null;
+      measure.journey = null;
     }
     if (measure.ends[0]?.site === town.site) return;
     measure.ends.push(town);
@@ -92,6 +96,16 @@ export function createMeasuring(app: App): Measuring {
           if (measure.ends !== pair) return; // other towns were picked meanwhile
           measure.road = route;
           paintRuler();
+          // The heights along the way and the days by month follow; an older server has neither.
+          if (route.found)
+            api.profile(world.keys.countries, pair[0].site, pair[1].site).then(
+              (journey) => {
+                if (measure.ends !== pair || !journey.found) return;
+                measure.journey = journey;
+                paintRuler();
+              },
+              () => undefined,
+            );
         },
         () => {
           if (measure.ends !== pair) return;

@@ -1,4 +1,5 @@
 import { api } from '../api/client';
+import { clockOfSun } from '../daytime';
 import { ICONS } from '../ui/icons';
 import { Pipeline } from '../ui/pipeline';
 import { Settings } from '../ui/settings';
@@ -107,7 +108,10 @@ export function createControls(app: App): Controls {
     },
   });
 
-  const toolbar = new Toolbar(el('toolbar'), view, viewChanged, layersFor(schema.stages));
+  const toolbar = new Toolbar(el('toolbar'), view, viewChanged, layersFor(schema.stages), {
+    hours: () => Number(params.dayLength) || 24,
+    shown: () => clockOfSun(app.scene.sunLonNow()),
+  });
 
   const timeline = new Timeline(
     el('timeline'),

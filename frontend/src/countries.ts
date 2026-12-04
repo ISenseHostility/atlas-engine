@@ -3,8 +3,9 @@
 // texts, when borders show, which names show, which towns are ports, and the
 // shape of a capital's marker.
 
-import type { CityRow, CountryRow, CultureRow, DepositKind, DepositRow, FeatureRow, PlaceKind, PortRow, SightKind, SightRow } from './api/client';
+import type { CityRow, CountryRow, CultureRow, DepositKind, DepositRow, FamilyRow, FeatureRow, PlaceKind, PortRow, SightKind, SightRow, Word } from './api/client';
 import { kmPerDegree } from './measure';
+import { andMeaning, glossaryLines, languageOrigin } from './peoples';
 import { DEPOSIT_MARK, RICH_DEPOSIT, resourceShares, type ResourceKey } from './resources';
 import { formatWhole } from './ui/probe';
 
@@ -290,7 +291,7 @@ export function sightNear(lonDeg: number, latDeg: number, sights: SightRow[], wi
     const d = Math.hypot(dLon * cosLat, s.lat - latDeg);
     if (d <= nearest) {
       nearest = d;
-      best = `${s.name} · ${s.note}`;
+      best = `${s.name}${andMeaning(s.meaning)} · ${s.note}`;
     }
   }
   return best;
@@ -336,8 +337,8 @@ export function placeNear(lonDeg: number, latDeg: number, rows: CountryRow[], ci
     }
   };
   const port = (has: boolean | undefined) => (has ? ' · port' : '');
-  for (const r of rows) consider(r.lon, r.lat, `${r.capital} · capital of ${r.name}${people(r.capitalPopulation)}${port(r.capitalPort)}`);
-  for (const c of cities) consider(c.lon, c.lat, `${c.name}${people(c.population)}${port(c.port)}`);
+  for (const r of rows) consider(r.lon, r.lat, `${r.capital}${andMeaning(r.capitalMeaning)} · capital of ${r.name}${people(r.capitalPopulation)}${port(r.capitalPort)}`);
+  for (const c of cities) consider(c.lon, c.lat, `${c.name}${andMeaning(c.meaning)}${people(c.population)}${port(c.port)}`);
   return best;
 }
 
@@ -353,7 +354,7 @@ export interface CountryFacts {
   id: number;
   name: string;
   color: string;
-  capital: Spot & { people: number };
+  capital: Spot & { people: number; /** What its name says, '' for a mere sound. */ meaning: string };
   people: number;
   /** Its share of everyone on the planet, in percent. */
   worldPct: number;
@@ -361,14 +362,14 @@ export interface CountryFacts {
   density: number;
   areaKm2: number;
   habitability: number;
-  /** The language it speaks, how many speak it in all, and which other countries share it. */
-  language: { name: string; speakers: number; sharedWith: string[] } | null;
+  /** The language it speaks, how many speak it in all, which other countries share it, where it comes from and a few of its words. */
+  language: { name: string; speakers: number; sharedWith: string[]; origin: string; words: string[] } | null;
   /** Its largest towns other than the capital, largest first, and how many it has in all. */
   cities: (Spot & { people: number })[];
   cityCount: number;
   neighbours: { id: number; name: string }[];
   landlocked: boolean;
-  peak: (Spot & { height: number; range: string }) | null;
+  peak: (Spot & { height: number; range: string; meaning: string }) | null;
   river: (Spot & { km: number; totalKm: number }) | null;
   /** Its shares of the world's resources worth a mention, in percent, the largest first; null when the server sent none. */
   resources: { key: ResourceKey; pct: number }[] | null;
@@ -384,6 +385,9 @@ export interface CardExtras {
   deposits?: DepositRow[];
   /** True when the server marks ports, even if this world has none. Taken as true when any town is marked. */
   knowsPorts?: boolean;
+  /** The language families and each culture's words, where the server has them. */
+  families?: FamilyRow[];
+  glossaries?: Word[][];
 }
 
 /**
@@ -391,11 +395,19 @@ export interface CardExtras {
  * with no sea has no port and one with no ore no deposit: the counts in the
  * stats then say that the server looked.
  */
-export function cardExtras(world: { deposits?: DepositRow[] | null; ports?: PortRow[] | null; stats?: Record<string, unknown> }): CardExtras {
+export function cardExtras(world: {
+  deposits?: DepositRow[] | null;
+  ports?: PortRow[] | null;
+  stats?: Record<string, unknown>;
+  families?: FamilyRow[];
+  glossaries?: Word[][];
+}): CardExtras {
   const counted = (key: string) => world.stats?.[key] !== undefined;
   return {
     deposits: world.deposits ?? (counted('deposits') ? [] : undefined),
     knowsPorts: world.ports != null || counted('ports'),
+    families: world.families,
+    glossaries: world.glossaries,
   };
 }
 
@@ -410,20 +422,26 @@ export function countryFacts(id: number, rows: CountryRow[], cities: CityRow[] =
     id,
     name: row.name,
     color: toHex(countryColor(row.color)),
-    capital: { name: row.capital, lon: row.lon, lat: row.lat, people: row.capitalPopulation },
+    capital: { name: row.capital, lon: row.lon, lat: row.lat, people: row.capitalPopulation, meaning: row.capitalMeaning ?? '' },
     people: row.population,
     worldPct: everyone > 0 ? (100 * row.population) / everyone : 0,
     density: row.areaKm2 > 0 ? row.population / row.areaKm2 : 0,
     areaKm2: row.areaKm2,
     habitability: row.habitability,
     language: culture
-      ? { name: culture.name, speakers: culture.speakers, sharedWith: rows.filter((r) => r.culture === culture.id && r.id !== id).map((r) => r.name) }
+      ? {
+          name: culture.name,
+          speakers: culture.speakers,
+          sharedWith: rows.filter((r) => r.culture === culture.id && r.id !== id).map((r) => r.name),
+          origin: languageOrigin(culture, cultures, extras.families),
+          words: glossaryLines(extras.glossaries?.[culture.id - 1]),
+        }
       : null,
     cities: own.slice(0, topCities).map((c) => ({ name: c.name, lon: c.lon, lat: c.lat, people: c.population })),
     cityCount: own.length,
     neighbours: (row.neighbours ?? []).filter((n) => byId.has(n)).map((n) => ({ id: n, name: byId.get(n)! })),
     landlocked: row.landlocked ?? false,
-    peak: row.peak ? { name: row.peak.name, lon: row.peak.lon, lat: row.peak.lat, height: row.peak.height, range: row.peak.range ?? '' } : null,
+    peak: row.peak ? { name: row.peak.name, lon: row.peak.lon, lat: row.peak.lat, height: row.peak.height, range: row.peak.range ?? '', meaning: row.peak.meaning ?? '' } : null,
     river: row.river ? { name: row.river.name, lon: row.river.lon, lat: row.river.lat, km: row.river.km, totalKm: row.river.totalKm } : null,
     resources: row.resources ? resourceShares(row.resources) : null,
     deposits: extras.deposits

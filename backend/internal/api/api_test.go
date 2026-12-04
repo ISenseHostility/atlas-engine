@@ -122,19 +122,19 @@ func TestPlanJobEventsAndLayers(t *testing.T) {
 	}
 	resp, err := http.Get(ts.URL + "/api/schema")
 	getJSON(t, resp, err, &schema)
-	if len(schema.Params) < 20 || schema.Final != "faiths" || len(schema.Stages) != 17 {
+	if len(schema.Params) < 20 || schema.Final != "chronicle" || len(schema.Stages) != 18 {
 		t.Fatalf("schema: %d params, stages %v", len(schema.Params), schema.Stages)
 	}
 
 	var plan pipeline.PlanResult
 	resp, err = http.Post(ts.URL+"/api/plan", "application/json", body(p, nil))
 	getJSON(t, resp, err, &plan)
-	if len(plan.Keys) != 17 || plan.Cached["drift"] {
+	if len(plan.Keys) != 18 || plan.Cached["drift"] {
 		t.Fatalf("fresh plan: %+v", plan.Cached)
 	}
 
 	// The final stage: every stage runs, the side stages (nature, trade) too.
-	keys, events := runJob(t, ts, p, "faiths")
+	keys, events := runJob(t, ts, p, "chronicle")
 	last := events[len(events)-1]
 	if last.Type != "finished" {
 		t.Fatalf("job ended with %+v", last)

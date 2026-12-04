@@ -29,6 +29,7 @@ export const ICONS: Record<string, string> = {
   region: stroke('<path d="M3.5 8V4.5a1 1 0 0 1 1-1H8M13 3.5h3.5a1 1 0 0 1 1 1V8M3.5 13v3.5a1 1 0 0 0 1 1H8"/><circle cx="14.5" cy="14.5" r="3.5"/><path d="M17 17l3.5 3.5"/>'),
   grid: stroke('<rect x="3.5" y="3.5" width="7" height="7" rx="1.500"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.500"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.500"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.500"/>'),
   brush: stroke('<path d="M20 4l-9.5 9.5"/><path d="M10.5 13.5c-2.500 -1 -5 0.500 -5 3.500c0 1.500 -1 2.500 -2 3c3 0.500 6.500 0 7.500 -2.500c0.500 -1.300 0.300 -2.700 -0.500 -4z"/><path d="M14.5 6.5l3 3"/>'),
+  pin: stroke('<path d="M12 21c4-4.600 6-8 6-10.500a6 6 0 0 0-12 0C6 13 8 16.400 12 21z"/><circle cx="12" cy="10.500" r="2.200"/>'),
   key: stroke('<rect x="4" y="5" width="4" height="4" rx="1"/><rect x="4" y="15" width="4" height="4" rx="1"/><path d="M12 7h8M12 17h8"/>'),
 };
 

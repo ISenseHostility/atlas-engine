@@ -238,3 +238,97 @@ export class RegionCamera {
     this.cy = Math.max(0, Math.min(this.size, this.cy));
   }
 }
+
+// ---- regions that travel with the recipe ---------------------------------
+
+/** A square of the regional zoom, kept by name. Degrees, km, pixels a side. */
+export interface SavedRegion {
+  name?: string;
+  lon: number;
+  lat: number;
+  sizeKm: number;
+  size: number;
+}
+
+export const SAVED_REGION_LIMIT = 24;
+const REGION_NAME_LIMIT = 40;
+
+const round3 = (v: number): number => Math.round(v * 1000) / 1000 || 0;
+
+function cleanRegion(r: { name?: unknown; lon: unknown; lat: unknown; sizeKm: unknown; size?: unknown }): SavedRegion | null {
+  const { lon, lat, sizeKm } = r;
+  if (typeof lon !== 'number' || typeof lat !== 'number' || typeof sizeKm !== 'number') return null;
+  if (!Number.isFinite(lon) || !Number.isFinite(lat) || !Number.isFinite(sizeKm) || sizeKm <= 0) return null;
+  let x = round3(((((lon + 180) % 360) + 360) % 360) - 180);
+  if (x >= 180) x -= 360;
+  const size = REGION_DETAILS.some((d) => d.size === r.size) ? (r.size as number) : DEFAULT_REGION.size;
+  const name = typeof r.name === 'string' ? Array.from(r.name.replace(/\s+/g, ' ').trim()).slice(0, REGION_NAME_LIMIT).join('').trim() : '';
+  return { ...(name ? { name } : {}), lon: x, lat: round3(Math.max(-90, Math.min(90, lat))), sizeKm: Math.round(Math.max(1, Math.min(20000, sizeKm))), size };
+}
+
+const sameSquare = (a: SavedRegion, b: SavedRegion): boolean => a.lon === b.lon && a.lat === b.lat && a.sizeKm === b.sizeKm && a.size === b.size;
+
+/** Reads the open region, "lon,lat,sizeKm,size"; null when there is none. */
+export function parseOpenRegion(text: unknown): SavedRegion | null {
+  if (typeof text !== 'string' || text.trim() === '') return null;
+  const parts = text.split(',').map((p) => (p.trim() === '' ? NaN : Number(p)));
+  if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) return null;
+  return cleanRegion({ lon: parts[0], lat: parts[1], sizeKm: parts[2], size: parts[3] });
+}
+
+/** Writes the open region as the setting holds it; none is the empty text. */
+export function openRegionText(r: SavedRegion | null): string {
+  const c = r ? cleanRegion(r) : null;
+  return c ? `${c.lon},${c.lat},${c.sizeKm},${c.size}` : '';
+}
+
+/** Reads the kept regions; what is not one is left out, as is a second one of the same square. */
+export function parseSavedRegions(text: unknown): SavedRegion[] {
+  if (typeof text !== 'string' || text.trim() === '') return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const out: SavedRegion[] = [];
+  for (const item of raw) {
+    if (out.length === SAVED_REGION_LIMIT) break;
+    const r = item && typeof item === 'object' ? cleanRegion(item as never) : null;
+    if (r && !out.some((o) => sameSquare(o, r))) out.push(r);
+  }
+  return out;
+}
+
+/** Writes the kept regions as the setting holds them; none is the empty text. */
+export function serialiseSavedRegions(list: SavedRegion[]): string {
+  if (list.length === 0) return '';
+  return `[${list.map((r) => `{${r.name ? `"name":${JSON.stringify(r.name)},` : ''}"lon":${r.lon},"lat":${r.lat},"sizeKm":${r.sizeKm},"size":${r.size}}`).join(',')}]`;
+}
+
+/** The list with one more, or with the same square under its new name; unchanged when it is full. */
+export function keepRegion(list: SavedRegion[], region: SavedRegion, name: string): SavedRegion[] {
+  const made = cleanRegion({ ...region, name });
+  if (!made) return list;
+  const at = list.findIndex((o) => sameSquare(o, made));
+  if (at >= 0) return list.map((o, i) => (i === at ? made : o));
+  return list.length < SAVED_REGION_LIMIT ? [...list, made] : list;
+}
+
+export const dropRegion = (list: SavedRegion[], index: number): SavedRegion[] => list.filter((_, i) => i !== index);
+
+/** Where a kept square is in the list, or -1. */
+export const savedIndex = (list: SavedRegion[], region: SavedRegion): number => {
+  const made = cleanRegion(region);
+  return made ? list.findIndex((o) => sameSquare(o, made)) : -1;
+};
+
+/** A kept region in a line: its name, or where it lies, and how wide it is. */
+export const savedRegionText = (r: SavedRegion): string => `${r.name || latLonText(r.lon, r.lat)} · ${kmText(r.sizeKm)} km`;
+
+/** What a hex of a region's hex page spans, km: the smallest round size with at most 32 down the page. The server picks the same. */
+export function hexKmFor(sizeKm: number): number {
+  const nice = [1, 2, 3, 5, 6, 10, 12, 15, 20, 24, 25, 30, 40, 50, 60, 100, 120, 150, 200, 250, 300];
+  return nice.find((km) => sizeKm / km <= 32) ?? nice[nice.length - 1];
+}

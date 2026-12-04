@@ -19,6 +19,8 @@ export class Map2D {
   onMove: () => void = () => undefined;
   /** With a night side, the star stands a quarter turn west of the middle of the map: day on the left, night on the right. */
   night = false;
+  /** The longitude the star stands over, in radians, when a clock sets it; null leaves it a quarter turn west of the middle. */
+  sunLon: number | null = null;
   /** Solar declination in radians, set from the season. */
   declination = 0;
   /** A glide to a place, if one is under way. */
@@ -222,7 +224,7 @@ export class Map2D {
       this.onMove();
     }
     if (this.night) {
-      const lon = this.lon0 - Math.PI / 2;
+      const lon = this.sunLon ?? this.lon0 - Math.PI / 2;
       const c = Math.cos(this.declination);
       (this.uniforms.uSun.value as THREE.Vector3).set(c * Math.sin(lon), Math.sin(this.declination), c * Math.cos(lon));
     }

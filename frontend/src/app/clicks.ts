@@ -5,7 +5,7 @@ import { RAD } from './constants';
 
 /** Taps and clicks on the planet: a finger pins a spot, and a press that is not a drag picks what lies under it. */
 export function setupClicks(app: App): void {
-  const { measure, edit, regionTool, state, atPresent, dropPin } = app;
+  const { measure, edit, regionTool, notes, state, atPresent, dropPin } = app;
   const { canvas } = app.scene;
 
   // A tap pins the spot under the finger; a tap on the pin, or on its readout, lets it go.
@@ -27,7 +27,7 @@ export function setupClicks(app: App): void {
     const box = canvas.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
-    if (measure.on || edit.on) {
+    if (measure.on || edit.on || notes.on) {
       clickAt(x, y);
       return;
     }
@@ -72,6 +72,10 @@ export function setupClicks(app: App): void {
     }
     if (edit.on) {
       if (at) app.tools.editAt(at[0] / RAD, at[1] / RAD);
+      return;
+    }
+    if (notes.on) {
+      if (at) app.tools.noteAt(at[0] / RAD, at[1] / RAD);
       return;
     }
     const layer = state.probeData.country;

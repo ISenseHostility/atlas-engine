@@ -3,6 +3,7 @@ import { api, type Manifest } from '../api/client';
 import { bordersVisible } from '../countries';
 import { faithLayer, faithStep } from '../faiths';
 import { eraAt, eraLayer } from '../history';
+import { lampFactor } from '../daytime';
 import { lightsTexture } from '../lights';
 import { monthLayer, MONTHS, monthSeason } from '../months';
 import { HAZARD_KEYS } from '../nature';
@@ -27,14 +28,26 @@ export function createDisplay(app: App): Display {
 
   const noLights = uniforms.uLights.value as THREE.Texture;
   let lamps: { key: string; roads: boolean; texture: THREE.Texture } | null = null;
-  /** The lamplight of this world's night side, drawn once per world. */
-  function lamplight(political: Manifest, people: Layer): THREE.Texture {
+  /** The lamplight of this world's night side, drawn once per world, and again when its trade is known: the better off a country, the brighter it burns. */
+  function lamplight(political: Manifest, people: Layer, owner: Layer | null): THREE.Texture {
     const withRoads = state.roads?.key === political.key;
-    if (lamps?.key !== political.key || lamps.roads !== withRoads) {
+    const trade = owner ? manifest('trade') : undefined;
+    const key = `${political.key}/${trade?.trade ? trade.key : ''}`;
+    if (lamps?.key !== key || lamps.roads !== withRoads) {
       lamps?.texture.dispose();
       const peak = Math.max(((political.stats ?? {}) as { peakDensity?: number }).peakDensity ?? 0, 1);
-      const texture = lightsTexture({ people, peakDensity: peak, countries: political.countries ?? [], cities: political.cities ?? [], roads: withRoads ? state.roads!.data : [] });
-      lamps = { key: political.key, roads: withRoads, texture };
+      const bright = new Map<number, number>();
+      for (const c of trade?.trade?.countries ?? []) if (c.wealth) bright.set(c.id, lampFactor(c.wealth));
+      const texture = lightsTexture({
+        people,
+        peakDensity: peak,
+        countries: political.countries ?? [],
+        cities: political.cities ?? [],
+        roads: withRoads ? state.roads!.data : [],
+        bright,
+        owner: owner ?? undefined,
+      });
+      lamps = { key, roads: withRoads, texture };
     }
     return lamps.texture;
   }
@@ -133,6 +146,8 @@ export function createDisplay(app: App): Display {
       // The night side is lit from where the people live, which is where they live today.
       const lit = view.night && !scrubbing && !eraURL && !!political?.layers.some((l) => l.name === 'population');
       const peopleURL = lit ? api.layerURL(world.keys.countries, 'population', 2048) : null;
+      // Whose land each lamp stands on, so a rich country can burn brighter than a poor one.
+      const ownerURL = lit && manifest('trade')?.trade ? api.layerURL(world.keys.countries, 'country', 2048) : null;
       // Clouds: the rain of the month picked (or the year's), and the wind of its half-year.
       const cloudy = view.clouds && !!climate && !scrubbing;
       const cloudMonth = month;
@@ -143,7 +158,7 @@ export function createDisplay(app: App): Display {
         cloudRainURL ? store.load(cloudRainURL, { min: 0, max: cloudMonth !== null ? 2000 : 8000 }).catch(() => null) : null,
         cloudWindURL ? store.load(cloudWindURL, { min: -1, max: 1 }).catch(() => null) : null,
       ]);
-      const [elevation, normal, mask, data, cat, wind, current, border, people] = await Promise.all([
+      const [elevation, normal, mask, data, cat, wind, current, border, people, owner] = await Promise.all([
         store.load(elevationURL, ELEVATION),
         normalURL ? store.load(normalURL, { min: -1, max: 1 }) : null,
         maskURL ? store.load(maskURL, { min: 0, max: 255 }) : null,
@@ -153,6 +168,7 @@ export function createDisplay(app: App): Display {
         currentURL ? store.load(currentURL, { min: -1, max: 1 }) : null,
         borderURL ? store.load(borderURL, { min: 0, max: 255 }) : null,
         peopleURL ? store.load(peopleURL, { min: 0, max: 4, log: true }) : null,
+        ownerURL ? store.load(ownerURL, { min: 0, max: 255 }).catch(() => null) : null,
       ]);
       loaded();
       if (generation !== displayGeneration) return; // a newer request won
@@ -181,7 +197,7 @@ export function createDisplay(app: App): Display {
       if (border) uniforms.uBorder.value = border.texture;
       uniforms.uBorders.value = border && borders ? 1 : 0;
       uniforms.uSelected.value = border && outlined ? app.places.card.country : -1;
-      uniforms.uLights.value = people && political ? lamplight(political, people) : noLights;
+      uniforms.uLights.value = people && political ? lamplight(political, people, owner) : noLights;
       state.cloudsReady = !!cloudRain;
       if (cloudRain) {
         uniforms.uCloudRain.value = cloudRain.texture;
@@ -212,6 +228,8 @@ export function createDisplay(app: App): Display {
         zone: null,
         ice: null,
         people: null,
+        wealth: null,
+        tide: null,
         culture: null,
         score: null,
         limit: null,
@@ -238,6 +256,8 @@ export function createDisplay(app: App): Display {
         | 'zone'
         | 'ice'
         | 'people'
+        | 'wealth'
+        | 'tide'
         | 'culture'
         | 'score'
         | 'limit'
@@ -297,6 +317,8 @@ export function createDisplay(app: App): Display {
         if (view.layer === 'population' && manifest('countries')?.layers.some((l) => l.name === 'population')) {
           want('people', 'countries', 'population', { min: 0, max: 4, log: true });
         }
+        if ((view.layer === 'tides' || view.layer === 'ecosystems') && manifest('nature')?.layers.some((l) => l.name === 'tide')) want('tide', 'nature', 'tide', { min: 0, max: 16 });
+        if (view.layer === 'wealth' && manifest('trade')?.layers.some((l) => l.name === 'wealth')) want('wealth', 'trade', 'wealth', { min: 0, max: 600 });
         if (tectonic) want('plate', tectonic, 'plate', { min: 0, max: 255 });
       }
       app.probe.queueProbe();

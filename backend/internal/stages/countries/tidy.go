@@ -39,9 +39,10 @@ func build(l *land, s settings, level int) *world.Countries {
 // from the world alone; r only chooses the names.
 func buildWith(l *land, s settings, level int, r *rand.Rand) *world.Countries {
 	s.count = min(s.count, world.MaxCountries)
-	caps, seats, cities, spacingKm := towns(l, s)
+	caps, seats, cities, placed, spacingKm := townsPlaced(l, s)
 	hearths := growCultures(l, s)
 	out, speech := assemble(l, s, caps, seats, cities, hearths, spacingKm, level, r)
+	markPlaced(out, placed)
 	furnish(l, s, out, speech)
 	return out
 }
@@ -61,13 +62,13 @@ func furnish(l *land, s settings, out *world.Countries, speech *tongues) {
 	nameFeatures(l, speech, gy)
 	tracePaths(l, gy)
 	for k := range gy.spots {
-		s.rename(gy.spots[k].Key, &gy.spots[k].Name)
+		s.renamed(gy.spots[k].Key, &gy.spots[k].Name, &gy.spots[k].Meaning)
 	}
 	out.Features = gy.features()
 	out.Stats.Places = len(out.Features)
 	out.Sights = findSights(l, speech, gy, out.RoadPaths)
 	for k := range out.Sights {
-		s.rename(out.Sights[k].Key, &out.Sights[k].Name)
+		s.renamed(out.Sights[k].Key, &out.Sights[k].Name, &out.Sights[k].Meaning)
 	}
 	out.Stats.Sights = len(out.Sights)
 	out.Deposits = findDeposits(l, s, speech, out)
@@ -75,7 +76,7 @@ func furnish(l *land, s settings, out *world.Countries, speech *tongues) {
 	countryFacts(l, speech, gy, out)
 	for k := range out.Table {
 		if p := out.Table[k].Peak; p != nil {
-			s.rename(p.Key, &p.Name)
+			s.renamed(p.Key, &p.Name, &p.Meaning)
 		}
 	}
 }
@@ -156,10 +157,10 @@ func assemble(l *land, s settings, caps []capital, seats map[int32]seat, cities 
 	for k := range out.Table {
 		row := &out.Table[k]
 		s.rename(row.Key, &row.Name)
-		s.rename(row.CapitalKey, &row.CapitalName)
+		s.renamed(row.CapitalKey, &row.CapitalName, &row.CapitalMeaning)
 	}
 	for k := range out.Cities {
-		s.rename(out.Cities[k].Key, &out.Cities[k].Name)
+		s.renamed(out.Cities[k].Key, &out.Cities[k].Name, &out.Cities[k].Meaning)
 	}
 	for k := range out.Cultures {
 		s.rename(out.Cultures[k].Key, &out.Cultures[k].Name)

@@ -2,7 +2,7 @@ import type { App } from './app';
 
 /** The keys that work anywhere on the page. Set up last, so a menu that spends an Escape is heard first. */
 export function setupKeys(app: App): void {
-  const { measure, edit, sculpt, regionTool, state, dropPin } = app;
+  const { measure, edit, sculpt, regionTool, notes, state, dropPin } = app;
 
   // "/" or Ctrl+K opens the search; Escape leaves a region, or puts away the mark, a tool or the card, in that order.
   document.addEventListener('keydown', (e) => {
@@ -23,6 +23,7 @@ export function setupKeys(app: App): void {
     else if (sculpt.on) app.tools.setSculpting(false);
     else if (measure.on) app.tools.setMeasuring(false);
     else if (edit.on) app.tools.setEditing(false);
+    else if (notes.on) app.tools.setNoting(false);
     else app.places.closeCard();
     app.probe.queueProbe();
   });

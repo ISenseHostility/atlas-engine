@@ -1,3 +1,4 @@
+import { skySummary } from '../calendar';
 import type { ParamValues } from '../state';
 
 /**
@@ -42,6 +43,10 @@ export interface ViewState {
   deposits: boolean;
   /** A dark night side with a sharp edge to the day, and the lights of the towns on it. */
   night: boolean;
+  /** The hour at longitude 0 as a part of the day, 0 at midnight and 0.5 at noon; null lets the star follow the view. Read only with the night side on. */
+  clock: number | null;
+  /** Whether the clock is running. */
+  clockPlaying: boolean;
   /** Clouds from the rainfall, drifting with the wind, with their shadows. */
   clouds: boolean;
   /** Draw moving air on top of the layer. */
@@ -67,8 +72,10 @@ export const LAYERS: [string, string][] = [
   ['religion', 'Religion'],
   ['population', 'Population'],
   ['resources', 'Resources'],
+  ['wealth', 'Wealth'],
   ['hazards', 'Natural hazards'],
   ['ecosystems', 'Reefs, kelp and permafrost'],
+  ['tides', 'Tides'],
   ['temperature', 'Temperature'],
   ['precipitation', 'Precipitation'],
   ['koppen', 'Climate zones'],
@@ -127,14 +134,14 @@ export const GROUPS: Group[] = [
     title: 'Hazards and ecosystems',
     stages: ['nature'],
     about:
-      'Finds the dangers of each place, volcanoes behind the trenches, earthquakes along the plate edges, cyclones off warm tropical seas, floods on the plains of great rivers, and the living shores: coral reefs, kelp forests, mangroves, and the permafrost of the cold lands. Nothing later depends on it.',
+      'Finds the dangers of each place, volcanoes behind the trenches, earthquakes along the plate edges, cyclones off warm tropical seas, floods on the plains of great rivers, and the living shores: coral reefs, kelp forests, mangroves, and the permafrost of the cold lands. The moons raise the tides: a near moon with a short month pulls hard, and wide shelves and narrowing bays pile the water up, leaving tidal flats. The Tides layer shows them, with the calendar the moons give.',
   },
   {
     id: 'trade',
     title: 'Trade',
     stages: ['trade'],
     about:
-      'Works out what the countries sell each other: grain, timber, fish, ore, coal and salt go from where the land yields more than its people need to where it yields less, the more between near partners, and over the sea more cheaply than over land. The Trade switch draws the routes.',
+      'Works out what the countries sell each other: grain, timber, fish, ore, coal and salt go from where the land yields more than its people need to where it yields less, the more between near partners, and over the sea more cheaply than over land. From that it reckons who is well off: the Wealth layer shows it, and rings the market towns the most goods pass through. The Trade switch draws the routes.',
   },
   {
     id: 'history',
@@ -150,6 +157,13 @@ export const GROUPS: Group[] = [
     about:
       'Tells how religions rose and spread through the history: the first faiths are preached in the seats of the first great states, others begin when a ruler takes up a new teaching, a state draws its land to its own faith, and now and then the followers in one state break away. The Religion layer follows the timeline.',
   },
+  {
+    id: 'chronicle',
+    title: 'Chronicle',
+    stages: ['chronicle'],
+    about:
+      'Ties the history to the map of today. Every country gets its lineage: when it was founded, what it broke away from, who held its capital before. Every town gets a past. Eruptions, earthquakes, floods, storms, plagues and famines strike where the land is dangerous, and often just before a state falls. Fallen states and ruined towns leave ruins, each faith gets its holy city and the ways its pilgrims take, and each people names the months in its own words.',
+  },
 ];
 
 export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => g.stages.includes(stage));
@@ -158,7 +172,7 @@ export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => 
 export const groupsFor = (stages: string[], all: Group[] = GROUPS): Group[] => all.filter((g) => g.stages.some((s) => stages.includes(s)));
 
 /** The layers a server with these stages can fill: the Resources layer needs the resources stage. */
-const LAYER_STAGE: Record<string, string> = { resources: 'resources', hazards: 'nature', ecosystems: 'nature', religion: 'faiths' };
+const LAYER_STAGE: Record<string, string> = { resources: 'resources', hazards: 'nature', ecosystems: 'nature', tides: 'nature', religion: 'faiths', wealth: 'trade' };
 export const layersFor = (stages: string[]): [string, string][] => LAYERS.filter(([id]) => !LAYER_STAGE[id] || stages.includes(LAYER_STAGE[id]));
 
 const n = (v: string | number | undefined, digits = 0): string => (typeof v === 'number' ? v.toFixed(digits) : '–');
@@ -181,9 +195,9 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
         (p.brushes ? ' · with brush strokes' : '')
       );
     case 'climate':
-      return `${trim(p.axialTilt, 1)}° tilt · star ${n(p.starStrength, 2)}×${Number(p.eccentricity) > 0 ? ` · orbit e ${trim(p.eccentricity, 3)}` : ''}`;
+      return `${trim(p.axialTilt, 1)}° tilt · star ${n(p.starStrength, 2)}×${Number(p.eccentricity) > 0 ? ` · orbit e ${trim(p.eccentricity, 3)}` : ''}${Number(p.monthlyRain) ? ' · rain month by month' : ''}`;
     case 'erosion':
-      return `${n(p.erosionIterations)} passes · talus ${trim(p.talusAngle, 1)}°`;
+      return `${n(p.erosionIterations)} passes · talus ${trim(p.talusAngle, 1)}°${Number(p.iceSeaLevel) ? ' · ice lowers the sea' : ''}`;
     case 'hydrology':
       return `Rivers from ${n(p.riverThreshold)} m³/s`;
     case 'biomes':
@@ -193,13 +207,15 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
     case 'resources':
       return `Abundance ${trim(p.resourceAbundance, 1)}×`;
     case 'trade':
-      return 'Grain, timber, fish, ore, coal, salt';
+      return 'Grain, timber, fish, ore, coal, salt · wealth';
     case 'nature':
-      return 'Volcanoes, quakes, cyclones, floods';
+      return `Volcanoes, quakes, cyclones, floods · ${skySummary(Number(p.moons ?? 1), Number(p.moonMonth ?? 29.5)).toLowerCase()}`;
     case 'countries':
       return `${n(p.countryCount)} countries · ${n(p.worldPopulation)} million people`;
     case 'faiths':
       return `${n(p.faithCount)} first faiths`;
+    case 'chronicle':
+      return Number(p.disasters ?? 0.5) > 0 ? `Lineages, ruins, holy places · disasters ${n(p.disasters ?? 0.5, 2)}` : 'Lineages, ruins, holy places · no disasters';
     case 'history':
       return Number(p.historyCenturies) > 0 ? `${n(p.historyCenturies)} centuries · turmoil ${n(p.historyTurmoil, 2)}` : 'No history';
     default:

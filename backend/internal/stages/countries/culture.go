@@ -98,4 +98,5 @@ func describeCultures(l *land, hearths []int32, out *world.Countries) {
 		}
 	}
 	out.Stats.Cultures = len(hearths)
+	out.Families = groupCultures(out.Cultures, func(a, b int32) float64 { return geo.Dist(g.Pos[a], g.Pos[b]) * l.km })
 }

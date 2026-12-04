@@ -1,4 +1,4 @@
-import { api, type Manifest, type Params, type Plan, type River, type Road, type Schema } from '../api/client';
+import { api, type JourneyProfile, type Manifest, type Params, type Plan, type River, type Road, type Schema } from '../api/client';
 import type { EditLine } from '../edits';
 import { eraAt } from '../history';
 import { RADIUS_KM, worldRadiusKm, type Town } from '../measure';
@@ -8,6 +8,7 @@ import { parseStrokes, Sketch, STRENGTH, type Stroke, type Tool as SculptTool } 
 import { readRecipe, type ParamValues } from '../state';
 import type { Layer } from '../textures';
 import type { EditTarget } from '../ui/editor';
+import type { NoteTarget } from '../ui/notespanel';
 import type { RoadAnswer } from '../ui/ruler';
 import { GROUPS, type ViewState } from '../ui/stages';
 import type { TimelineMode } from '../ui/timeline';
@@ -49,6 +50,8 @@ export function createCore(schema: Schema) {
     sights: true,
     deposits: false,
     night: false,
+    clock: null,
+    clockPlaying: false,
     clouds: false,
     // Off until picked: choosing the Wind or Ocean currents layer switches its streaks on.
     flow: false,
@@ -74,7 +77,7 @@ export function createCore(schema: Schema) {
     countryLayer: false,
   };
   // The measure tool: whether it is out, the towns picked, and the way by road and by sea between them.
-  const measure = { on: false, ends: [] as Town[], road: null as RoadAnswer | null };
+  const measure = { on: false, ends: [] as Town[], road: null as RoadAnswer | null, journey: null as JourneyProfile | null };
   // Hand edits need a server that takes them: it lists the setting they travel in.
   const canEdit = schema.params.some((s) => s.key === 'edits' && s.kind === 'text');
   // The edit tool: whether it is out, what was picked, the names things had before they were renamed here, and the list of edits in words.
@@ -90,6 +93,8 @@ export function createCore(schema: Schema) {
     strokes: parseStrokes(String(params.brushes ?? '')),
     drawing: null as { id: number; stroke: Stroke | null; last: [number, number] | null } | null,
   };
+  // The notes tool: whether it is out, and the note or the spot picked.
+  const notes = { on: false, target: null as NoteTarget | null };
   const regionTool = { on: false, centre: null as [number, number] | null, sizeKm: DEFAULT_REGION.sizeKm, size: DEFAULT_REGION.size, busy: null as AbortController | null, error: '' };
 
   // What changes while the app is used, and is read by more than one part of it.
@@ -129,6 +134,8 @@ export function createCore(schema: Schema) {
       zone: null,
       ice: null,
       people: null,
+      wealth: null,
+      tide: null,
       culture: null,
       score: null,
       limit: null,
@@ -191,6 +198,7 @@ export function createCore(schema: Schema) {
     edit,
     sculpt,
     regionTool,
+    notes,
     state,
     dropPin,
     historyNow,

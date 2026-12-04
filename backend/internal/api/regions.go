@@ -163,6 +163,16 @@ func summary(id string, r *region.Region) map[string]any {
 		"radiusKm": r.RadiusKm, "worldKm": r.WorldKm, "corners": r.Corners(), "layers": region.Layers,
 		"biomes": r.BiomeTable, "stats": r.Stats, "countries": r.Country != nil,
 		"rivers": r.Rivers, "towns": r.Towns, "roads": r.Roads, "lanes": r.Lanes, "sights": r.Sights, "labels": r.Labels,
+		"villages": r.Villages, "tracks": r.Tracks, "bridges": r.Bridges,
+	}
+	if r.Villages == nil {
+		m["villages"] = []region.Village{}
+	}
+	if r.Tracks == nil {
+		m["tracks"] = []region.Line{}
+	}
+	if r.Bridges == nil {
+		m["bridges"] = []region.Bridge{}
 	}
 	// Lists go out as [], never null.
 	if r.Rivers == nil {
@@ -236,6 +246,51 @@ func (s *Server) regionProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", immutable)
 	writeJSON(w, p)
+}
+
+// regionAtlas downloads a region as a page for print:
+// GET /api/regions/{id}/atlas?style=parchment|ink|hex&title=…&hexKm=….
+func (s *Server) regionAtlas(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	o := region.AtlasOptions{Style: q.Get("style"), Title: q.Get("title")}
+	if o.Style != "" && !slices.Contains(region.AtlasStyles, o.Style) {
+		writeErr(w, http.StatusBadRequest, "style must be parchment, ink or hex")
+		return
+	}
+	if v := q.Get("hexKm"); v != "" {
+		km, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(km > 0) || math.IsInf(km, 0) {
+			writeErr(w, http.StatusBadRequest, "hexKm must be a number of km above 0")
+			return
+		}
+		o.HexKm = km
+	}
+	reg, ok := s.regionOf(w, r)
+	if !ok {
+		return
+	}
+	svg, err := reg.Atlas(o)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	style := o.Style
+	if style == "" {
+		style = region.AtlasParchment
+	}
+	attach(w, "image/svg+xml", fmt.Sprintf("region-%s-%gkm-%s.svg", regionPlace(reg), reg.SizeKm, style), svg)
+}
+
+// regionPlace is where a region lies, for a file name: 12.50N33.25E.
+func regionPlace(reg *region.Region) string {
+	place := func(v float64, pos, neg string) string {
+		d := pos
+		if v < 0 {
+			d = neg
+		}
+		return strconv.FormatFloat(math.Abs(v), 'f', 2, 64) + d
+	}
+	return place(reg.Lat, "N", "S") + place(reg.Lon, "E", "W")
 }
 
 func (s *Server) regionHeightmap(w http.ResponseWriter, r *http.Request) {

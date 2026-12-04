@@ -248,6 +248,9 @@ type ClimateStats struct {
 }
 
 type Erosion struct {
+	// IceDropM is how far the water held in the ice sheets lowered the sea,
+	// in metres; 0 unless the setting asks for it.
+	IceDropM float32
 	Level     int
 	Elevation []float32
 	SeaLevel  float32
@@ -359,7 +362,9 @@ type CountryInfo struct {
 	Color        int     `json:"color"`        // colour index; land neighbours never share one
 	Name         string  `json:"name"`
 	CapitalName  string  `json:"capital"`
-	LabelLon     float64 `json:"labelLon"` // deep inside the country, for its name on a map
+	// CapitalMeaning is what the capital's name says in its language, "" for a mere sound.
+	CapitalMeaning string  `json:"capitalMeaning,omitempty"`
+	LabelLon       float64 `json:"labelLon"` // deep inside the country, for its name on a map
 	LabelLat     float64 `json:"labelLat"`
 	Population   float64 `json:"population"` // people
 	// People living in the capital itself.
@@ -394,7 +399,9 @@ type ResourceShare struct {
 type CountryPeak struct {
 	Key    string  `json:"key"` // "k" and its cell
 	Name   string  `json:"name"`
-	Cell   int32   `json:"-"`
+	// Meaning is what the name says in its language, "" for a mere sound.
+	Meaning string `json:"meaning,omitempty"`
+	Cell    int32  `json:"-"`
 	Lon    float64 `json:"lon"` // degrees
 	Lat    float64 `json:"lat"`
 	Height float64 `json:"height"` // m above the sea
@@ -440,6 +447,10 @@ type City struct {
 	// People living in the city itself.
 	Population float64 `json:"population"`
 	Port       bool    `json:"port,omitempty"`
+	// Meaning is what the name says in its language, "" for a mere sound.
+	Meaning string `json:"meaning,omitempty"`
+	// Placed says the town was put there by hand.
+	Placed bool `json:"placed,omitempty"`
 }
 
 // Kinds of named places other than countries and cities.
@@ -468,6 +479,8 @@ type Feature struct {
 	// Path is the line a river's or a range's name runs along: lon°, lat° per
 	// vertex, 2 to 40 of them. nil for other kinds.
 	Path [][2]float64 `json:"path,omitempty"`
+	// Meaning is what the name says in its language, "" for a mere sound.
+	Meaning string `json:"meaning,omitempty"`
 }
 
 // Culture ids. Everything between the two is a culture.
@@ -488,6 +501,28 @@ type CultureInfo struct {
 	Lat      float64 `json:"lat"`
 	AreaKm2  float64 `json:"areaKm2"`
 	Speakers float64 `json:"speakers"` // people living on its land
+	// Family is the language family it belongs to, 1…F. Parent is the culture
+	// it branched from, 0 for the family's homeland, and SplitYearsAgo when.
+	Family        int `json:"family"`
+	Parent        int `json:"parent"`
+	SplitYearsAgo int `json:"splitYearsAgo,omitempty"`
+}
+
+// FamilyInfo is one language family: cultures whose languages come from one
+// proto-language.
+type FamilyInfo struct {
+	ID   int    `json:"id"` // 1…F
+	Name string `json:"name"`
+	// Homeland is the culture the others branched from, and Cultures all of
+	// them in the order they branched.
+	Homeland int   `json:"homeland"`
+	Cultures []int `json:"cultures"`
+}
+
+// Word is one root of a language and the idea it stands for.
+type Word struct {
+	Root  string `json:"root"`
+	Means string `json:"means"`
 }
 
 // Kinds of sight.
@@ -513,6 +548,8 @@ type Sight struct {
 	Lat   float64 `json:"lat"`
 	Note  string  `json:"note"`  // one line: its figure and what makes it notable
 	Major bool    `json:"major"` // the greatest of its kind: shown from far out
+	// Meaning is what the name says in its language, "" for a mere sound.
+	Meaning string `json:"meaning,omitempty"`
 }
 
 // Road is one stretch of the road network, or one sea lane: lon°, lat° per vertex.
@@ -549,6 +586,8 @@ type Deposit struct {
 	// land comes close to it; nil when none does.
 	Contested []int  `json:"contested,omitempty"`
 	Note      string `json:"note"` // one line: what it holds, and who disputes it
+	// Meaning is what the name says in its language, "" for a mere sound.
+	Meaning string `json:"meaning,omitempty"`
 }
 
 type Countries struct {
@@ -570,6 +609,8 @@ type Countries struct {
 	// cultures were grown.
 	Culture  []uint8
 	Cultures []CultureInfo
+	// Families are the language families the cultures belong to.
+	Families []FamilyInfo
 	Sights   []Sight
 	// Ports by site. Lanes are the sea routes between their harbours, and
 	// LanePaths the same as paths of surface cells: sea cells, with a
@@ -586,10 +627,11 @@ type Countries struct {
 }
 
 // Language is one made-up language: the sounds and endings its words are
-// built from.
+// built from, and its words for a few dozen plain ideas.
 type Language struct {
 	Onsets, Vowels, Codas  []string
 	CountryEnds, PlaceEnds []string
+	Words                  []Word
 }
 
 // ---- history -------------------------------------------------------------------
@@ -1011,6 +1053,26 @@ func (o *Countries) HashTo(w io.Writer) {
 		w.Write([]byte{0})
 	}
 	binary.Write(w, binary.LittleEndian, []float64{float64(o.Stats.Ports), o.Stats.LaneKm, float64(o.Stats.Deposits)})
+	// Families, what the names mean, and the towns put by hand.
+	for _, c := range o.Cultures {
+		binary.Write(w, binary.LittleEndian, []int32{int32(c.Family), int32(c.Parent), int32(c.SplitYearsAgo)})
+	}
+	for _, f := range o.Families {
+		io.WriteString(w, f.Name+"\n")
+	}
+	for _, c := range o.Table {
+		io.WriteString(w, c.CapitalMeaning+"\n")
+	}
+	for _, c := range o.Cities {
+		io.WriteString(w, c.Meaning+"\n")
+		w.Write([]byte{boolByte(c.Placed)})
+	}
+	for _, f := range o.Features {
+		io.WriteString(w, f.Meaning+"\n")
+	}
+	for _, s := range o.Sights {
+		io.WriteString(w, s.Meaning+"\n")
+	}
 }
 
 func boolByte(b bool) byte {

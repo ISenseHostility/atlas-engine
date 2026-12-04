@@ -96,7 +96,7 @@ func TestNatureHazardsAndEcosystems(t *testing.T) {
 	}
 
 	// The same inputs give the same nature.
-	again, err := nature.Build(context.Background(), dr, er, cl, hy, p.RadiusKm(), func(float64, string) {})
+	again, err := nature.Build(context.Background(), dr, er, cl, hy, p.RadiusKm(), nature.SkyOf(p), func(float64, string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

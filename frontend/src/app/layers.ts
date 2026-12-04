@@ -6,7 +6,10 @@ import { MONTH_RAIN_SCALE, monthLayer, monthRainLabels } from '../months';
 import { CVD_ECOSYSTEMS, CVD_HAZARDS, ECO_PATTERNS, HAZARD_PATTERNS, natureLegend } from '../nature';
 import { CVD_CATEGORY, CVD_LIMITS, CVD_RESOURCES, cvdBiome, cvdKoppen, RAMPS } from '../palettes';
 import { biomePattern, cyclePattern, koppenPattern, LIMIT_PATTERNS, RESOURCE_PATTERNS } from '../patterns';
+import { byFamily, familyOf } from '../peoples';
+import { calendarLines, tideText } from '../calendar';
 import { resourceLegend } from '../resources';
+import { WEALTH_RANGE, wealthLegend } from '../trade';
 import { hexToRGB, Mode, plateColor } from '../shading';
 import type { Layer } from '../textures';
 import { formatWhole } from '../ui/probe';
@@ -84,8 +87,11 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
         dataInfo = { min: -80, max: 80, log: false };
       }
       // How much of the planet is land: exactly land %, unless the sea level was held from the start.
-      const landPct = (manifest(source === 'surface' ? 'sealevel' : source)?.stats as { landPct?: number } | undefined)?.landPct;
-      const land = landPct === undefined ? '' : ` · ${landPct.toFixed(1)}% land`;
+      const landStats = manifest(source === 'surface' ? 'sealevel' : source)?.stats as { landPct?: number; iceSeaDropM?: number } | undefined;
+      const landPct = landStats?.landPct;
+      // With the ice counted, the sea stands lower by what the sheets hold.
+      const iceDrop = landStats?.iceSeaDropM ? ` · sea ${Math.round(landStats.iceSeaDropM)} m lower for the ice` : '';
+      const land = landPct === undefined ? '' : ` · ${landPct.toFixed(1)}% land${iceDrop}`;
       const title = month === null ? `Height above sea level${land}` : `Height above sea level · snow and sea ice of month ${month + 1}`;
       drawLegend = () =>
         // Colour stops sit where landColor() in shading.glsl puts them, on a 0 to 6 km scale.
@@ -210,10 +216,19 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       palette = new Map(cultures.map((c) => [c.id, [...cultureColor(c.id), 255] as RGBA]));
       glyphs = new Map(cultures.map((c) => [c.id, cyclePattern(c.id)]));
       const all = cultures.reduce((sum, c) => sum + c.speakers, 0) || 1;
+      const families = manifest('countries')?.families ?? [];
+      // Family by family, each from its homeland outward; the arrows on the planet are the branchings.
+      const family = (c: (typeof cultures)[number]) => familyOf(c, families)?.name;
       drawLegend = () =>
         legend.swatches(
-          'Cultures and their languages · share of the people',
-          cultures.map((c) => ({ id: c.id, name: c.name, color: toHex(cultureColor(c.id)), note: `${((100 * c.speakers) / all).toFixed(1)}%`, pattern: keyGlyph(cyclePattern(c.id)) })),
+          families.length ? 'Cultures by language family · share of the people · arrows: who branched from whom' : 'Cultures and their languages · share of the people',
+          byFamily(cultures, families).map((c) => ({
+            id: c.id,
+            name: c.name,
+            color: toHex(cultureColor(c.id)),
+            note: `${family(c) ? `${family(c)} · ` : ''}${((100 * c.speakers) / all).toFixed(1)}%`,
+            pattern: keyGlyph(cyclePattern(c.id)),
+          })),
         );
       break;
     }
@@ -234,6 +249,27 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       const perKm2 = (v: number) => (v >= 10 ? formatWhole(v) : v.toFixed(1));
       drawLegend = () =>
         legend.ramp(`People per km² · ${formatPeople(stats.population ?? 0)} in all`, ['#1a1729', '#4d2161', '#9e336b', '#eb7845', '#ffe699'], ['0', perKm2(middle), perKm2(peak)]);
+      break;
+    }
+    case 'wealth': {
+      const trade = manifest('trade');
+      if (!trade?.trade || !trade.layers.some((l) => l.name === 'wealth') || scrubbing) {
+        missing = scrubbing ? frameOnly : 'Wealth appears once the trade has been worked out.';
+        break;
+      }
+      mode = Mode.wealth;
+      dataURL = layerURL('trade', 'wealth');
+      dataInfo = { min: 0, max: 600, log: false };
+      uniforms.uRange.value.set(WEALTH_RANGE[0], WEALTH_RANGE[1]);
+      const data = trade.trade;
+      const names = new Map((manifest('countries')?.countries ?? []).map((r) => [r.id, r.name]));
+      drawLegend = () =>
+        legend.ramp(
+          'Wealth · the world’s mean is 100',
+          ['#5c382b', '#a8805c', '#e6dbb3', '#6bad73', '#facc40'],
+          ['25', '50', '100', '200', '400'],
+          wealthLegend(data, (id) => names.get(id) ?? ''),
+        );
       break;
     }
     case 'resources': {
@@ -277,6 +313,27 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
         legend.swatches(
           hazards ? 'Natural hazards · share of the land' : 'Ecosystems · share of the globe',
           items.map((item) => ({ ...item, pattern: keyGlyph(glyphs!.get(item.id)) })),
+        );
+      break;
+    }
+    case 'tides': {
+      const nature = manifest('nature');
+      if (!nature?.layers.some((l) => l.name === 'tide') || scrubbing) {
+        missing = scrubbing ? frameOnly : 'Tides appear once the hazards and ecosystems have been mapped.';
+        break;
+      }
+      mode = Mode.shore;
+      dataURL = layerURL('nature', 'tide');
+      dataInfo = { min: 0, max: 16, log: false };
+      uniforms.uRange.value.set(0.15, 8);
+      const tideStats = (nature.stats ?? {}) as { tideMeanM?: number; tideMaxM?: number };
+      const calendar = nature.calendar;
+      drawLegend = () =>
+        legend.ramp(
+          `Tidal range · ${tideText(tideStats.tideMeanM ?? 0)} on average, ${tideText(tideStats.tideMaxM ?? 0)} at most`,
+          ['#ccede6', '#73cccc', '#298cbf', '#4047a6', '#bf338c'],
+          ['0', '2 m', '4 m', '6 m', '8 m'],
+          calendar ? calendarLines(calendar) : [],
         );
       break;
     }

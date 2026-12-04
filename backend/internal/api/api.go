@@ -37,6 +37,7 @@ import (
 	"planet/internal/stages/biomes"
 	"planet/internal/stages/climate"
 	"planet/internal/stages/countries"
+	"planet/internal/travel"
 	"planet/internal/stages/habitability"
 	"planet/internal/stages/sealevel"
 	"planet/internal/world"
@@ -102,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/rivers", s.rivers)
 	mux.HandleFunc("GET /api/stages/{key}/roads", s.roads)
 	mux.HandleFunc("GET /api/stages/{key}/route", s.route)
+	mux.HandleFunc("GET /api/stages/{key}/profile", s.profile)
 	mux.HandleFunc("GET /api/stages/{key}/climate", s.climate)
 	mux.HandleFunc("GET /api/stages/{key}/flags/{id}", s.flag)
 	mux.HandleFunc("GET /api/preview.png", s.preview)
@@ -117,6 +119,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/regions/{id}/layers/{layer}", s.regionLayer)
 	mux.HandleFunc("GET /api/regions/{id}/probe", s.regionProbe)
 	mux.HandleFunc("GET /api/regions/{id}/heightmap", s.regionHeightmap)
+	mux.HandleFunc("GET /api/regions/{id}/atlas", s.regionAtlas)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "no such endpoint") })
 	if s.static != nil {
 		files := http.FileServerFS(s.static)
@@ -302,7 +305,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		// 12 on the final pass, whose layers then include every month; 0 before erosion.
 		m["months"] = len(o.TempMonth)
 	case *world.Erosion:
-		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
+		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac, "iceSeaDropM": o.IceDropM}
 	case *world.Hydrology:
 		m["level"], m["stats"] = o.Level, o.Stats
 	case *world.Biomes:
@@ -320,10 +323,15 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	case *world.Faiths:
 		m["level"], m["stats"] = o.Level, o.Stats
 		m["faiths"] = map[string]any{"faiths": o.Faiths, "steps": o.Steps, "countries": o.Countries}
+	case *world.Chronicle:
+		m["level"], m["stats"] = o.Level, o.Stats
+		m["chronicle"] = map[string]any{"lineage": o.Lineage, "towns": o.Towns, "disasters": o.Disasters, "ruins": o.Ruins,
+			"holy": o.Holy, "routes": o.Routes, "months": o.Months, "tides": o.Tides}
 	case *world.Trade:
-		m["stats"], m["trade"], m["goods"] = o.Stats, o, world.TradeGoods
+		m["level"], m["stats"], m["trade"], m["goods"] = o.Level, o.Stats, o, world.TradeGoods
 	case *world.Nature:
 		m["level"], m["stats"], m["hazards"], m["ecosystems"] = o.Level, o.Stats, world.HazardTable, world.EcoTable
+		m["calendar"] = o.Calendar
 	case *world.Countries:
 		m["level"], m["countries"], m["stats"] = o.Level, o.Table, o.Stats
 		m["cities"] = o.Cities
@@ -338,6 +346,19 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		if o.Sights == nil {
 			m["sights"] = []world.Sight{}
 		}
+		// The language families, and each culture's words by culture id - 1.
+		m["families"] = o.Families
+		if o.Families == nil {
+			m["families"] = []world.FamilyInfo{}
+		}
+		glossaries := make([][]world.Word, len(o.Cultures))
+		for k := range glossaries {
+			glossaries[k] = []world.Word{}
+			if k < len(o.Languages) && o.Languages[k].Words != nil {
+				glossaries[k] = o.Languages[k].Words
+			}
+		}
+		m["glossaries"] = glossaries
 		m["ports"], m["deposits"] = o.Ports, o.Deposits
 		if o.Ports == nil {
 			m["ports"] = []world.Port{}
@@ -522,6 +543,52 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, found)
 }
 
+// profile answers a journey between two towns: the heights along the way,
+// what it passes, and how many days it takes in each month. The key is the
+// countries stage's; the terrain, the climate and the rest of what the
+// journey is read from belong to the same world.
+func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
+	e, ok := s.entry(w, r)
+	if !ok {
+		return
+	}
+	c, ok := e.Out.(*world.Countries)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "journeys come from the countries stage")
+		return
+	}
+	from, errFrom := strconv.Atoi(r.URL.Query().Get("from"))
+	to, errTo := strconv.Atoi(r.URL.Query().Get("to"))
+	if errFrom != nil || errTo != nil {
+		writeErr(w, http.StatusBadRequest, "from and to must be town numbers")
+		return
+	}
+	// What the countries were drawn on is in the cache with them; the hazards may not be.
+	keys := s.runner.Pipeline().Keys(e.Params)
+	get := func(stage string) pipeline.Output {
+		if hit, ok := s.runner.Cache().Get(keys[stage]); ok {
+			return hit.Out
+		}
+		return nil
+	}
+	tw := travel.World{Countries: c, RiverM3s: e.Params.RiverThreshold}
+	tw.Erosion, _ = get("erosion").(*world.Erosion)
+	tw.Climate, _ = get("climate").(*world.Climate)
+	tw.Biomes, _ = get("biomes").(*world.Biomes)
+	tw.Hydrology, _ = get("hydrology").(*world.Hydrology)
+	tw.Nature, _ = get("nature").(*world.Nature)
+	if tw.Erosion == nil {
+		writeErr(w, http.StatusNotFound, "the terrain of this world is not in the cache any more; generate it again")
+		return
+	}
+	found, err := travel.Between(tw, from, to)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, found)
+}
+
 var unsafeName = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
 func fileStem(seed string) string {
@@ -544,7 +611,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "this world is not in the cache any more; generate it again, then export")
 		return
 	}
-	p := e.Params
+	p := withNotes(e.Params, r)
 	stem := fileStem(p.Seed)
 	// A file never carries an import id: opening it again gives it a new one.
 	plain := p
@@ -609,7 +676,7 @@ func (s *Server) exported(w http.ResponseWriter, r *http.Request) (pipeline.Para
 		writeErr(w, http.StatusNotFound, "this world is not in the cache any more; generate it again, then export")
 		return pipeline.Params{}, nil, false
 	}
-	p := e.Params
+	p := withNotes(e.Params, r)
 	return p, func(stage string) pipeline.Output {
 		out, err := s.runner.Compute(r.Context(), p, stage)
 		if err != nil {
@@ -617,6 +684,16 @@ func (s *Server) exported(w http.ResponseWriter, r *http.Request) (pipeline.Para
 		}
 		return out
 	}, true
+}
+
+// withNotes gives a world the notes an export was asked with. No stage reads
+// the notes, so the cache holds the world as it was first drawn, with the
+// notes it had then; the app sends the ones on screen.
+func withNotes(p pipeline.Params, r *http.Request) pipeline.Params {
+	if q := r.URL.Query(); q.Has("notes") {
+		p.Notes = pipeline.CanonicalNotes(q.Get("notes"))
+	}
+	return p
 }
 
 func attach(w http.ResponseWriter, contentType, name string, data []byte) {

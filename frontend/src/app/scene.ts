@@ -1,10 +1,15 @@
 import * as THREE from 'three';
-import { mapLabels, type MapLabel } from '../countries';
+import { cultureColor, mapLabels, toHex, type MapLabel } from '../countries';
 import { Globe } from '../globe/globe';
 import { eraRows } from '../history';
 import { Map2D } from '../map2d/map2d';
 import { greatCircle, routeLegs } from '../measure';
 import { monthDeclination } from '../months';
+import { ArrowOverlay, PathOverlay, RingOverlay, type Ring } from '../overlays/arrows';
+import { chronicleLabels } from '../chronicle';
+import { advance, clockOfSun, sunLongitude } from '../daytime';
+import { NOTE_COLOR, noteLabels } from '../notes';
+import { faithColor } from '../faiths';
 import { FlowOverlay } from '../overlays/flow';
 import { LabelOverlay } from '../overlays/labels';
 import { MeasureOverlay } from '../overlays/measure';
@@ -14,8 +19,10 @@ import { CapitalOverlay, LaneOverlay, PlateOverlay, RiverOverlay, RoadOverlay } 
 import { SculptOverlay } from '../overlays/sculpt';
 import { TradeOverlay } from '../overlays/trade';
 import { drawAtlas } from '../patterns';
+import { migrations } from '../peoples';
 import { regionOutline } from '../region';
 import { createUniforms, type Uniforms } from '../shading';
+import { hubs } from '../trade';
 import { sampleScalar, TextureStore, type Layer } from '../textures';
 import { Legend } from '../ui/legend';
 import type { App } from './app';
@@ -43,6 +50,8 @@ export interface Scene {
   queueOverlays(): void;
   applyView(): void;
   applySun(): void;
+  /** The longitude the star stands over in the picture as drawn, in radians. */
+  sunLonNow(): number;
   renderFrame(): void;
 }
 
@@ -72,6 +81,12 @@ export function createScene(app: App): Scene {
   const roadOverlay = new RoadOverlay();
   const laneOverlay = new LaneOverlay();
   const tradeOverlay = new TradeOverlay();
+  // Peoples on the move, drawn on the Cultures layer.
+  const migrationOverlay = new ArrowOverlay();
+  // Rings around places a layer picks out: the market hubs on the Wealth layer.
+  const ringOverlay = new RingOverlay();
+  // The ways the pilgrims take to their holy cities, drawn on the Religion layer.
+  const pilgrimOverlay = new PathOverlay();
   const measureOverlay = new MeasureOverlay();
   const regionOverlay = new RegionOverlay();
   const sculptOverlay = new SculptOverlay();
@@ -81,7 +96,7 @@ export function createScene(app: App): Scene {
   canvas.after(labelRoot);
   const labelOverlay = new LabelOverlay(labelRoot);
   const NO_LABELS: MapLabel[] = [];
-  let named: { key: string; political: boolean; places: boolean; sights: boolean; deposits: boolean; labels: MapLabel[] } | null = null;
+  let named: { key: string; political: boolean; places: boolean; sights: boolean; deposits: boolean; relics: string; labels: MapLabel[] } | null = null;
   const windOverlay = new FlowOverlay('#f6f1e3');
   const currentOverlay = new FlowOverlay('#7fe0f5');
   const resolution = new THREE.Vector2(1, 1);
@@ -98,7 +113,7 @@ export function createScene(app: App): Scene {
 
   function rebuildOverlays(): void {
     const parent = view.view === 'globe' ? globe.overlays : map.overlays;
-    parent.add(riverOverlay.group, laneOverlay.group, tradeOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, regionOverlay.group, sculptOverlay.group, windOverlay.group, currentOverlay.group);
+    parent.add(riverOverlay.group, laneOverlay.group, tradeOverlay.group, migrationOverlay.group, pilgrimOverlay.group, ringOverlay.group, roadOverlay.group, plateOverlay.group, capitalOverlay.group, measureOverlay.group, regionOverlay.group, sculptOverlay.group, windOverlay.group, currentOverlay.group);
     const proj = projector();
     const final = state.frameIndex === null;
 
@@ -135,6 +150,28 @@ export function createScene(app: App): Scene {
     const trade = world.manifests.get('trade');
     if (view.trade && finished && !past && trade?.trade && trade.goods) tradeOverlay.build(trade.trade.links, trade.goods, proj, resolution);
     else tradeOverlay.clear();
+    const moves = view.layer === 'culture' && finished && !past && political?.cultures ? migrations(political.cultures) : [];
+    if (moves.length) migrationOverlay.build(moves.map((m) => ({ from: m.from, to: m.to, color: toHex(cultureColor(m.culture)) })), proj, resolution);
+    else migrationOverlay.clear();
+    const rings: Ring[] = [];
+    if (view.layer === 'wealth' && finished && !past) for (const t of hubs(trade?.trade?.towns)) rings.push({ lon: t.lon, lat: t.lat, color: '#ffd24a' });
+    // The chronicle's places: holy ones with the faiths, ruins with the sights.
+    const chronicle = finished && !past ? world.manifests.get('chronicle')?.chronicle : undefined;
+    const faiths = world.manifests.get('faiths')?.faiths?.faiths ?? [];
+    const withHoly = !!chronicle && view.layer === 'religion';
+    const withRuins = !!chronicle && view.sights;
+    if (withHoly) {
+      for (const p of chronicle!.holy) rings.push({ lon: p.lon, lat: p.lat, color: toHex(faithColor(p.faith, faiths)), radius: p.kind === 'city' ? 0.9 : 0.55 });
+      pilgrimOverlay.build(chronicle!.routes.map((r) => ({ points: r.points, color: toHex(faithColor(r.faith, faiths)) })), proj, resolution);
+    } else {
+      pilgrimOverlay.clear();
+    }
+    if (withRuins) for (const r of chronicle!.ruins) rings.push({ lon: r.lon, lat: r.lat, color: '#cbbd9f', radius: 0.4 });
+    // The user's own pins, on every layer of the finished planet.
+    const pins = final ? app.tools.notesNow() : [];
+    for (const n of pins) rings.push({ lon: n.lon, lat: n.lat, color: NOTE_COLOR, radius: 0.5 });
+    if (rings.length) ringOverlay.build(rings, proj, resolution);
+    else ringOverlay.clear();
     if (measuring && measure.ends.length) {
       const [a, b] = measure.ends;
       const legs = typeof measure.road === 'object' && measure.road ? routeLegs(measure.road) : [];
@@ -161,10 +198,11 @@ export function createScene(app: App): Scene {
     const withDeposits = !!political?.deposits?.length && finished && view.deposits;
     if (withBorders) capitalOverlay.build(states, townsNow, proj, resolution);
     else capitalOverlay.clear();
-    if (political && (withBorders || withPlaces || withSights || withDeposits)) {
+    const relics = `${withHoly || withRuins ? world.keys.chronicle : ''}/${withHoly}/${withRuins}/${pins.length ? String(app.params.notes) : ''}`;
+    if (political && (withBorders || withPlaces || withSights || withDeposits || withHoly || withRuins || pins.length)) {
       // The same list for the same world, era and switches, so the names are only rebuilt when one of those changes.
       const key = `${political.key}/${era ?? 'now'}`;
-      if (named?.key !== key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits) {
+      if (named?.key !== key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits || named.relics !== relics) {
         const labels = mapLabels(
           withBorders ? states : [],
           withBorders ? townsNow : [],
@@ -174,7 +212,8 @@ export function createScene(app: App): Scene {
           // Deposits are named for the countries of today.
           withDeposits && !past ? political.deposits! : [],
         );
-        named = { key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, labels };
+        labels.push(...noteLabels(pins), ...chronicleLabels(chronicle, withRuins, withHoly));
+        named = { key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, relics, labels };
       }
       labelOverlay.set(named.labels);
     } else {
@@ -219,6 +258,7 @@ export function createScene(app: App): Scene {
     uniforms.uClouds.value = view.clouds && state.cloudsReady ? 1 : 0;
     applySun();
     globe.night = map.night = view.night;
+    if (!view.night) view.clockPlaying = false;
     globe.controls.enabled = view.view === 'globe';
     map.active = view.view === 'map';
     if (map.projection !== view.projection) map.setProjection(view.projection);
@@ -232,6 +272,35 @@ export function createScene(app: App): Scene {
     const peri = ((Number(params.perihelion) || 0) * Math.PI) / 180;
     globe.declination = month !== null ? monthDeclination(tilt, month, e, peri) : view.season === 'A' ? tilt : view.season === 'B' ? -tilt : 0;
     map.declination = globe.declination;
+    // A clock, where one is set, says where the star stands; without one it follows the view.
+    globe.sunLon = map.sunLon = view.night && view.clock !== null ? sunLongitude(view.clock) : null;
+  }
+
+  /** The longitude the star stands over in the picture as drawn, in radians. */
+  function sunLonNow(): number {
+    const sun = uniforms.uSun.value as THREE.Vector3;
+    return Math.atan2(sun.x, sun.z);
+  }
+
+  // The running clock: moved on with every frame, and the readout with it a few times a second.
+  let clockAt = 0;
+  let clockSaid = 0;
+  function tickClock(): void {
+    const now = performance.now();
+    if (!view.night || !view.clockPlaying) {
+      clockAt = 0;
+      return;
+    }
+    if (clockAt) {
+      view.clock = advance(view.clock ?? clockOfSun(sunLonNow()), Math.min(now - clockAt, 250));
+      applySun();
+      app.controls.toolbar.refreshClock();
+      if (now - clockSaid > 250) {
+        clockSaid = now;
+        app.probe.queueProbe();
+      }
+    }
+    clockAt = now;
   }
 
   function resize(): void {
@@ -248,6 +317,9 @@ export function createScene(app: App): Scene {
     roadOverlay.setResolution(resolution);
     laneOverlay.setResolution(resolution);
     tradeOverlay.setResolution(resolution);
+    migrationOverlay.setResolution(resolution);
+    ringOverlay.setResolution(resolution);
+    pilgrimOverlay.setResolution(resolution);
     measureOverlay.setResolution(resolution);
     regionOverlay.setResolution(resolution);
     sculptOverlay.setResolution(resolution);
@@ -270,6 +342,7 @@ export function createScene(app: App): Scene {
   const scaleNow = () => (view.view === 'globe' ? globe.pixelsPerDegree() : map.pixelsPerDegree());
 
   function renderFrame(): void {
+    tickClock();
     // A glyph tile is about 22 pixels across wherever the view stands.
     uniforms.uPatternScale.value = Math.max(scaleNow(), 0.01) / 22;
     // The clouds drift on; with reduced motion they hold still.
@@ -289,5 +362,5 @@ export function createScene(app: App): Scene {
   }
   renderer.setAnimationLoop(renderFrame);
 
-  return { canvas, stageEl, renderer, uniforms, globe, map, store, legend, labelOverlay, pick, pinScreen, scaleNow, rebuildOverlays, queueOverlays, applyView, applySun, renderFrame };
+  return { canvas, stageEl, renderer, uniforms, globe, map, store, legend, labelOverlay, pick, pinScreen, scaleNow, rebuildOverlays, queueOverlays, applyView, applySun, sunLonNow, renderFrame };
 }

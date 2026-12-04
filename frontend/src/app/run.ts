@@ -1,5 +1,6 @@
 import { api, type JobEvent } from '../api/client';
 import { withPortFlags } from '../countries';
+import { withDisasters } from '../chronicle';
 import { withFaithEvents } from '../faiths';
 import { timelineEras } from '../history';
 import { parseStrokes, Sketch } from '../sculpt';
@@ -43,11 +44,13 @@ export function createRun(app: App): Run {
     }
     if (stage === 'drift' && m.frames) app.controls.timeline.setFrames(m.frames.myr, false);
     // The faiths' foundings, schisms and conversions join the history's events.
-    if (stage === 'history' || (stage === 'faiths' && world.manifests.get('history'))) {
+    if (stage === 'history' || ((stage === 'faiths' || stage === 'chronicle') && world.manifests.get('history'))) {
       const t = timelineEras(world.manifests.get('history')?.history);
-      app.controls.timeline.setEras(t.years, t.notes, withFaithEvents(t.events, world.manifests.get('faiths')?.faiths));
+      const events = withDisasters(withFaithEvents(t.events, world.manifests.get('faiths')?.faiths), world.manifests.get('chronicle')?.chronicle);
+      app.controls.timeline.setEras(t.years, t.notes, events);
       state.timelineMode = app.controls.timeline.mode;
     }
+    if (stage === 'chronicle') app.scene.queueOverlays();
     if (stage === 'hydrology') {
       const data = await api.rivers(key);
       if (world.keys.hydrology === key) state.rivers = { key, data: data.rivers };
@@ -103,6 +106,8 @@ export function createRun(app: App): Run {
     app.controls.settings.setStatus(app.controls.pipeline.groupStatus(state.selected));
 
     const toRun = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) !== 'ready');
+    // A link that names a region opens it once the world it is cut from is all there.
+    if (!state.job && !state.starting && toRun.length === 0) app.tools.openLinkedRegion();
     const changed = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) === 'changed');
     const failed = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) === 'failed');
     el('generate-count').textContent = state.job || toRun.length === 0 ? '' : countStages(toRun.length);

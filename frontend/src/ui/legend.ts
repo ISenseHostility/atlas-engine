@@ -16,8 +16,8 @@ export class Legend {
     this.root.hidden = true;
   }
 
-  /** stops are CSS colours, low to high; labels are spread evenly under the ramp. */
-  ramp(title: string, stops: string[], labels: string[]): void {
+  /** stops are CSS colours, low to high; labels are spread evenly under the ramp; lines, when given, are plain notes under it. */
+  ramp(title: string, stops: string[], labels: string[], lines: string[] = []): void {
     this.onHover(null);
     this.root.hidden = false;
     this.root.replaceChildren();
@@ -34,6 +34,17 @@ export class Legend {
       ends.append(label);
     }
     this.root.append(heading, bar, ends);
+    if (lines.length) {
+      const list = document.createElement('ul');
+      for (const text of lines) {
+        const li = document.createElement('li');
+        const line = document.createElement('span');
+        line.textContent = text;
+        li.append(line);
+        list.append(li);
+      }
+      this.root.append(list);
+    }
   }
 
   /** A heading with a few plain lines under it, for a layer with too many kinds to list; flags, when given, sit in a row under the lines. */

@@ -436,7 +436,32 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 		rain := grid.Prolong(gm, gs, equinox.precip)
 		sharpenRain(gm, gs, pl.radiusKm, rain, toComps(equinox.circ.wind).resample(gm, gs), ground)
 		out.PrecipMonth = monthlyRain(out.PrecipA, out.PrecipB, rain)
-		out.TempMonth = monthlyTemp(gm, gs, monthlySea(bal, seasons[0].tSea, seasons[1].tSea), ground)
+		seaMonths := monthlySea(bal, seasons[0].tSea, seasons[1].tSea)
+		out.TempMonth = monthlyTemp(gm, gs, seaMonths, ground)
+		if p.MonthlyRain != 0 {
+			// Each month on its own: its sun, its temperatures, its winds and
+			// the rain they bring. The smooth curve above only says how wet a
+			// month is from the two half-years; here a monsoon breaks in the
+			// month its winds turn.
+			runs := make([][]float32, months)
+			for mo := range runs {
+				ts := seaMonths[mo]
+				circ := windField(gm, pl, m.height, land, ts, decl*yearWave[mo], p.Monsoon)
+				air := make([]float32, gm.N)
+				for i := range air {
+					air[i] = ts[i] - lapseRate*m.height[i]/1000
+				}
+				moist, gather := m.moistWind(circ, step)
+				run := grid.Prolong(gm, gs, m.precipitation(newAdvector(gm, moist, step), gather, circ, anom, ts, air))
+				sharpenRain(gm, gs, pl.radiusKm, run, toComps(circ.wind).resample(gm, gs), ground)
+				runs[mo] = run
+				progress(0.9+0.08*float64(mo+1)/months, "the rain of each month")
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
+			modelledRain(out.PrecipMonth, runs, out.PrecipA, out.PrecipB)
+		}
 	}
 	out.Ice = iceSheets(gs, pl.radiusKm, t.Ocean, out)
 	if out.TempMonth != nil {
@@ -500,8 +525,13 @@ func (s Stage) Deps() []string {
 	}
 	return []string{"erosion"}
 }
-func (Stage) ParamKeys() []string {
-	return []string{"planetRadius", "dayLength", "axialTilt", "starStrength", "monsoon", "eccentricity", "perihelion"}
+func (s Stage) ParamKeys() []string {
+	keys := []string{"planetRadius", "dayLength", "axialTilt", "starStrength", "monsoon", "eccentricity", "perihelion"}
+	if !s.First {
+		// Only the final pass stores the months.
+		keys = append(keys, "monthlyRain")
+	}
+	return keys
 }
 
 func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,

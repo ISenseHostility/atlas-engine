@@ -61,7 +61,7 @@ func TestRegionZoom(t *testing.T) {
 		t.Fatalf("reply %+v", r)
 	}
 	// Lists are never null.
-	for _, field := range []string{`"rivers":null`, `"towns":null`, `"sights":null`, `"labels":null`, `"roads":null`} {
+	for _, field := range []string{`"rivers":null`, `"towns":null`, `"sights":null`, `"labels":null`, `"roads":null`, `"villages":null`, `"tracks":null`, `"bridges":null`} {
 		if bytes.Contains(raw, []byte(field)) {
 			t.Errorf("reply holds %s", field)
 		}
@@ -110,6 +110,32 @@ func TestRegionZoom(t *testing.T) {
 	}
 	if _, err := png.Decode(bytes.NewReader(hm)); err != nil {
 		t.Fatal(err)
+	}
+
+	// The region as a page for print, in each style.
+	for _, style := range []string{"", "parchment", "ink", "hex"} {
+		resp, page := get(t, ts.URL+"/api/regions/"+r.ID+"/atlas?style="+style+"&title=The+test+square")
+		name := style
+		if name == "" {
+			name = "parchment"
+		}
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" || !strings.Contains(resp.Header.Get("Content-Disposition"), "900km-"+name+".svg") {
+			t.Fatalf("atlas %q: %d %s %s", style, resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"))
+		}
+		if !bytes.Contains(page, []byte("The test square")) || !bytes.Contains(page, []byte("900 km across")) {
+			t.Errorf("atlas %q does not carry its title and size", style)
+		}
+	}
+	if _, page := get(t, ts.URL+"/api/regions/"+r.ID+"/atlas?style=hex&hexKm=50"); !bytes.Contains(page, []byte("1 hex = 50 km")) {
+		t.Error("a hex page of 50 km hexes does not say so")
+	}
+	for _, bad := range []string{"style=oil", "style=hex&hexKm=wide", "style=hex&hexKm=-3"} {
+		if resp, _ := get(t, ts.URL+"/api/regions/"+r.ID+"/atlas?"+bad); resp.StatusCode != 400 {
+			t.Errorf("atlas?%s answered %d", bad, resp.StatusCode)
+		}
+	}
+	if resp, _ := get(t, ts.URL+"/api/regions/0123456789abcdef/atlas"); resp.StatusCode != 404 {
+		t.Errorf("the atlas of an unknown region answered %d", resp.StatusCode)
 	}
 
 	if resp, _ := get(t, ts.URL+"/api/regions/0123456789abcdef/layers/terrain"); resp.StatusCode != 404 {

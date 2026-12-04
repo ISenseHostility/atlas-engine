@@ -120,6 +120,37 @@ func monthlyRain(a, b, equinox []float32) [][]float32 {
 	return out
 }
 
+// modelledRain shares the rain of each half-year (a, b; mm per half-year)
+// over its months as the month-by-month runs have it: month is the smooth
+// split from monthlyRain and is overwritten in place, run the rain each
+// month's own winds brought, in any one unit. A half-year keeps its total. A
+// place where the runs of a half-year brought nothing keeps the smooth split
+// for it.
+func modelledRain(month, run [][]float32, a, b []float32) {
+	par.For(len(a), func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			sumA, sumB := 0.0, 0.0
+			for m := range run {
+				v := math.Max(0, float64(run[m][i]))
+				if inA[m] {
+					sumA += v
+				} else {
+					sumB += v
+				}
+			}
+			for m := range run {
+				total, sum := float64(b[i]), sumB
+				if inA[m] {
+					total, sum = float64(a[i]), sumA
+				}
+				if sum > 0 {
+					month[m][i] = float32(math.Max(0, float64(run[m][i])) * total / sum)
+				}
+			}
+		}
+	})
+}
+
 // monthlyTemp takes the monthly sea-level temperatures to the surface grid
 // and down the lapse rate to the ground (metres above sea level).
 func monthlyTemp(coarse, fine *grid.Grid, sea [][]float32, ground []float32) [][]float32 {
