@@ -467,6 +467,10 @@ func Compute(ctx context.Context, t Terrain, p pipeline.Params, progress func(fl
 	if out.TempMonth != nil {
 		iceMonths(out)
 	}
+	// The daily swing is read off what is already worked out, and draws on
+	// no chance: the stage keeps its version, and with it every world its
+	// seed made before.
+	out.Swing = dailySwing(gs, pl.radiusKm, t, out)
 	// The drawn current tops out at 1; the heat transport above used the full range.
 	for i, v := range curC {
 		if s := v.Len(); s > 1 {

@@ -8,6 +8,7 @@ import (
 	"planet/internal/geo"
 	"planet/internal/grid"
 	"planet/internal/koppen"
+	"planet/internal/stages/climate"
 	"planet/internal/world"
 )
 
@@ -22,6 +23,12 @@ type ClimateChart struct {
 	// The year's mean temperature and its total rain.
 	TempMean float64 `json:"tempMean"`
 	RainYear float64 `json:"rainYear"`
+	// Swing is each month's daily swing, °C: an afternoon is about half of
+	// it warmer than the month's mean and the hour before dawn half of it
+	// colder. A dry month swings more than a wet one. SwingMean is the
+	// year's. Both are missing where the climate does not know the swing.
+	Swing     *[12]float64 `json:"swing,omitempty"`
+	SwingMean float64      `json:"swingMean,omitempty"`
 	// The Köppen class, "" where there is none (the sea).
 	Code string `json:"code,omitempty"`
 	Zone string `json:"zone,omitempty"`
@@ -50,6 +57,21 @@ func ChartAt(c *world.Climate, lonDeg, latDeg float64) (ClimateChart, int32, boo
 	}
 	out.TempMean = math.Round(out.TempMean*10) / 10
 	out.RainYear = math.Round(out.RainYear)
+	if int(cell) < len(c.Swing) {
+		// The year's swing, shared out among the months by how dry each is.
+		year := float64(c.Swing[cell])
+		var damp [12]float64
+		mean := 0.0
+		for m := range damp {
+			damp[m] = climate.SwingMoisture(float64(c.PrecipMonth[m][cell]))
+			mean += damp[m] / 12
+		}
+		var swing [12]float64
+		for m := range swing {
+			swing[m] = math.Round(year*damp[m]/mean*10) / 10
+		}
+		out.Swing, out.SwingMean = &swing, math.Round(year*10)/10
+	}
 	return out, cell, true
 }
 

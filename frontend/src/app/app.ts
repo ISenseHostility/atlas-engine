@@ -52,6 +52,7 @@ export function createCore(schema: Schema) {
     night: false,
     clock: null,
     clockPlaying: false,
+    clockDay: 0,
     clouds: false,
     // Off until picked: choosing the Wind or Ocean currents layer switches its streaks on.
     flow: false,
@@ -136,6 +137,7 @@ export function createCore(schema: Schema) {
       people: null,
       wealth: null,
       tide: null,
+      swing: null,
       culture: null,
       score: null,
       limit: null,

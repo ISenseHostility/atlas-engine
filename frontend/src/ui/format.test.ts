@@ -57,7 +57,9 @@ describe('stage summaries', () => {
     expect(summarize('countries', { ...params, countryCount: 40, worldPopulation: 500 }, false)).toBe('40 countries · 500 million people');
     expect(summarize('resources', { ...params, resourceAbundance: 1 }, false)).toBe('Abundance 1×');
     expect(summarize('resources', { ...params, resourceAbundance: 1.5 }, false)).toBe('Abundance 1.5×');
-    expect(summarize('history', { ...params, historyCenturies: 20, historyTurmoil: 0.5 }, false)).toBe('20 centuries · turmoil 0.50');
+    expect(summarize('history', { ...params, historyCenturies: 20, historyTurmoil: 0.5 }, false)).toBe('20 centuries · turmoil 0.50 · disasters 0.50');
+    expect(summarize('history', { ...params, historyCenturies: 20, historyTurmoil: 0.5, disasters: 0 }, false)).toBe('20 centuries · turmoil 0.50 · no disasters');
+    expect(summarize('chronicle', params, false)).toBe('Lineages, ruins, holy places · diplomacy · languages');
     expect(summarize('history', { ...params, historyCenturies: 0 }, false)).toBe('No history');
   });
 
@@ -101,7 +103,7 @@ describe('what a server without the resources stage shows', () => {
     const at = LAYERS.findIndex(([id]) => id === 'resources');
     expect(LAYERS[at - 1][0]).toBe('population');
     expect(layersFor(now)).toEqual(LAYERS);
-    const later = ['resources', 'wealth', 'hazards', 'ecosystems', 'tides', 'religion'];
+    const later = ['resources', 'wealth', 'hazards', 'ecosystems', 'tides', 'religion', 'diplomacy', 'languages'];
     expect(layersFor(old).map(([id]) => id)).toEqual(LAYERS.map(([id]) => id).filter((id) => !later.includes(id)));
   });
 });

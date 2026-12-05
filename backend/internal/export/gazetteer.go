@@ -74,6 +74,8 @@ type GazClimate struct {
 	Temp, Rain         [12]float64
 	TempMean, RainYear float64
 	Code, Zone         string
+	// Swing is the year's mean daily swing, °C; 0 where it is not known.
+	Swing float64
 }
 
 // GazFaith is one faith of the world.
@@ -173,7 +175,11 @@ func (c GazCountry) facts() [][2]string {
 		if cl.Code != "" {
 			zone = fmt.Sprintf("%s (%s), ", cl.Zone, cl.Code)
 		}
-		add("Climate at the capital", fmt.Sprintf("%s%s °C on average, %s mm of rain a year", zone, trimFloat(cl.TempMean, 1), commas(cl.RainYear)))
+		swing := ""
+		if cl.Swing >= 1 {
+			swing = fmt.Sprintf("; the afternoons are about %s °C warmer than the nights", trimFloat(cl.Swing, 0))
+		}
+		add("Climate at the capital", fmt.Sprintf("%s%s °C on average, %s mm of rain a year%s", zone, trimFloat(cl.TempMean, 1), commas(cl.RainYear), swing))
 	}
 	add("Exports", list(c.Exports))
 	add("Imports", list(c.Imports))

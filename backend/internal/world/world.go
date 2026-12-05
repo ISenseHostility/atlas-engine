@@ -236,8 +236,15 @@ type Climate struct {
 	// half-year A: they average to TempA and add up to PrecipA.
 	TempMonth   [][]float32
 	PrecipMonth [][]float32
-	Stats       ClimateStats
+	// Swing is the year's mean daily swing, °C: from the cold before dawn
+	// to the warm of the afternoon. Wide in dry air and far from the sea,
+	// narrow in wet air, on the coast and near the poles.
+	Swing []float32
+	Stats ClimateStats
 }
+
+// SwingMax is the widest daily swing the map knows, °C.
+const SwingMax = 26.0
 
 type ClimateStats struct {
 	MeanTemp       float64 `json:"meanTemp"`
@@ -649,6 +656,39 @@ type Province struct {
 	People  float64 `json:"people"` // living on its land today
 	// Settled is the first era the province belongs to any state.
 	Settled int `json:"settled"`
+	// Founded is the era its town was founded in: the era the land was
+	// settled or a later one, and never after the town first seats a state.
+	Founded int `json:"founded"`
+}
+
+// Why a town of the past is gone.
+const (
+	LostDwindled = "dwindled" // its people drifted away
+	LostWar      = "war"      // sacked when the land changed hands
+	LostDisaster = "disaster" // destroyed by a calamity
+	LostMine     = "mine"     // its mine gave out
+)
+
+// LostTown is a town that stood for a while in the past and is gone today.
+type LostTown struct {
+	Name     string  `json:"name"`
+	Cell     int32   `json:"-"`
+	Lon      float64 `json:"lon"` // degrees
+	Lat      float64 `json:"lat"`
+	Province int     `json:"province"`
+	// From and To are the first and the last era it stood in; To is before
+	// the present.
+	From int `json:"from"`
+	To   int `json:"to"`
+	// Peak is the most people it held.
+	Peak float64 `json:"peak"`
+	// Cause is why it was left; By the polity that took the land when it was
+	// sacked and Of the one that lost it, 0 for none.
+	Cause string `json:"cause"`
+	By    int    `json:"by,omitempty"`
+	Of    int    `json:"of,omitempty"`
+	// What is what was dug there, for a mining town: "silver", "coal", "salt".
+	What string `json:"what,omitempty"`
 }
 
 // Polity is one state that held land at some time in the history. The
@@ -666,7 +706,32 @@ type Polity struct {
 	// number of eras for a state that lasts to the present.
 	From int `json:"from"`
 	To   int `json:"to"`
+	// Ruler is who rules it today, or who ruled it last, with the title:
+	// "Queen Ysa III". House is that ruler's house, "" for an elected one,
+	// and Reigns how many rulers it has had.
+	Ruler  string `json:"ruler,omitempty"`
+	House  string `json:"house,omitempty"`
+	Reigns int    `json:"reigns,omitempty"`
 }
+
+// Reign is one ruler of one state.
+type Reign struct {
+	// Name is the ruler's with the number among those of the name: "Ysa III".
+	Name  string `json:"name"`
+	Title string `json:"title"` // "Queen"
+	// Epithet is what the ruler is remembered as, "" for most: "the Conqueror".
+	Epithet string `json:"epithet,omitempty"`
+	// House is the ruling house, "" for a ruler who was chosen.
+	House string `json:"house,omitempty"`
+	// The reign runs from FromYearsAgo to ToYearsAgo; 0 for one who rules today.
+	FromYearsAgo int `json:"fromYearsAgo"`
+	ToYearsAgo   int `json:"toYearsAgo"`
+	// Deeds are what happened in the reign, in the order it happened.
+	Deeds []string `json:"deeds,omitempty"`
+}
+
+// Styled is the ruler with the title: "Queen Ysa III".
+func (r Reign) Styled() string { return r.Title + " " + r.Name }
 
 // EraState is one state's holdings in one era.
 type EraState struct {
@@ -676,8 +741,10 @@ type EraState struct {
 	LabelLon  float64 `json:"labelLon"` // deep inside its land, for its name on a map
 	LabelLat  float64 `json:"labelLat"`
 	AreaKm2   float64 `json:"areaKm2"`
-	People    float64 `json:"people"` // living on its land today: a measure of its weight, not a census
+	People    float64 `json:"people"` // living on its land in that era
 	Provinces int     `json:"provinces"`
+	// Ruler is who ruled it then, with the title.
+	Ruler string `json:"ruler,omitempty"`
 }
 
 // Kinds of event.
@@ -688,6 +755,9 @@ const (
 	EventSplit    = "split"    // a state breaks away from another
 	EventCollapse = "collapse" // an empire falls apart into several states
 	EventUnite    = "unite"    // several states come under one empire
+	EventWar      = "war"      // a state takes a province from another, and both live on
+	EventColony   = "colony"   // a state founds a colony over the sea
+	EventMine     = "mine"     // a mine opens, or gives out
 )
 
 // Event is something that happened between the era before and this one.
@@ -707,6 +777,12 @@ type Era struct {
 	Owner  []int      `json:"-"`
 	States []EraState `json:"states"`
 	Events []Event    `json:"events"`
+	// Towns is the people living in each province's town, 0 for a town not
+	// yet founded, and People those on each province's land, its town among
+	// them. Total is everyone living under a state.
+	Towns  []float64 `json:"towns"`
+	People []float64 `json:"-"`
+	Total  float64   `json:"people"`
 }
 
 type HistoryStats struct {
@@ -720,6 +796,17 @@ type HistoryStats struct {
 	MostStates  int     `json:"mostStates"`
 	LargestPct  float64 `json:"largestPct"`
 	LargestName string  `json:"largestName"`
+	// LostTowns is how many towns of the past are gone, and FirstPeople how
+	// many people lived under the first states.
+	LostTowns   int     `json:"lostTowns"`
+	FirstPeople float64 `json:"firstPeople"`
+	// Wars are the provinces taken in war, Colonies the colonies founded
+	// over the sea, Mines the mines of the past that gave out, and Felled
+	// the disasters that brought a change of their own.
+	Wars     int `json:"wars"`
+	Colonies int `json:"colonies"`
+	Mines    int `json:"mines"`
+	Felled   int `json:"felled"`
 }
 
 // History is how the present countries came to be: a run of eras, oldest
@@ -733,6 +820,14 @@ type History struct {
 	Provinces []Province
 	Polities  []Polity
 	Eras      []Era
+	// Lost are the towns that stood for a while and are gone today.
+	Lost []LostTown
+	// Reigns are the rulers of each polity, by polity id - 1, the first
+	// ruler first.
+	Reigns [][]Reign
+	// Disasters are the calamities of the past, the oldest first: where and
+	// when each struck, whom, and what came of it. The chronicle words them.
+	Disasters []Disaster
 	// StepYears is the time between two eras.
 	StepYears int
 	Stats     HistoryStats
@@ -773,26 +868,47 @@ func (h *History) EraIDs(e int) []uint8 {
 func (o *History) SizeBytes() int64 {
 	n := int64(len(o.Province))*4 + 96*int64(len(o.Provinces)) + 96*int64(len(o.Polities))
 	for _, e := range o.Eras {
-		n += 8*int64(len(e.Owner)) + 96*int64(len(e.States)) + 160*int64(len(e.Events))
+		n += 8*int64(len(e.Owner)) + 96*int64(len(e.States)) + 160*int64(len(e.Events)) + 8*int64(len(e.Towns)+len(e.People))
 	}
-	return n
+	for _, list := range o.Reigns {
+		n += 144 * int64(len(list))
+	}
+	return n + 128*int64(len(o.Lost)) + 256*int64(len(o.Disasters))
 }
 
 func (o *History) HashTo(w io.Writer) {
 	w.Write(I32Bytes(o.Province))
 	for _, p := range o.Provinces {
-		binary.Write(w, binary.LittleEndian, []int32{p.Town, int32(p.Country), int32(p.Culture), int32(p.Settled)})
+		binary.Write(w, binary.LittleEndian, []int32{p.Town, int32(p.Country), int32(p.Culture), int32(p.Settled), int32(p.Founded)})
 		io.WriteString(w, p.Name+"\n")
 	}
 	for _, p := range o.Polities {
 		binary.Write(w, binary.LittleEndian, []int32{int32(p.Culture), int32(p.Color), int32(p.Country), int32(p.From), int32(p.To), int32(boolByte(p.Empire))})
 		io.WriteString(w, p.Name+"\n")
 	}
+	for _, t := range o.Lost {
+		binary.Write(w, binary.LittleEndian, []int32{t.Cell, int32(t.Province), int32(t.From), int32(t.To), int32(t.By), int32(t.Of)})
+		binary.Write(w, binary.LittleEndian, t.Peak)
+		io.WriteString(w, t.Name+"\n"+t.Cause+"\n"+t.What+"\n")
+	}
+	for _, d := range o.Disasters {
+		binary.Write(w, binary.LittleEndian, []int32{int32(d.Era), int32(d.YearsAgo), int32(d.Province), int32(d.Polity), int32(d.Other), int32(len(d.Reached))})
+		binary.Write(w, binary.LittleEndian, d.Severity)
+		io.WriteString(w, d.Kind+"\n"+d.Outcome+"\n"+d.Taken+"\n")
+	}
+	for _, list := range o.Reigns {
+		for _, r := range list {
+			binary.Write(w, binary.LittleEndian, []int32{int32(r.FromYearsAgo), int32(r.ToYearsAgo)})
+			io.WriteString(w, r.Title+"\n"+r.Name+"\n"+r.Epithet+"\n"+r.House+"\n")
+		}
+	}
 	for _, e := range o.Eras {
 		binary.Write(w, binary.LittleEndian, int32(e.YearsAgo))
 		for _, v := range e.Owner {
 			binary.Write(w, binary.LittleEndian, int32(v))
 		}
+		binary.Write(w, binary.LittleEndian, e.Towns)
+		binary.Write(w, binary.LittleEndian, e.People)
 		for _, s := range e.States {
 			binary.Write(w, binary.LittleEndian, []int32{int32(s.ID), int32(s.Polity), int32(s.Capital)})
 			binary.Write(w, binary.LittleEndian, []float64{s.LabelLon, s.LabelLat})
@@ -819,7 +935,7 @@ func (o *SeaLevel) SizeBytes() int64 {
 	return int64(len(o.Ocean)) + o.Basis.SizeBytes()
 }
 func (o *Climate) SizeBytes() int64 {
-	return int64(len(o.TempA)) * int64(52+4*(len(o.TempMonth)+len(o.PrecipMonth)))
+	return int64(len(o.TempA))*int64(52+4*(len(o.TempMonth)+len(o.PrecipMonth))) + int64(len(o.Swing))*4
 }
 func (o *Erosion) SizeBytes() int64 {
 	return int64(len(o.Elevation))*5 + o.Basis.SizeBytes()
@@ -892,6 +1008,7 @@ func (o *Climate) HashTo(w io.Writer) {
 	for _, f := range o.PrecipMonth {
 		w.Write(F32Bytes(f))
 	}
+	w.Write(F32Bytes(o.Swing))
 }
 
 func (o *Erosion) HashTo(w io.Writer) {

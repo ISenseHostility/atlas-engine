@@ -42,6 +42,11 @@ func (s *Server) exportGazetteer(w http.ResponseWriter, r *http.Request) {
 	na, _ := need("nature").(*world.Nature)
 	ch, _ := need("chronicle").(*world.Chronicle)
 	g := gazetteer(p.Seed, p.MasterSeed(), co, bi, er, cl, tr, fa, na, ch)
+	if hi, _ := need("history").(*world.History); hi != nil {
+		if s := housesSection(hi, co); len(s.Lines) > 0 {
+			g.Sections = append(g.Sections, s)
+		}
+	}
 	if s := notesSection(pipeline.ParseNotes(p.Notes), co); len(s.Lines) > 0 {
 		g.Sections = append(g.Sections, s)
 	}
@@ -194,7 +199,7 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 		}
 		if cl != nil {
 			if chart, _, ok := ChartAt(cl, c.CapitalLon, c.CapitalLat); ok {
-				gc := &export.GazClimate{Temp: chart.Temp, Rain: chart.Rain, TempMean: chart.TempMean, RainYear: chart.RainYear}
+				gc := &export.GazClimate{Temp: chart.Temp, Rain: chart.Rain, TempMean: chart.TempMean, RainYear: chart.RainYear, Swing: chart.SwingMean}
 				if id := koppen.ClassifyMonths(chart.Temp, chart.Rain); id > 0 && int(id) <= len(koppen.Classes) {
 					gc.Code, gc.Zone = koppen.Classes[id-1].Code, koppen.Classes[id-1].Name
 				}
@@ -229,6 +234,12 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 		}
 		if ch != nil && k < len(ch.Lineage) && ch.Lineage[k].Text != "" {
 			e.More = append(e.More, [2]string{"History", ch.Lineage[k].Text})
+		}
+		if ch != nil && k < len(ch.Tongues.Countries) && len(ch.Tongues.Countries[k].Languages) > 1 {
+			e.More = append(e.More, [2]string{"Languages", ch.Tongues.Countries[k].Text})
+		}
+		if ch != nil && k < len(ch.Diplomacy.Countries) && ch.Diplomacy.Countries[k].Text != "" {
+			e.More = append(e.More, [2]string{"Diplomacy", ch.Diplomacy.Countries[k].Text})
 		}
 		if risk != nil {
 			for h, d := range world.HazardTable {
@@ -280,7 +291,11 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 		}
 	}
 	if ch != nil {
-		g.Sections = append(g.Sections, chronicleSections(ch, fa)...)
+		names := make([]string, len(co.Table))
+		for i, c := range co.Table {
+			names[i] = c.Name
+		}
+		g.Sections = append(g.Sections, chronicleSections(ch, fa, names)...)
 	}
 	return g
 }

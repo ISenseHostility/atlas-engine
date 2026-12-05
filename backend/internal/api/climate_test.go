@@ -24,6 +24,8 @@ func TestClimateChart(t *testing.T) {
 		Code, Zone         string
 		Height             *float64
 		Sea                bool
+		Swing              *[12]float64
+		SwingMean          float64
 	}
 	var land, sea int
 	for _, spot := range [][2]float64{{0, 0}, {40, 30}, {-120, -40}, {100, 60}, {170, -10}, {-60, 10}, {20, -70}, {-10, 45}} {
@@ -43,6 +45,23 @@ func TestClimateChart(t *testing.T) {
 		}
 		if math.Abs(sum-c.RainYear) > 12 || math.Abs(mean-c.TempMean) > 0.2 {
 			t.Fatalf("year at %v: %v mm against %v, %v °C against %v", spot, sum, c.RainYear, mean, c.TempMean)
+		}
+		// The daily swing: each month's, and their mean the year's.
+		if c.Swing == nil || c.SwingMean < 0.5 || c.SwingMean > 26 {
+			t.Fatalf("the swing at %v: %v, %v °C", spot, c.Swing, c.SwingMean)
+		}
+		swing := 0.0
+		for m, v := range c.Swing {
+			if v < 0.3 || v > 40 {
+				t.Fatalf("month %d at %v swings %v °C", m, spot, v)
+			}
+			swing += v / 12
+		}
+		if math.Abs(swing-c.SwingMean) > 0.2 {
+			t.Fatalf("the months at %v swing %v °C on average, the year %v", spot, swing, c.SwingMean)
+		}
+		if c.Sea && c.SwingMean > 1.5 {
+			t.Fatalf("the sea at %v swings %v °C", spot, c.SwingMean)
 		}
 		if c.Height == nil {
 			t.Fatalf("the terrain is cached, so the height should be there: %+v", c)

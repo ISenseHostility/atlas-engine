@@ -268,7 +268,7 @@ var specs = []ParamSpec{
 	{Key: "historyCenturies", Label: "Centuries", Stage: "history", Kind: "int", Min: 0, Max: 50, Step: 1, Default: 20, Hint: "how far back the history reaches, in half-century steps; 0 writes none"},
 	{Key: "faithCount", Label: "First faiths", Stage: "faiths", Kind: "int", Min: 1, Max: 8, Step: 1, Default: 3, Hint: "the faiths preached at the dawn of the history; more begin later, and some break apart"},
 
-	{Key: "disasters", Label: "Disasters", Stage: "chronicle", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often eruptions, earthquakes, floods, storms, plagues and famines strike in the history. They fall where the land is dangerous, and before the states the history brings down"},
+	{Key: "disasters", Label: "Disasters", Stage: "history", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often eruptions, earthquakes, floods, storms, plagues and famines strike in the history. They fall where the land is dangerous, and a grave one can bring a state down or cost it land"},
 	{Key: "historyTurmoil", Label: "Turmoil", Stage: "history", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often states conquer each other, break apart and gather into empires; 0 only lets them grow"},
 }
 

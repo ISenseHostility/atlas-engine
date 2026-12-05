@@ -33,17 +33,20 @@ func (Stage) Name() string { return "history" }
 
 // Version also seeds the stage's random stream: bumping it rewrites every
 // history.
-func (Stage) Version() int        { return 1 }
-func (Stage) Deps() []string      { return []string{"countries"} }
-func (Stage) ParamKeys() []string { return []string{"historyCenturies", "historyTurmoil"} }
+func (Stage) Version() int        { return 2 }
+func (Stage) Deps() []string      { return []string{"countries", "resources", "nature", "trade"} }
+func (Stage) ParamKeys() []string { return []string{"historyCenturies", "historyTurmoil", "disasters"} }
 
 // StepYears is the time between two eras.
 const StepYears = 50
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
-	co := in.Get("countries").(*world.Countries)
-	h := Write(co, 100/StepYears*p.HistoryCenturies, p.HistoryTurmoil, r)
+	in4 := World{Countries: in.Get("countries").(*world.Countries)}
+	in4.Resources, _ = in.Get("resources").(*world.Resources)
+	in4.Nature, _ = in.Get("nature").(*world.Nature)
+	in4.Trade, _ = in.Get("trade").(*world.Trade)
+	h := WriteWorld(in4, Options{Eras: 100 / StepYears * p.HistoryCenturies, Turmoil: p.HistoryTurmoil, Disasters: p.Disasters}, r)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -89,7 +92,32 @@ type writer struct {
 	// being worked out, lastSeat as of its last era. -1 for id 0.
 	capital, lastSeat []int
 	owner             []int // polity id per province in the era being worked out
-	turmoil           float64
+	// Once the eras are written: the seat of each polity in each era, and
+	// per province the size of the state seated there (0 for none, negative
+	// for an empire).
+	seatOf  []map[int]int
+	court   [][]int
+	turmoil float64
+	// What the history reads beside the map: the dangers of the land, who
+	// is rich, and what lies in the ground. Any may be nil.
+	na  *world.Nature
+	tr  *world.Trade
+	res *world.Resources
+	// How often calamity strikes, 0…1, and the stream it is drawn from.
+	disasterRate float64
+	dr           *rand.Rand
+	// The stream the wars over deposits and the colonies are drawn from.
+	tradeR *rand.Rand
+	// site is the route finder's site of each province's town, wealth the
+	// wealth index of the country each province lies in today (100 where
+	// it is not known), deposit the richest named deposit in each province
+	// (an index into the countries' deposits, -1 for none) and port
+	// whether its town has a harbour.
+	site    []int
+	wealth  []float64
+	deposit []int
+	port    []bool
+	risk    map[string][]float64
 	land              float64 // kmÂ² of all provinces
 }
 
@@ -116,12 +144,45 @@ func (w *writer) Ref(id int) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// Write writes a history of eras on the finished map co. eras 0 writes the
-// provinces and no history.
+// World is what the history is written from: the map of today, and what
+// the land holds, threatens and earns. All but the countries may be nil; the
+// history then has no wars over deposits, no colonies of merchants, no old
+// mines and no disasters.
+type World struct {
+	Countries *world.Countries
+	Resources *world.Resources
+	Nature    *world.Nature
+	Trade     *world.Trade
+}
+
+// Options are the settings of a history: how many eras, how restless, 0…1,
+// and how often calamity strikes, 0…1.
+type Options struct {
+	Eras      int
+	Turmoil   float64
+	Disasters float64
+}
+
+// Write writes a history of eras on the finished map co, from the map
+// alone. eras 0 writes the provinces and no history.
 func Write(co *world.Countries, eras int, turmoil float64, r *rand.Rand) *world.History {
-	w := &writer{co: co, g: grid.Get(co.Level), r: r, turmoil: turmoil,
-		h: &world.History{Level: co.Level, StepYears: StepYears}}
-	w.names = countries.NewStateNamer(co, r.Uint64())
+	return WriteWorld(World{Countries: co}, Options{Eras: eras, Turmoil: turmoil}, r)
+}
+
+// WriteWorld writes a history on a finished world.
+func WriteWorld(in World, opt Options, r *rand.Rand) *world.History {
+	co, eras, turmoil := in.Countries, opt.Eras, opt.Turmoil
+	w := &writer{co: co, g: grid.Get(co.Level), r: r, turmoil: turmoil, na: in.Nature, tr: in.Trade, res: in.Resources,
+		h: &world.History{Level: co.Level, StepYears: StepYears, Disasters: []world.Disaster{}}}
+	base := r.Uint64()
+	w.names = countries.NewStateNamer(co, base)
+	// What is added to the political history draws from streams of its own,
+	// so it leaves the states and their wars as they were.
+	stream := func(n uint64) *rand.Rand { return rand.New(rand.NewPCG(base, n)) }
+	w.dr, w.tradeR = stream(12), stream(13)
+	if in.Nature != nil && in.Trade != nil {
+		w.disasterRate = opt.Disasters
+	}
 	w.provinces()
 	w.settle(eras)
 	w.present()
@@ -130,16 +191,26 @@ func Write(co *world.Countries, eras int, turmoil float64, r *rand.Rand) *world.
 	for _, p := range w.h.Provinces {
 		w.land += p.AreaKm2
 	}
+	w.ground()
 	for t := eras; t >= 1; t-- {
 		var events []world.Event
 		before := w.components()
 		events = append(events, w.retreat(t)...)
 		touched := map[int]bool{}
 		events = append(events, w.disunite(t, before, touched)...)
+		struck := len(w.h.Disasters)
+		events = append(events, w.calamities(t, touched)...)
 		events = append(events, w.undo(t, touched)...)
+		events = append(events, w.commerce(t, touched)...)
+		// Whom a disaster struck is who held the town before the era's changes.
+		for i := struck; i < len(w.h.Disasters); i++ {
+			w.h.Disasters[i].Polity = w.owner[w.h.Disasters[i].Province]
+		}
 		w.h.Eras[t].Events = order(events)
 		w.h.Eras[t-1] = world.Era{Owner: append([]int(nil), w.owner...)}
 	}
+	// Drawn from the present back: told from the oldest on.
+	sort.SliceStable(w.h.Disasters, func(a, b int) bool { return w.h.Disasters[a].YearsAgo > w.h.Disasters[b].YearsAgo })
 	for e := range w.h.Eras {
 		w.h.Eras[e].YearsAgo = (eras - e) * StepYears
 	}
@@ -148,7 +219,12 @@ func Write(co *world.Countries, eras int, turmoil float64, r *rand.Rand) *world.
 	}
 	w.lifetimes()
 	w.colour()
+	w.seats()
+	w.towns(stream(11))
+	w.mines(stream(14))
+	w.reigns(base)
 	w.describe()
+	w.count()
 	return w.h
 }
 
@@ -477,7 +553,13 @@ func (w *writer) retreat(t int) []world.Event {
 			events = append(events, w.event(world.EventRise, text, seat, id))
 			continue
 		}
-		events = append(events, w.event(world.EventSettle, w.Ref(id)+" spread to "+listNames(names, "other lands")+".", provs[0], id))
+		if w.colony(id, provs, held[id]) {
+			// Land over the sea, reached from a harbour: a colony of the traders.
+			events = append(events, w.event(world.EventColony, w.Ref(id)+" sent ships from "+w.h.Provinces[w.capital[id]].Name+
+				" and founded "+listNames(names, "other colonies")+" over the sea.", provs[0], id))
+		} else {
+			events = append(events, w.event(world.EventSettle, w.Ref(id)+" spread to "+listNames(names, "other lands")+".", provs[0], id))
+		}
 		// A state whose seat lay in the new land sat elsewhere before.
 		if w.owner[w.capital[id]] != id {
 			w.capital[id] = w.oldest(held[id])
@@ -615,7 +697,7 @@ func (w *writer) undo(t int, touched map[int]bool) []world.Event {
 
 	// An empire that fell apart in this era: rebuilt from a few neighbours.
 	if w.r.Float64() < empireChance*w.turmoil {
-		if ev, ok := w.rebuildEmpire(t, held, touched); ok {
+		if ev, ok := w.rebuildEmpire(t, held, touched, 0); ok {
 			events = append(events, ev)
 			held = w.holdings()
 		}
@@ -628,12 +710,13 @@ func (w *writer) undo(t int, touched map[int]bool) []world.Event {
 		if touched[a] || len(held[a]) < 2 || len(alive(held)) >= maxStates {
 			continue
 		}
-		// A state holding much of the world was built by much conquest.
-		chance := conquestChance * w.turmoil * math.Min(1, float64(len(held[a]))/conquestFull) * (1 + w.share(held[a])/bigShare)
+		// A state holding much of the world was built by much conquest, and
+		// a rich one by more than a poor one.
+		chance := conquestChance * w.turmoil * math.Min(1, float64(len(held[a]))/conquestFull) * (1 + w.share(held[a])/bigShare) * w.purse(a)
 		if w.r.Float64() >= math.Min(0.9, chance) {
 			continue
 		}
-		if ev, ok := w.unconquer(t, a, held[a], touched); ok {
+		if ev, ok := w.unconquer(t, a, held[a], touched, -1); ok {
 			events = append(events, ev)
 			held = w.holdings()
 		}
@@ -668,18 +751,24 @@ func (w *writer) undo(t int, touched map[int]bool) []world.Event {
 			continue
 		}
 		a := cand[pickWeighted(w.r, weight, total)]
-		for _, k := range held[b] {
-			w.owner[k] = a
-		}
-		touched[a], touched[b] = true, true
-		text := w.Ref(b) + " broke away from " + w.ref(a) + "."
-		if w.h.Polities[a-1].Culture != w.h.Polities[b-1].Culture {
-			text = w.Ref(b) + " threw off the rule of " + w.ref(a) + "."
-		}
-		events = append(events, w.event(world.EventSplit, text, w.capital[b], b, a))
+		events = append(events, w.unsplit(b, a, held[b], touched))
 		held = w.holdings()
 	}
 	return events
+}
+
+// unsplit puts state b back into a, the state it broke away from in this
+// era. Read forwards, b breaks away from a.
+func (w *writer) unsplit(b, a int, provs []int, touched map[int]bool) world.Event {
+	for _, k := range provs {
+		w.owner[k] = a
+	}
+	touched[a], touched[b] = true, true
+	text := w.Ref(b) + " broke away from " + w.ref(a) + "."
+	if w.h.Polities[a-1].Culture != w.h.Polities[b-1].Culture {
+		text = w.Ref(b) + " threw off the rule of " + w.ref(a) + "."
+	}
+	return w.event(world.EventSplit, text, w.capital[b], b, a)
 }
 
 func pickWeighted(r *rand.Rand, weight []float64, total float64) int {
@@ -695,25 +784,29 @@ func pickWeighted(r *rand.Rand, weight []float64, total float64) int {
 
 // rebuildEmpire joins a large state and a few of its neighbours into the
 // empire they were once part of. Read forwards, the empire falls apart into them.
-func (w *writer) rebuildEmpire(t int, held map[int][]int, touched map[int]bool) (world.Event, bool) {
+//
+// heart is the state the empire is rebuilt around, 0 to pick one.
+func (w *writer) rebuildEmpire(t int, held map[int][]int, touched map[int]bool, heart int) (world.Event, bool) {
 	ids := alive(held)
 	if len(ids) < 3 {
 		return world.Event{}, false
 	}
-	// The heart of the empire: a state picked by its weight, not one that
-	// already holds much of the world.
-	weight := make([]float64, len(ids))
-	total := 0.0
-	for i, id := range ids {
-		if !touched[id] && w.share(held[id]) < bigShare*2 {
-			weight[i] = w.people(held[id]) + 1
+	if heart == 0 {
+		// The heart of the empire: a state picked by its weight, not one that
+		// already holds much of the world.
+		weight := make([]float64, len(ids))
+		total := 0.0
+		for i, id := range ids {
+			if !touched[id] && w.share(held[id]) < bigShare*2 {
+				weight[i] = w.people(held[id]) + 1
+			}
+			total += weight[i]
 		}
-		total += weight[i]
+		if total == 0 {
+			return world.Event{}, false
+		}
+		heart = ids[pickWeighted(w.r, weight, total)]
 	}
-	if total == 0 {
-		return world.Event{}, false
-	}
-	heart := ids[pickWeighted(w.r, weight, total)]
 	members := []int{heart}
 	in := map[int]bool{heart: true}
 	want := 3 + w.r.IntN(4)
@@ -767,7 +860,9 @@ func (w *writer) rebuildEmpire(t int, held map[int][]int, touched map[int]bool) 
 
 // unconquer raises, out of state a, a state it conquered in this era: a few
 // provinces away from its seat. Read forwards, a conquers it.
-func (w *writer) unconquer(t, a int, provs []int, touched map[int]bool) (world.Event, bool) {
+//
+// from is a province the risen state must hold, -1 for any far from the seat.
+func (w *writer) unconquer(t, a int, provs []int, touched map[int]bool, from int) (world.Event, bool) {
 	seat := w.capital[a]
 	// Steps from the seat over a's own provinces: the conquered land lies far from it.
 	steps := map[int]int{seat: 0}
@@ -803,10 +898,13 @@ func (w *writer) unconquer(t, a int, provs []int, touched map[int]bool) (world.E
 			cand = append(cand, k)
 		}
 	}
-	if len(cand) == 0 {
+	if len(cand) == 0 || from == seat {
 		return world.Event{}, false
 	}
-	start := cand[w.r.IntN(len(cand))]
+	start := from
+	if start < 0 {
+		start = cand[w.r.IntN(len(cand))]
+	}
 	size := 1 + w.r.IntN(max(1, (len(provs)-1)/3))
 	chunk := []int{start}
 	in := map[int]bool{start: true}
@@ -1012,11 +1110,12 @@ func (w *writer) describe() {
 			var c geo.Vec3
 			for _, k := range provs {
 				st.AreaKm2 += h.Provinces[k].AreaKm2
-				st.People += h.Provinces[k].People
+				st.People += era.People[k]
 				c = c.Add(centre[k])
 			}
 			// Its seat: the polity's own where it holds it, else its oldest province.
-			st.Capital = w.seatIn(e, id, provs)
+			st.Capital = w.seatOf[e][id]
+			st.Ruler = RulerAt(h, id, era.YearsAgo)
 			// The name stands at the middle of the land where that lies in it,
 			// else deep in the province nearest the middle.
 			cell := deep[provs[0]]
@@ -1070,7 +1169,8 @@ func (w *writer) seatIn(e, id int, provs []int) int {
 
 // order puts an era's events in a fixed order: the great changes first.
 func order(events []world.Event) []world.Event {
-	rank := map[string]int{world.EventCollapse: 0, world.EventUnite: 1, world.EventConquest: 2, world.EventSplit: 3, world.EventRise: 4, world.EventSettle: 5}
+	rank := map[string]int{world.EventCollapse: 0, world.EventUnite: 1, world.EventConquest: 2, world.EventWar: 3, world.EventSplit: 4,
+		world.EventRise: 5, world.EventColony: 6, world.EventSettle: 7, world.EventMine: 8}
 	sort.SliceStable(events, func(i, j int) bool { return rank[events[i].Kind] < rank[events[j].Kind] })
 	return events
 }

@@ -427,32 +427,74 @@ func (r *Region) atlasGround(style string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// atlasHexes draws the hex map's ground: flat-topped hexes in columns from
-// the left, the odd columns half a hex lower, each in the colour of the
-// ground most of it holds and numbered column then row, as hex games do. It
-// answers with the colours used, for the key.
-func (r *Region) atlasHexes(b *strings.Builder, pal atlasInk, hexKm float64) [][2]string {
+// The grounds of a hex that are no biome.
+const (
+	kindSea = -1 - iota
+	kindLake
+	kindIce
+)
+
+// hexCell is one hex of a region's hex map, placed on the atlas page in mm.
+type hexCell struct {
+	cx, cy   float64
+	kind     int // a biome id, or one of the kinds above
+	country  uint8
+	relief   float64
+	farm     bool
+	onRaster bool
+}
+
+// hexSheet is a region's hex map: flat-topped hexes in columns from the
+// left, the odd columns half a hex lower. The page (atlasHexes) and the key
+// (HexKey) both read it, so they number and name the same hexes.
+type hexSheet struct {
+	hh, rad    float64 // side to side and corner radius, mm
+	cols, rows int
+	cells      []hexCell       // column by column
+	used       map[int]float64 // how many hexes hold each ground
+}
+
+func (s *hexSheet) at(c, row int) *hexCell {
+	if c < 0 || row < 0 || c >= s.cols || row >= s.rows {
+		return nil
+	}
+	return &s.cells[c*s.rows+row]
+}
+
+// numbered reports whether a hex lies whole on the map, and so has a number.
+func (s *hexSheet) numbered(cl *hexCell) bool {
+	return cl != nil && cl.onRaster && cl.cy-s.hh/2 >= atlasY-0.1 && cl.cx+s.rad <= atlasX+atlasMap+0.1 && cl.cy+s.hh/2 <= atlasY+atlasMap+0.1
+}
+
+// hexNumber is a hex's number, column then row: rows count a column's whole hexes from the top.
+func hexNumber(c, row int) string { return fmt.Sprintf("%02d%02d", c+1, row+c%2) }
+
+// locate is the hex a point of the page falls in, with its column and row.
+func (s *hexSheet) locate(mx, my float64) (*hexCell, int, int) {
+	c0 := int(math.Round((mx - atlasX - s.rad) / (1.5 * s.rad)))
+	var best *hexCell
+	bc, br, bd := 0, 0, math.Inf(1)
+	for c := c0 - 1; c <= c0+1; c++ {
+		if c < 0 {
+			continue
+		}
+		row := int(math.Round((my - atlasY - float64(c%2)*s.hh/2) / s.hh))
+		if cl := s.at(c, row); cl != nil {
+			if d := math.Hypot(mx-cl.cx, my-cl.cy); d < bd {
+				best, bc, br, bd = cl, c, row, d
+			}
+		}
+	}
+	return best, bc, br
+}
+
+// hexSheet lays out the hexes of a region and reads the ground of each.
+func (r *Region) hexSheet(hexKm float64) *hexSheet {
 	hh := hexKm / r.SizeKm * atlasMap // side to side, mm
 	rad := hh / math.Sqrt(3)          // corner radius
 	cols := int(math.Ceil((atlasMap-0.5*rad)/(1.5*rad))) + 1
 	rows := int(math.Ceil(atlasMap/hh)) + 2
-	biome := map[uint8]world.BiomeDef{}
-	for _, bd := range r.BiomeTable {
-		biome[uint8(bd.ID)] = bd
-	}
-	const (
-		kindSea = -1 - iota
-		kindLake
-		kindIce
-	)
-	type cell struct {
-		cx, cy   float64
-		kind     int // a biome id, or one of the kinds above
-		country  uint8
-		relief   float64
-		farm     bool
-		onRaster bool
-	}
+	type cell = hexCell
 	pix := func(mx, my float64) (int, bool) {
 		x, y := int((mx-atlasX)/atlasMap*float64(r.Size)), int((my-atlasY)/atlasMap*float64(r.Size))
 		if x < 0 || y < 0 || x >= r.Size || y >= r.Size {
@@ -520,6 +562,21 @@ func (r *Region) atlasHexes(b *strings.Builder, pal atlasInk, hexKm float64) [][
 			cl.farm = farm*2 > seen && cl.kind >= 0
 			used[cl.kind] += 1
 		}
+	}
+	return &hexSheet{hh: hh, rad: rad, cols: cols, rows: rows, cells: cells, used: used}
+}
+
+// atlasHexes draws the hex map's ground: flat-topped hexes in columns from
+// the left, the odd columns half a hex lower, each in the colour of the
+// ground most of it holds and numbered column then row, as hex games do. It
+// answers with the colours used, for the key.
+func (r *Region) atlasHexes(b *strings.Builder, pal atlasInk, hexKm float64) [][2]string {
+	sh := r.hexSheet(hexKm)
+	hh, rad, cols, rows, cells, used := sh.hh, sh.rad, sh.cols, sh.rows, sh.cells, sh.used
+	type cell = hexCell
+	biome := map[uint8]world.BiomeDef{}
+	for _, bd := range r.BiomeTable {
+		biome[uint8(bd.ID)] = bd
 	}
 	colour := func(kind int) string {
 		switch kind {
@@ -608,8 +665,8 @@ func (r *Region) atlasHexes(b *strings.Builder, pal atlasInk, hexKm float64) [][
 		fmt.Fprintf(b, `<g font-size="%s" fill="%s" fill-opacity=".6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif">`+"\n", num(math.Min(1.9, hh/4.2)), pal.ink)
 		for c := 0; c < cols; c++ {
 			for row := 0; row < rows; row++ {
-				if cl := at(c, row); cl.onRaster && cl.cy-hh/2 >= atlasY-0.1 && cl.cx+rad <= atlasX+atlasMap+0.1 && cl.cy+hh/2 <= atlasY+atlasMap+0.1 {
-					fmt.Fprintf(b, `<text x="%s" y="%s">%02d%02d</text>`+"\n", num(cl.cx), num(cl.cy-hh/2+math.Min(2.3, hh/3.4)), c+1, row+c%2) // rows count a column's whole hexes from the top
+				if cl := at(c, row); sh.numbered(cl) {
+					fmt.Fprintf(b, `<text x="%s" y="%s">%s</text>`+"\n", num(cl.cx), num(cl.cy-hh/2+math.Min(2.3, hh/3.4)), hexNumber(c, row))
 				}
 			}
 		}

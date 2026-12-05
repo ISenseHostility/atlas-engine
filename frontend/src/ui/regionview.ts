@@ -1,6 +1,8 @@
 import { api, type RegionData } from '../api/client';
 import { hexKmFor, kmText, latLonText, probeLines, RegionCamera, regionBiomes, riverWidth, scaleBar, whole, type RegionProbe } from '../region';
+import { townNear } from '../townplan';
 import { h } from './controls';
+import { createTownPlanDialog, type TownPlanDialog } from './townplandialog';
 import { ICONS } from './icons';
 
 export interface RegionViewActions {
@@ -72,12 +74,15 @@ export class RegionView {
   private probeAbort: AbortController | null = null;
   private probeAt = '';
   private probes = new Map<string, RegionProbe>();
+  private planDialog: TownPlanDialog;
+  private planAbort: AbortController | null = null;
 
   constructor(
     private root: HTMLElement,
     private actions: RegionViewActions,
   ) {
     root.hidden = true;
+    this.planDialog = createTownPlanDialog(root, (url, name) => this.actions.download(url, name));
     this.canvas = h('canvas', 'region-canvas');
     this.canvas.setAttribute('aria-label', 'The region, worked out at fine detail');
     this.canvas.tabIndex = 0;
@@ -137,11 +142,27 @@ export class RegionView {
       const km = this.data ? hexKmFor(this.data.sizeKm) : 0;
       saveAtlas.title = atlasStyle.value === 'hex' ? `Save the region as a hex map for the table, an SVG${km ? `: a hex is ${km} km across` : ''}` : 'Save the region as a page for print, an SVG, with its villages, fields, tracks and bridges';
     };
+    // The key to the hex map: a table of its hexes, beside the page.
+    const hexKeys = (['csv', 'json'] as const).map((format) => {
+      const b = h('button', 'btn region-hexkey');
+      b.type = 'button';
+      b.innerHTML = ICONS.download;
+      b.append(h('span', '', `Hex key ${format.toUpperCase()}`));
+      const about = format === 'csv' ? 'Save the hex key as a table for a spreadsheet' : 'Save the hex key as JSON for a tool';
+      b.setAttribute('aria-label', about);
+      b.title = `${about}: a row for every numbered hex, with its terrain, river, road, settlement and sights`;
+      b.hidden = true;
+      b.addEventListener('click', () => this.data && this.actions.download(api.regionHexKeyURL(this.data.id, format)));
+      return b;
+    });
+    atlasStyle.addEventListener('change', () => {
+      for (const b of hexKeys) b.hidden = atlasStyle.value !== 'hex';
+    });
     atlasStyle.addEventListener('change', atlasTitle);
     saveAtlas.addEventListener('pointerenter', atlasTitle);
     saveAtlas.addEventListener('focus', atlasTitle);
     saveAtlas.addEventListener('click', () => this.data && this.actions.download(api.regionAtlasURL(this.data.id, atlasStyle.value as 'parchment' | 'ink' | 'hex', this.actions.title())));
-    saves.append(savePicture, saveHeight, atlasStyle, saveAtlas);
+    saves.append(savePicture, saveHeight, atlasStyle, saveAtlas, ...hexKeys);
     this.keepBox = h('div', 'region-keep');
     bar.append(back, heading, this.layerBar, this.switchBar, saves, this.keepBox);
 
@@ -208,6 +229,8 @@ export class RegionView {
 
   close(): void {
     this.root.hidden = true;
+    this.planAbort?.abort();
+    this.planDialog.close();
     this.probeAbort?.abort();
     window.clearTimeout(this.probeTimer);
   }
@@ -569,6 +592,23 @@ export class RegionView {
     if (st.bridges) row('Bridges', whole(st.bridges));
     const parts: HTMLElement[] = [h('h3', '', 'This region'), facts];
 
+    // The towns, each with its street plan a click away.
+    if (data.towns.length) {
+      parts.push(h('h3', '', `Street plans · ${data.towns.length}`));
+      const list = h('ul', 'region-sights');
+      const order = data.towns.map((t, n) => ({ t, n })).sort((a, b) => Number(!!b.t.capital) - Number(!!a.t.capital) || b.t.population - a.t.population);
+      for (const { t, n } of order.slice(0, 24)) {
+        const li = h('li', '');
+        const b = h('button', 'card-link', t.name);
+        b.type = 'button';
+        b.title = `The street plan of ${t.name}`;
+        b.addEventListener('click', () => this.openPlan(n));
+        li.append(b, h('small', '', `${t.capital ? 'Capital · ' : ''}${t.port ? 'port · ' : ''}${whole(t.population)} people`));
+        list.append(li);
+      }
+      parts.push(list);
+    }
+
     const fine = data.sights.filter((s) => s.fine);
     if (fine.length) {
       parts.push(h('h3', '', `Found at this detail · ${fine.length}`));
@@ -595,6 +635,33 @@ export class RegionView {
       parts.push(key);
     }
     this.facts.replaceChildren(...parts);
+  }
+
+  /** The town of the region under a point of the screen, -1 for none. */
+  private townAt(sx: number, sy: number): number {
+    const data = this.data;
+    if (!data || !this.on.towns) return -1;
+    const [x, y] = this.cam.toRaster(sx, sy);
+    const [x1] = this.cam.toRaster(sx + 12, sy);
+    return townNear(data.towns, x, y, Math.abs(x1 - x));
+  }
+
+  /** Fetches and shows the street plan of town n. */
+  private openPlan(n: number): void {
+    const data = this.data;
+    if (!data || !data.towns[n]) return;
+    this.planAbort?.abort();
+    const abort = new AbortController();
+    this.planAbort = abort;
+    api.regionTownPlan(data.id, n, abort.signal).then(
+      (plan) => {
+        if (this.data === data && !this.root.hidden) this.planDialog.open(plan);
+      },
+      (err: unknown) => {
+        if (abort.signal.aborted) return;
+        this.actions.status(err instanceof Error ? err.message : `The plan of ${data.towns[n].name} could not be drawn.`, 'error', 6);
+      },
+    );
   }
 
   private flyTo(x: number, y: number): void {
@@ -634,7 +701,10 @@ export class RegionView {
       const [x, y] = this.local(e);
       const p = this.pointers.get(e.pointerId);
       if (!p) {
-        if (e.pointerType === 'mouse') this.queueProbe(x, y);
+        if (e.pointerType === 'mouse') {
+          this.queueProbe(x, y);
+          c.style.cursor = this.townAt(x, y) >= 0 ? 'pointer' : '';
+        }
         return;
       }
       if (this.pointers.size === 1) {
@@ -664,8 +734,12 @@ export class RegionView {
       const p = this.pointers.get(e.pointerId);
       this.pointers.delete(e.pointerId);
       this.pinch = null;
-      // A tap reads the ground there: under a finger there is no hover.
-      if (p && !p.moved && e.type === 'pointerup') this.queueProbe(p.x, p.y, 0);
+      // A tap on a town opens its street plan; elsewhere it reads the ground: under a finger there is no hover.
+      if (p && !p.moved && e.type === 'pointerup') {
+        const town = this.townAt(p.x, p.y);
+        if (town >= 0) this.openPlan(town);
+        else this.queueProbe(p.x, p.y, 0);
+      }
     };
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', up);

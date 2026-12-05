@@ -169,6 +169,10 @@ func sources(out pipeline.Output) []source {
 			scalar("ice", o.Level, o.Ice, 0, IceMax, "m"),
 			derived("koppen", o.Level, func() []uint8 { return koppen.Layer(o) }),
 		}
+		// How far a day's temperature swings, where the climate knows it.
+		if len(o.Swing) == len(o.TempA) {
+			s = append(s, scalar("temperatureSwing", o.Level, o.Swing, 0, world.SwingMax, "°C"))
+		}
 		// The months, where the climate has them. Month 01 starts at the
 		// northern spring equinox.
 		for m, f := range o.TempMonth {
@@ -225,6 +229,19 @@ func sources(out pipeline.Output) []source {
 		s := make([]source, len(o.Steps))
 		for e := range o.Steps {
 			s[e] = derived(FaithLayer(e), o.Level, func() []uint8 { return o.StepIDs(e) })
+		}
+		return s
+	case *world.Chronicle:
+		// As the country layer, but land two countries quarrel over has the
+		// id of its dispute: those follow the country ids.
+		// "dialect" is who speaks what: 0 water, 255 land without a
+		// language, and between them the id of the dialect.
+		var s []source
+		if len(o.Country) > 0 {
+			s = append(s, derived("diplomacy", o.Level, o.DiplomacyIDs))
+		}
+		if len(o.Dialect) > 0 {
+			s = append(s, category("dialect", o.Level, o.Dialect))
 		}
 		return s
 	case *world.History:

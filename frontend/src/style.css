@@ -760,6 +760,129 @@ input[type='range']::-moz-range-thumb {
   white-space: nowrap;
 }
 
+/* The day the clock is on, with a step either way, and the moons' faces. */
+.clock-day {
+  min-width: 46px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clock-day-step {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 22px;
+  padding: 0;
+  font: inherit;
+  font-weight: 650;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.clock-day-step:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--raised-hi);
+}
+
+.clock-day-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.clock-moons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.clock-moons[hidden] {
+  display: none;
+}
+
+/* A moon's face: the dark disc and its lit part. */
+.moon-icon {
+  flex: none;
+  display: block;
+}
+
+.moon-dark {
+  fill: #1b2230;
+  stroke: #8d97a8;
+  stroke-width: 0.8;
+}
+
+.moon-lit {
+  fill: #ece6d4;
+}
+
+/* The moons on the flat map: each over the place it stands above. */
+.moon-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.moon-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: -9px 0 0 -9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fff8e8;
+  text-shadow:
+    0 0 3px #05080d,
+    0 0 3px #05080d;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.moon-mark[hidden] {
+  display: none;
+}
+
+.moon-mark .moon-icon {
+  filter: drop-shadow(0 0 2px #05080d);
+}
+
+/* The tides at a country's harbours, on its card. */
+.card-tide + .card-tide {
+  margin-top: 10px;
+}
+
+.card-tide-port {
+  margin: 0 0 3px;
+}
+
+.card-tide-curve svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tide-water {
+  fill: color-mix(in srgb, #298cbf 30%, transparent);
+}
+
+.tide-line {
+  fill: none;
+  stroke: #73cccc;
+  stroke-width: 1.4;
+}
+
+.tide-now {
+  stroke: var(--amber);
+  stroke-width: 1.2;
+}
+
 .clock-play,
 .clock-free {
   display: inline-grid;
@@ -1116,8 +1239,17 @@ input[type='range']::-moz-range-thumb {
   --dot: #8fbf7a;
 }
 
-.events li[data-kind='conquest'] {
+.events li[data-kind='conquest'],
+.events li[data-kind='war'] {
   --dot: #e0705a;
+}
+
+.events li[data-kind='colony'] {
+  --dot: #5fc0b8;
+}
+
+.events li[data-kind='mine'] {
+  --dot: #b89a6a;
 }
 
 .events li[data-kind='split'],
@@ -2392,6 +2524,63 @@ input[type='range']::-moz-range-thumb {
   line-height: 1.4;
 }
 
+/* The reign list, house by house. */
+.card-reigns h4 {
+  margin: 8px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.card-reigns li {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+/* Diplomacy: a paragraph, then the countries it is close to or at odds with. */
+.card-diplomacy p {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.card-stances {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.card-stances li {
+  display: grid;
+  grid-template-columns: 10px auto 1fr;
+  align-items: baseline;
+  column-gap: 6px;
+  font-size: 12.5px;
+}
+
+.card-stances li span {
+  justify-self: end;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-stances li small {
+  grid-column: 2 / -1;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+.card-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  align-self: center;
+}
+
 #card h3 {
   margin: 14px 0 6px;
   padding-top: 12px;
@@ -3236,6 +3425,80 @@ input[type='range']::-moz-range-thumb {
   }
 }
 
+/* ---- town plan dialog ------------------------------------------------------ */
+
+.plan-dialog {
+  width: min(720px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px 18px 14px;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--rule-hi);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+}
+
+.plan-dialog::backdrop {
+  background: rgb(5 8 13 / 0.6);
+}
+
+.plan-sub {
+  margin: 4px 0 10px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.plan-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(64dvh, 680px);
+  border: 1px solid var(--rule-hi);
+  border-radius: 8px;
+}
+
+.plan-note {
+  max-width: none;
+  margin: 10px 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.plan-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.plan-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+  list-style: none;
+}
+
+.plan-key li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plan-key i {
+  width: 11px;
+  height: 11px;
+  border: 1px solid rgb(0 0 0 / 0.45);
+  border-radius: 2px;
+}
+
+.plan-key small {
+  color: var(--ink-soft);
+}
+
 /* ---- atlas print dialog ---------------------------------------------------- */
 
 .atlas-dialog {
@@ -3446,6 +3709,32 @@ input[type='range']::-moz-range-thumb {
 
 .atlas-size {
   margin: -6px 0 14px;
+}
+
+/* The key to the hex page: two buttons and what they save. */
+.atlas-key {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 12px;
+}
+
+.atlas-key[hidden] {
+  display: none;
+}
+
+.atlas-key > span {
+  font-weight: 600;
+}
+
+.atlas-key-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.atlas-key .hint {
+  grid-column: 1 / -1;
 }
 
 .atlas-foot {

@@ -248,6 +248,27 @@ func (s *Server) regionProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, p)
 }
 
+// regionTownPlan is the street plan of one town of a region, by its place
+// in the region's list of towns: GET /api/regions/{id}/towns/{n}/plan.
+func (s *Server) regionTownPlan(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.regionOf(w, r)
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "the town must be a whole number")
+		return
+	}
+	plan, ok := reg.Plan(n)
+	if !ok {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("this region has no town %d to draw a plan of", n))
+		return
+	}
+	w.Header().Set("Cache-Control", immutable)
+	writeJSON(w, plan)
+}
+
 // regionAtlas downloads a region as a page for print:
 // GET /api/regions/{id}/atlas?style=parchment|ink|hex&title=…&hexKm=….
 func (s *Server) regionAtlas(w http.ResponseWriter, r *http.Request) {

@@ -256,6 +256,27 @@ type atlasDraw struct {
 // sheet of paper with a frame, a title, a scale and a key, as an SVG whose
 // size is the paper's in mm.
 func Atlas(aw *AtlasWorld, o AtlasOptions) ([]byte, error) {
+	d, err := newAtlasDraw(aw, &o)
+	if err != nil {
+		return nil, err
+	}
+	switch o.Style {
+	case StyleHex:
+		d.pal = parchment
+		d.hexPage()
+	case StyleInk:
+		d.pal = inkStyle
+		d.handDrawnPage()
+	default:
+		d.pal = parchment
+		d.handDrawnPage()
+	}
+	return d.w.Bytes(), nil
+}
+
+// newAtlasDraw checks the options and lays out the page of an atlas.
+func newAtlasDraw(aw *AtlasWorld, opt *AtlasOptions) (*atlasDraw, error) {
+	o := *opt
 	if err := o.normalise(); err != nil {
 		return nil, err
 	}
@@ -294,18 +315,8 @@ func Atlas(aw *AtlasWorld, o AtlasOptions) ([]byte, error) {
 		d.title = capitalise(aw.Seed)
 	}
 	d.place = placer{frame: box{pg.fx, pg.fy, pg.fx + pg.fw, pg.fy + pg.fh}}
-	switch o.Style {
-	case StyleHex:
-		d.pal = parchment
-		d.hexPage()
-	case StyleInk:
-		d.pal = inkStyle
-		d.handDrawnPage()
-	default:
-		d.pal = parchment
-		d.handDrawnPage()
-	}
-	return d.w.Bytes(), nil
+	*opt = o
+	return d, nil
 }
 
 func capitalise(s string) string {

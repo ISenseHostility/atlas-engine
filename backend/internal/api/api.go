@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/profile", s.profile)
 	mux.HandleFunc("GET /api/stages/{key}/climate", s.climate)
 	mux.HandleFunc("GET /api/stages/{key}/flags/{id}", s.flag)
+	mux.HandleFunc("GET /api/stages/{key}/reigns", s.reigns)
 	mux.HandleFunc("GET /api/preview.png", s.preview)
 	mux.HandleFunc("POST /api/explore", s.explore)
 	mux.HandleFunc("GET /api/export", s.export)
@@ -120,6 +121,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/regions/{id}/probe", s.regionProbe)
 	mux.HandleFunc("GET /api/regions/{id}/heightmap", s.regionHeightmap)
 	mux.HandleFunc("GET /api/regions/{id}/atlas", s.regionAtlas)
+	mux.HandleFunc("GET /api/regions/{id}/towns/{n}/plan", s.regionTownPlan)
+	mux.HandleFunc("GET /api/regions/{id}/hexkey", s.regionHexKey)
+	mux.HandleFunc("GET /api/export/hexkey", s.exportHexKey)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "no such endpoint") })
 	if s.static != nil {
 		files := http.FileServerFS(s.static)
@@ -326,7 +330,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	case *world.Chronicle:
 		m["level"], m["stats"] = o.Level, o.Stats
 		m["chronicle"] = map[string]any{"lineage": o.Lineage, "towns": o.Towns, "disasters": o.Disasters, "ruins": o.Ruins,
-			"holy": o.Holy, "routes": o.Routes, "months": o.Months, "tides": o.Tides}
+			"holy": o.Holy, "routes": o.Routes, "months": o.Months, "tides": o.Tides, "diplomacy": o.Diplomacy, "tongues": o.Tongues}
 	case *world.Trade:
 		m["level"], m["stats"], m["trade"], m["goods"] = o.Level, o.Stats, o, world.TradeGoods
 	case *world.Nature:
@@ -368,7 +372,11 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		}
 	case *world.History:
 		m["level"], m["stats"] = o.Level, o.Stats
-		m["history"] = map[string]any{"stepYears": o.StepYears, "provinces": o.Provinces, "polities": o.Polities, "eras": o.Eras}
+		lost := o.Lost
+		if lost == nil {
+			lost = []world.LostTown{}
+		}
+		m["history"] = map[string]any{"stepYears": o.StepYears, "provinces": o.Provinces, "polities": o.Polities, "eras": o.Eras, "lost": lost}
 	}
 	w.Header().Set("Cache-Control", immutable)
 	writeJSON(w, m)
