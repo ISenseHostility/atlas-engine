@@ -39,8 +39,7 @@ type Params struct {
 	CollisionStrength  float64 `json:"collisionStrength"`
 	DriftErosion       float64 `json:"driftErosion"`
 	SnapshotInterval   int     `json:"snapshotInterval"`
-	SlabPull           float64 `json:"slabPull"`
-	PlateReorg         float64 `json:"plateReorg"`
+	SinkAge            float64 `json:"sinkAge"`
 	Hotspots           int     `json:"hotspots"`
 	IslandHeight       float64 `json:"islandHeight"`
 
@@ -176,11 +175,11 @@ var specs = []ParamSpec{
 	{Key: "cratonCount", Label: "Cratons", Stage: "supercontinent", Kind: "int", Min: 1, Max: 12, Step: 1, Default: 4},
 	{Key: "coastRoughness", Label: "Coastline roughness", Stage: "supercontinent", Kind: "number", Min: 0, Max: 1, Step: 0.01, Default: 0.5},
 
-	{Key: "continentalPlates", Label: "Continental plates", Stage: "plates", Kind: "int", Min: 1, Max: 20, Step: 1, Default: 6},
-	{Key: "oceanicPlates", Label: "Oceanic plates", Stage: "plates", Kind: "int", Min: 1, Max: 20, Step: 1, Default: 6},
-	{Key: "riftWiggle", Label: "Rift wiggle", Stage: "plates", Kind: "number", Min: 0, Max: 1, Step: 0.01, Default: 0.5},
-	{Key: "speedMin", Label: "Min plate speed (cm/yr)", Stage: "plates", Kind: "number", Min: 0.5, Max: 10, Step: 0.1, Default: 2.0},
-	{Key: "speedMax", Label: "Max plate speed (cm/yr)", Stage: "plates", Kind: "number", Min: 1, Max: 15, Step: 0.1, Default: 8.0},
+	{Key: "continentalPlates", Label: "Continental blocks", Stage: "plates", Kind: "int", Min: 1, Max: 20, Step: 1, Default: 6, Hint: "the pieces the supercontinent is welded from. It starts as one plate and rifts along the welds, one at a time, where it is pulled apart; 1 = it never rifts"},
+	{Key: "oceanicPlates", Label: "Oceanic plates", Stage: "plates", Kind: "int", Min: 1, Max: 20, Step: 1, Default: 6, Hint: "one is a giant and the rest fall away in size, as on Earth"},
+	{Key: "riftWiggle", Label: "Rift wiggle", Stage: "plates", Kind: "number", Min: 0, Max: 1, Step: 0.01, Default: 0.5, Hint: "how much the welds between the blocks, where rifts open, wander"},
+	{Key: "speedMin", Label: "Slab speed, young floor (cm/yr)", Stage: "plates", Kind: "number", Min: 0.5, Max: 10, Step: 0.1, Default: 2.0, Hint: "how fast new sea floor sinks at a trench. A plate pulled by a trench moves at about its slab's speed; plates without one creep"},
+	{Key: "speedMax", Label: "Slab speed, old floor (cm/yr)", Stage: "plates", Kind: "number", Min: 1, Max: 15, Step: 0.1, Default: 8.0, Hint: "how fast sea floor 100 Myr old or more sinks: no plate moves faster than this"},
 
 	{Key: "driftSteps", Label: "Steps", Stage: "drift", Kind: "int", Min: 1, Max: 500, Step: 1, Default: 100},
 	{Key: "myrPerStep", Label: "Myr per step", Stage: "drift", Kind: "number", Min: 0.5, Max: 10, Step: 0.5, Default: 2.0},
@@ -188,8 +187,7 @@ var specs = []ParamSpec{
 	{Key: "collisionStrength", Label: "Collision strength", Stage: "drift", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.0},
 	{Key: "driftErosion", Label: "Drift erosion rate", Stage: "drift", Kind: "number", Min: 0, Max: 5, Step: 0.05, Default: 1.0},
 	{Key: "snapshotInterval", Label: "Snapshot every N steps", Stage: "drift", Kind: "int", Min: 1, Max: 50, Step: 1, Default: 1},
-	{Key: "plateReorg", Label: "Plate reorganisation every (Myr)", Stage: "drift", Kind: "number", Min: 0, Max: 200, Step: 5, Default: 50.0, Hint: "big plates rift in two and every plate takes a new heading, away from its neighbours; 0 keeps the first headings, and the continents then gather again on the far side of the planet"},
-	{Key: "slabPull", Label: "Slab pull", Stage: "drift", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.0, Advanced: true, Hint: "plates accelerate toward their subducting edges"},
+	{Key: "sinkAge", Label: "Sea floor sinks after (Myr)", Stage: "drift", Kind: "number", Min: 60, Max: 400, Step: 10, Default: 180.0, Hint: "sea floor older than this starts down a trench of its own, also off a quiet coast: lower closes oceans sooner. Earth's oldest sea floor is about 180 Myr"},
 	{Key: "hotspots", Label: "Hotspots", Stage: "drift", Kind: "int", Min: 0, Max: 24, Step: 1, Default: 6, Advanced: true, Hint: "mantle plumes that leave island chains"},
 	{Key: "islandHeight", Label: "Island height", Stage: "drift", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.5, Hint: "how high hotspot and island-arc volcanoes build; 0 keeps them all under water"},
 

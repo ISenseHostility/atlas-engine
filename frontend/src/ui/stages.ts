@@ -190,7 +190,7 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
     case 'supercontinent':
       return `${trim(p.landPct, 1)}% land${Number(p.holdSeaLevel) ? ' at the start' : ''} · ${n(p.cratonCount)} cratons`;
     case 'plates':
-      return `${n(p.continentalPlates)} + ${n(p.oceanicPlates)} plates · ${trim(p.speedMin, 1)}–${trim(p.speedMax, 1)} cm/yr`;
+      return `${n(p.continentalPlates)} blocks · ${n(p.oceanicPlates)} ocean plates · slabs ${trim(p.speedMin, 1)}–${trim(p.speedMax, 1)} cm/yr`;
     case 'drift':
       return `${n(p.driftSteps)} steps · ${trim(Number(p.driftSteps) * Number(p.myrPerStep), 1)} Myr`;
     case 'surface':

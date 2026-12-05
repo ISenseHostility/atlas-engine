@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"math"
+	"sort"
 	"testing"
 
 	"planet/internal/geo"
@@ -37,47 +38,118 @@ func params() pipeline.Params {
 	return p
 }
 
-func TestEveryCellBelongsToAConnectedPlate(t *testing.T) {
-	p := params()
-	_, pl := run(t, p)
-	g := grid.Get(p.TectonicLevel)
-	k := p.ContinentalPlates + p.OceanicPlates
-	if len(pl.Table) != k {
-		t.Fatalf("plate table has %d rows, want %d", len(pl.Table), k)
-	}
+// pieces counts the connected pieces of every label.
+func pieces(g *grid.Grid, label []uint16, n int, skip func(i int) bool) []int {
 	seen := make([]bool, g.N)
-	comps := make([]int, k)
+	comps := make([]int, n)
 	for s := 0; s < g.N; s++ {
-		if int(pl.Plate[s]) >= k {
-			t.Fatalf("cell %d has plate %d", s, pl.Plate[s])
-		}
-		if seen[s] {
+		if seen[s] || skip(s) {
 			continue
 		}
-		comps[pl.Plate[s]]++
+		comps[label[s]]++
 		stack := []int32{int32(s)}
 		seen[s] = true
 		for len(stack) > 0 {
 			i := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			for _, j := range g.Neighbors(int(i)) {
-				if !seen[j] && pl.Plate[j] == pl.Plate[s] {
+				if !seen[j] && !skip(int(j)) && label[j] == label[s] {
 					seen[j] = true
 					stack = append(stack, j)
 				}
 			}
 		}
 	}
-	for id, c := range comps {
-		if c != 1 {
-			t.Fatalf("plate %d has %d connected pieces", id, c)
+	return comps
+}
+
+// The supercontinent starts as one plate, plate 0, with the ocean plates
+// round it; every plate is in one piece.
+func TestTheSupercontinentIsOnePlate(t *testing.T) {
+	for _, seed := range []string{"terra", "a", "b", "c"} {
+		p := params()
+		p.Seed = seed
+		sc, pl := run(t, p)
+		g := grid.Get(p.TectonicLevel)
+		k := 1 + p.OceanicPlates
+		if len(pl.Table) != k {
+			t.Fatalf("%s: plate table has %d rows, want %d", seed, len(pl.Table), k)
+		}
+		inland := 0
+		for i := 0; i < g.N; i++ {
+			if int(pl.Plate[i]) >= k {
+				t.Fatalf("%s: cell %d has plate %d", seed, i, pl.Plate[i])
+			}
+			if sc.Crust[i] == world.Continental && pl.Plate[i] != 0 {
+				t.Fatalf("%s: continental cell %d is on plate %d", seed, i, pl.Plate[i])
+			}
+			if sc.Crust[i] == world.Oceanic && pl.Plate[i] == 0 {
+				inland++ // a sea shut in by the land goes with it
+			}
+			if pl.Crust[i] != sc.Crust[i] || pl.Thickness[i] != sc.Thickness[i] || pl.Orogeny[i] != world.OroNone {
+				t.Fatalf("%s: cell %d of the crust was changed: nothing has rifted yet", seed, i)
+			}
+		}
+		if inland > g.N/50 {
+			t.Fatalf("%s: %d cells of ocean floor are on the supercontinent's plate", seed, inland)
+		}
+		for id, row := range pl.Table {
+			if row.ID != id || !row.Alive || row.Continental != (id == 0) || row.Cells == 0 {
+				t.Fatalf("%s: bad plate row %+v", seed, row)
+			}
+		}
+		// Ocean plates are whole; the supercontinent may come with islands.
+		for id, c := range pieces(g, pl.Plate, k, func(i int) bool { return pl.Plate[i] == 0 }) {
+			if id > 0 && c != 1 {
+				t.Fatalf("%s: ocean plate %d has %d connected pieces", seed, id, c)
+			}
 		}
 	}
 }
 
-func TestRiftsAvoidCratons(t *testing.T) {
-	// Averaged over a few seeds: craton cores must sit on plate boundaries far
-	// less often than ordinary continental crust.
+// The supercontinent is welded out of as many blocks as asked for, each in
+// one piece and none dwarfing the others: a block as big as half the
+// continent could never be broken up.
+func TestBlocksAreWholeAndOfLikeSize(t *testing.T) {
+	for _, seed := range []string{"terra", "a", "b", "c"} {
+		for _, k := range []int{1, 6, 12} {
+			p := params()
+			p.Seed = seed
+			p.ContinentalPlates = k
+			sc, pl := run(t, p)
+			g := grid.Get(p.TectonicLevel)
+			area := make([]float64, k+1)
+			total := 0.0
+			for i := 0; i < g.N; i++ {
+				b := int(pl.Block[i])
+				if (b != 0) != (sc.Crust[i] == world.Continental) || b > k {
+					t.Fatalf("%s/%d: cell %d of crust %d has block %d", seed, k, i, sc.Crust[i], b)
+				}
+				if b != 0 {
+					area[b] += float64(g.Area[i])
+					total += float64(g.Area[i])
+				}
+			}
+			// The main body of every block is one piece; islands off the
+			// supercontinent go with the first block.
+			for b := 1; b <= k; b++ {
+				if share := area[b] / total * float64(k); share < 0.4 || share > 2.2 {
+					t.Errorf("%s/%d: block %d holds %.2f of an even share of the supercontinent", seed, k, b, share)
+				}
+			}
+			comps := pieces(g, pl.Block, k+1, func(i int) bool { return pl.Block[i] == 0 })
+			for b := 2; b <= k; b++ {
+				if comps[b] > 2 {
+					t.Errorf("%s/%d: block %d is in %d pieces", seed, k, b, comps[b])
+				}
+			}
+		}
+	}
+}
+
+// Welds run round the old cratons, not through them: craton cores must sit
+// on a weld far less often than ordinary continental crust.
+func TestWeldsAvoidCratons(t *testing.T) {
 	coreB, coreN, plainB, plainN := 0, 0, 0, 0
 	for _, seed := range []string{"a", "b", "c", "d"} {
 		p := params()
@@ -88,21 +160,21 @@ func TestRiftsAvoidCratons(t *testing.T) {
 			if sc.Crust[i] != world.Continental {
 				continue
 			}
-			onBoundary := false
+			onWeld := false
 			for _, j := range g.Neighbors(i) {
-				if pl.Plate[j] != pl.Plate[i] {
-					onBoundary = true
+				if pl.Block[j] != 0 && pl.Block[j] != pl.Block[i] {
+					onWeld = true
 				}
 			}
 			switch {
 			case sc.Craton[i] > 0.8:
 				coreN++
-				if onBoundary {
+				if onWeld {
 					coreB++
 				}
 			case sc.Craton[i] < 0.2:
 				plainN++
-				if onBoundary {
+				if onWeld {
 					plainB++
 				}
 			}
@@ -110,119 +182,112 @@ func TestRiftsAvoidCratons(t *testing.T) {
 	}
 	core, plain := float64(coreB)/float64(coreN), float64(plainB)/float64(plainN)
 	if core > 0.5*plain {
-		t.Fatalf("craton cores on a boundary %.3f of the time vs %.3f for plain crust", core, plain)
+		t.Fatalf("craton cores on a weld %.3f of the time vs %.3f for plain crust", core, plain)
 	}
 }
 
-func TestPlateMotion(t *testing.T) {
-	p := params()
-	_, pl := run(t, p)
-	for _, row := range pl.Table {
-		if row.SpeedCmYr < p.SpeedMin-1e-9 || row.SpeedCmYr > p.SpeedMax+1e-9 {
-			t.Fatalf("plate %d speed %v outside [%v, %v]", row.ID, row.SpeedCmYr, p.SpeedMin, p.SpeedMax)
+// Ocean plates come in very different sizes, as Earth's do.
+func TestOceanPlatesAreOfUnevenSize(t *testing.T) {
+	ratio := 0.0
+	seeds := []string{"terra", "a", "b", "c"}
+	for _, seed := range seeds {
+		p := params()
+		p.Seed = seed
+		_, pl := run(t, p)
+		var cells []int
+		for _, row := range pl.Table[1:] {
+			cells = append(cells, row.Cells)
 		}
-		if math.Abs(row.Axis.Len()-1) > 1e-9 {
-			t.Fatalf("plate %d pole not unit", row.ID)
+		sort.Ints(cells)
+		big, small := float64(cells[len(cells)-1]), float64(cells[0])
+		t.Logf("%s: ocean plates of %v cells", seed, cells)
+		if big < 2.5*small {
+			t.Errorf("%s: the largest ocean plate is only %.1f times the smallest", seed, big/small)
 		}
-		toward := geo.Tangent(row.Centroid, pl.Center)
-		if toward.Len() < 0.05 {
-			continue // centroid on top of (or opposite) the centre: direction is free
-		}
-		v := row.Omega().Cross(row.Centroid)
-		along := v.Dot(toward.Norm())
-		if row.Continental && along >= 0 {
-			t.Fatalf("continental plate %d moves toward the supercontinent centre", row.ID)
-		}
-		if !row.Continental && along <= 0 {
-			t.Fatalf("oceanic plate %d moves away from the supercontinent", row.ID)
-		}
+		ratio += big / small / float64(len(seeds))
+	}
+	if ratio < 4 {
+		t.Fatalf("the largest ocean plate is on average %.1f times the smallest, want at least 4", ratio)
 	}
 }
 
-// Neighbouring continental pieces must start out parting, not closing on
-// each other: pieces that close at once collide and fuse within a few Myr,
-// and the map ends with few, blobby continents. Oceanic plates head into the
-// supercontinent, so they must hold none of it.
-func TestContinentalNeighboursStartApart(t *testing.T) {
+// Nothing is aimed: the plates start at the rates the forces on them
+// balance at. Ocean plates with old floor against the supercontinent sink
+// under it, and so head for it; the supercontinent, pulled from every side,
+// hardly moves.
+func TestPlatesStartInBalance(t *testing.T) {
 	for _, seed := range []string{"terra", "a", "b", "c"} {
-		for _, k := range []int{6, 17} {
-			p := params()
-			p.Seed = seed
-			p.ContinentalPlates = k
-			_, pl := run(t, p)
-			g := grid.Get(p.TectonicLevel)
-			type acc struct{ sum, n float64 }
-			pairs := map[[2]uint16]*acc{}
-			for i := 0; i < g.N; i++ {
-				if pl.Crust[i] != world.Continental {
-					continue
-				}
-				if !pl.Table[pl.Plate[i]].Continental {
-					t.Fatalf("%s/%d: continental cell %d is on oceanic plate %d", seed, k, i, pl.Plate[i])
-				}
-				for _, j32 := range g.Neighbors(i) {
-					j := int(j32)
-					a, b := pl.Plate[i], pl.Plate[j]
-					if j <= i || a == b || pl.Crust[j] != world.Continental {
-						continue
-					}
-					n := g.Pos[j].Sub(g.Pos[i]).Norm()
-					va := pl.Table[a].Omega().Cross(g.Pos[i])
-					vb := pl.Table[b].Omega().Cross(g.Pos[j])
-					key := [2]uint16{min(a, b), max(a, b)}
-					if pairs[key] == nil {
-						pairs[key] = &acc{}
-					}
-					pairs[key].sum += world.CmPerYr(va.Sub(vb).Dot(n), p.RadiusKm()) // + = closing
-					pairs[key].n++
-				}
+		p := params()
+		p.Seed = seed
+		_, pl := run(t, p)
+		fast, inward := 0, 0
+		for _, row := range pl.Table {
+			if row.SpeedCmYr < 0 || row.SpeedCmYr > p.SpeedMax+1e-9 {
+				t.Fatalf("%s: plate %d moves at %v cm/yr, beyond the fastest slab's %v", seed, row.ID, row.SpeedCmYr, p.SpeedMax)
 			}
-			for key, a := range pairs {
-				if closing := a.sum / a.n; closing > 1.5 {
-					t.Errorf("%s/%d: continental plates %d and %d start out closing at %.1f cm/yr", seed, k, key[0], key[1], closing)
-				}
+			if math.Abs(row.Axis.Len()-1) > 1e-9 {
+				t.Fatalf("%s: plate %d pole not unit", seed, row.ID)
 			}
+			if row.ID == 0 {
+				if row.SpeedCmYr > 0.5*p.SpeedMax {
+					t.Errorf("%s: the supercontinent starts out at %.1f cm/yr", seed, row.SpeedCmYr)
+				}
+				continue
+			}
+			if row.SpeedCmYr < 0.5*p.SpeedMax {
+				continue
+			}
+			fast++
+			toward := geo.Tangent(row.Centroid, pl.Center)
+			if toward.Len() > 0.05 && row.Omega().Cross(row.Centroid).Dot(toward.Norm()) > 0 {
+				inward++
+			}
+		}
+		if fast < 2 {
+			t.Errorf("%s: only %d ocean plates are pulled along by a slab", seed, fast)
+		}
+		if 3*inward < 2*fast {
+			t.Errorf("%s: %d of the %d fast ocean plates head for the supercontinent", seed, inward, fast)
 		}
 	}
 }
 
-func TestOceanAgesAndRifts(t *testing.T) {
+// The ocean round a supercontinent is old near the land and young at the
+// ridges out in the ocean, and as deep as its age makes it.
+func TestOceanFloorAgesTowardTheLand(t *testing.T) {
 	p := params()
 	sc, pl := run(t, p)
 	g := grid.Get(p.TectonicLevel)
-	rift := 0
+	var coast, ridge, nCoast, nRidge float64
 	for i := 0; i < g.N; i++ {
-		if pl.Crust[i] != sc.Crust[i] {
-			t.Fatal("rifting must not change crust type")
-		}
-		if pl.Crust[i] == world.Oceanic {
-			if pl.Age[i] < 0 || pl.Age[i] > 180 {
-				t.Fatalf("ocean age %v", pl.Age[i])
-			}
-			if want := -world.OceanDepth(float64(pl.Age[i])); math.Abs(float64(pl.Elevation[i])-want) > 1 {
-				t.Fatalf("ocean elevation %v does not follow the cooling model (%v)", pl.Elevation[i], want)
-			}
-			for _, j := range g.Neighbors(i) {
-				if pl.Crust[j] == world.Oceanic && pl.Plate[j] != pl.Plate[i] && pl.Age[i] != 0 {
-					t.Fatalf("ridge cell %d has age %v", i, pl.Age[i])
-				}
-			}
+		if pl.Crust[i] != world.Oceanic {
 			continue
 		}
-		if pl.Orogeny[i] == world.OroRift {
-			rift++
-			// A rift is a stretched margin: no thicker than the margin
-			// profile allows there, and sunk by what it lost.
-			most := float32(world.MarginThickness(riftWidthKm / 2))
-			if pl.Thickness[i] > min(sc.Thickness[i], most)+1e-3 || pl.Elevation[i] > sc.Elevation[i] {
-				t.Fatalf("rift cell %d was not thinned and lowered: %v km, %v m (was %v km, %v m)",
-					i, pl.Thickness[i], pl.Elevation[i], sc.Thickness[i], sc.Elevation[i])
+		if pl.Age[i] < 0 || pl.Age[i] > maxOceanAge {
+			t.Fatalf("ocean age %v", pl.Age[i])
+		}
+		if want := -world.OceanDepth(float64(pl.Age[i])); math.Abs(float64(pl.Elevation[i])-want) > 1 {
+			t.Fatalf("ocean elevation %v does not follow the cooling model (%v)", pl.Elevation[i], want)
+		}
+		for _, j := range g.Neighbors(i) {
+			if sc.Crust[j] == world.Continental {
+				coast += float64(pl.Age[i])
+				nCoast++
+				break
 			}
 		}
+		if pl.Age[i] == 0 {
+			ridge++
+		}
+		nRidge++
 	}
-	if rift == 0 {
-		t.Fatal("no rift valleys inside the supercontinent")
+	if ridge == 0 {
+		t.Fatal("no ridge anywhere in the ocean")
 	}
+	if mean := coast / nCoast; mean < 120 {
+		t.Fatalf("the floor against the supercontinent is %.0f Myr old on average", mean)
+	}
+	_ = nRidge
 }
 
 func TestSameSeedSameHash(t *testing.T) {

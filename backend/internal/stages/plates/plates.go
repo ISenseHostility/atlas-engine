@@ -1,11 +1,13 @@
-// Package plates is stage 2: rift the supercontinent into plates, give each
-// an Euler pole, and age the ocean floor.
+// Package plates is stage 2: weld the supercontinent out of blocks, lay
+// plates over the ocean, age the ocean floor and work out how the forces on
+// the plates set them moving.
 package plates
 
 import (
 	"context"
 	"math"
 	"math/rand/v2"
+	"sort"
 
 	"planet/internal/geo"
 	"planet/internal/grid"
@@ -14,27 +16,30 @@ import (
 	"planet/internal/pipeline"
 	"planet/internal/pq"
 	"planet/internal/rng"
+	"planet/internal/tect"
 	"planet/internal/world"
 )
 
 type Stage struct{}
 
 func (Stage) Name() string   { return "plates" }
-func (Stage) Version() int   { return 3 }
+func (Stage) Version() int   { return 4 }
 func (Stage) Deps() []string { return []string{"supercontinent"} }
 func (Stage) ParamKeys() []string {
-	return []string{"planetRadius", "continentalPlates", "oceanicPlates", "riftWiggle", "speedMin", "speedMax"}
+	return []string{"planetRadius", "continentalPlates", "oceanicPlates", "riftWiggle", "speedMin", "speedMax", "sinkAge"}
 }
 
 const (
-	maxOceanAge = 180.0 // Myr
-	riftWidthKm = 150.0
-	wCraton     = 8.0
+	maxOceanAge  = 200.0  // Myr
+	oceanFalloff = 0.9    // the n-th ocean plate is given about 1/n^this of the first one's area
+	ridgeClearKm = 3500.0 // no ridge starts out nearer the supercontinent than this
+	wCraton      = 8.0
 )
 
 // pickSeeds dart-throws k cells out of set, at least minDist from every seed
 // placed so far; the distance relaxes when the darts keep missing.
-func pickSeeds(r *rand.Rand, g *grid.Grid, set []int32, k int, taken *[]geo.Vec3) []int32 {
+// prefer, when given, is how welcome a cell is as a seed, 0..1.
+func pickSeeds(r *rand.Rand, g *grid.Grid, set []int32, k int, taken *[]geo.Vec3, prefer []float32) []int32 {
 	if len(set) == 0 || k <= 0 {
 		return nil
 	}
@@ -51,6 +56,9 @@ func pickSeeds(r *rand.Rand, g *grid.Grid, set []int32, k int, taken *[]geo.Vec3
 	for fails := 0; len(out) < k; {
 		c := set[r.IntN(len(set))]
 		ok := !used[c]
+		if ok && prefer != nil && fails < 4000 {
+			ok = r.Float64() < 0.05+float64(prefer[c])
+		}
 		if ok {
 			for _, t := range *taken {
 				if geo.Dist(g.Pos[c], t) < minDist {
@@ -72,9 +80,31 @@ func pickSeeds(r *rand.Rand, g *grid.Grid, set []int32, k int, taken *[]geo.Vec3
 	return out
 }
 
-func randomTangent(r *rand.Rand, p geo.Vec3) geo.Vec3 {
-	a := r.Float64() * 2 * math.Pi
-	return geo.East(p).Scale(math.Cos(a)).Add(geo.North(p).Scale(math.Sin(a)))
+// mainBody is the largest connected piece of the continental cells: the
+// supercontinent without the islands off it.
+func mainBody(g *grid.Grid, crust []uint8, cont []int32) []int32 {
+	seen := make([]bool, g.N)
+	var best []int32
+	for _, s := range cont {
+		if seen[s] {
+			continue
+		}
+		piece := []int32{s}
+		seen[s] = true
+		for h := 0; h < len(piece); h++ {
+			for _, j := range g.Neighbors(int(piece[h])) {
+				if !seen[j] && crust[j] == world.Continental {
+					seen[j] = true
+					piece = append(piece, j)
+				}
+			}
+		}
+		if len(piece) > len(best) {
+			best = piece
+		}
+	}
+	sort.Slice(best, func(a, b int) bool { return best[a] < best[b] })
+	return best
 }
 
 func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *rand.Rand,
@@ -84,7 +114,9 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 	seed := p.MasterSeed()
 	radiusKm := p.RadiusKm()
 
-	// 1. Seeds: Kc inside the supercontinent, Ko in the ocean.
+	// 1. Seeds: Kc blocks inside the supercontinent, Ko plates in the ocean.
+	// A block is crust gathered round an old core, so its seed is most
+	// likely to fall in a craton.
 	var cont, ocean []int32
 	for i := 0; i < g.N; i++ {
 		if sc.Crust[i] == world.Continental {
@@ -94,17 +126,16 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		}
 	}
 	var taken []geo.Vec3
-	contSeeds := pickSeeds(r, g, cont, p.ContinentalPlates, &taken)
-	oceanSeeds := pickSeeds(r, g, ocean, p.OceanicPlates, &taken)
+	contSeeds := pickSeeds(r, g, mainBody(g, sc.Crust, cont), p.ContinentalPlates, &taken, sc.Craton)
+	oceanSeeds := pickSeeds(r, g, ocean, p.OceanicPlates, &taken, nil)
 	seeds := append(append([]int32{}, contSeeds...), oceanSeeds...)
-	nPlates := len(seeds)
 
-	// 2. Grow plates with a multi-source Dijkstra. Old cratons are cheap to
-	// cross, so one plate swallows each of them whole and the rift lines end up
-	// routed around the cores; the noise term makes them wiggle. Oceanic plates
-	// grow over ocean floor only: a slice of coast on a plate that heads into
-	// the supercontinent would collide with it at once. The supercontinent is
-	// one connected piece, so the continental plates still reach all of it.
+	// 2. Grow them with a multi-source Dijkstra, blocks over continental
+	// crust and ocean plates over ocean floor. The supercontinent is one
+	// plate: its blocks are welded together, and the welds are where the
+	// drift will rift it, one at a time. Old cratons are cheap to cross, so
+	// one block swallows each of them whole and the welds end up routed
+	// around the cores; the noise term makes them wiggle.
 	nz := noise.New(rng.Derive(seed, "plates/rift"))
 	cost := make([]float64, g.N)
 	par.For(g.N, func(lo, hi int) {
@@ -113,110 +144,141 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 			cost[i] = (1 + 4*p.RiftWiggle*n01) / (1 + wCraton*float64(sc.Craton[i]))
 		}
 	})
-	plate := make([]uint16, g.N)
-	done := make([]bool, g.N)
-	best := make([]float64, g.N)
-	for i := range best {
-		best[i] = math.Inf(1)
+	// Left to itself such a growth is lopsided: a block that starts inside a
+	// craton races through it and takes half the supercontinent, and nothing
+	// can then break that half up. So every seed has a share of its own kind
+	// of crust to take, and the seeds take turns: the one furthest behind
+	// its share claims the cell that is cheapest for it to reach. Blocks get
+	// near-equal shares. Ocean plates do not: as on Earth, where the Pacific
+	// plate is a fifth of the globe and the Cocos plate a two-hundredth, one
+	// is the giant and the rest fall away in size.
+	kc := len(contSeeds)
+	share := make([]float64, len(seeds))
+	var contShare, oceanShare float64
+	for id := range seeds {
+		if id < kc {
+			share[id] = 0.8 + 0.4*r.Float64()
+			contShare += share[id]
+		} else {
+			share[id] = (0.8 + 0.4*r.Float64()) / math.Pow(float64(id-kc+1), oceanFalloff)
+			oceanShare += share[id]
+		}
+	}
+	var contArea, oceanArea float64
+	for i := 0; i < g.N; i++ {
+		if sc.Crust[i] == world.Continental {
+			contArea += float64(g.Area[i])
+		} else {
+			oceanArea += float64(g.Area[i])
+		}
+	}
+	for id := range share {
+		if id < kc {
+			share[id] *= contArea / contShare
+		} else {
+			share[id] *= oceanArea / oceanShare
+		}
+	}
+	const unset = -1
+	region := make([]int32, g.N) // the seed each cell grew from
+	for i := range region {
+		region[i] = unset
 	}
 	heap := pq.New(4096)
+	front := make([]*pq.MinHeap, len(seeds)) // the cells each seed could claim next…
+	next := make([]pq.Item, len(seeds))      // …and the cheapest of them
+	has := make([]bool, len(seeds))
+	got := make([]float64, len(seeds))
 	for id, c := range seeds {
-		best[c] = 0
-		heap.Push(pq.Item{Key: 0, Idx: c, Tag: int32(id)})
+		front[id] = pq.New(256)
+		front[id].Push(pq.Item{Key: 0, Idx: c})
 	}
-	for heap.Len() > 0 {
-		it := heap.Pop()
-		i := int(it.Idx)
-		if done[i] {
-			continue
-		}
-		done[i] = true
-		plate[i] = uint16(it.Tag)
-		o := int(g.NbrOff[i])
-		for k, j := range g.Neighbors(i) {
-			if done[j] || (int(it.Tag) >= len(contSeeds) && len(contSeeds) > 0 && sc.Crust[j] == world.Continental) {
+	for {
+		// The seed furthest behind its share that still has somewhere to go.
+		id, least := -1, math.Inf(1)
+		for k := range seeds {
+			if has[k] && region[next[k].Idx] != unset {
+				has[k] = false
+			}
+			for !has[k] && front[k].Len() > 0 {
+				if it := front[k].Pop(); region[it.Idx] == unset {
+					next[k], has[k] = it, true
+				}
+			}
+			if !has[k] {
 				continue
 			}
-			d := it.Key + float64(g.Dist[o+k])*0.5*(cost[i]+cost[j])
-			if d < best[j] {
-				best[j] = d
-				heap.Push(pq.Item{Key: d, Idx: j, Tag: it.Tag})
+			if fill := got[k] / share[k]; fill < least {
+				id, least = k, fill
 			}
+		}
+		if id < 0 {
+			break
+		}
+		it := next[id]
+		has[id] = false
+		i := int(it.Idx)
+		region[i] = int32(id)
+		got[id] += float64(g.Area[i])
+		o := int(g.NbrOff[i])
+		for k, j := range g.Neighbors(i) {
+			if region[j] == unset && sc.Crust[j] == sc.Crust[i] {
+				front[id].Push(pq.Item{Key: it.Key + float64(g.Dist[o+k])*0.5*(cost[i]+cost[j]), Idx: j})
+			}
+		}
+	}
+	// A pocket no seed of its own kind reaches (a sea shut in by land, when
+	// the ocean has no seed there) goes with whatever lies beside it.
+	for left := true; left; {
+		left = false
+		for i := 0; i < g.N; i++ {
+			if region[i] != unset {
+				continue
+			}
+			for _, j := range g.Neighbors(i) {
+				if region[j] != unset {
+					region[i] = region[j]
+					break
+				}
+			}
+			left = left || region[i] == unset
+		}
+	}
+	// Plate 0 carries the supercontinent; the ocean plates follow.
+	nPlates := 1 + len(oceanSeeds)
+	plate := make([]uint16, g.N)
+	block := make([]uint16, g.N)
+	for i := 0; i < g.N; i++ {
+		id := int(region[i])
+		switch {
+		case sc.Crust[i] == world.Continental && id < kc:
+			block[i] = uint16(id + 1)
+		case sc.Crust[i] == world.Continental: // a scrap of land in an ocean plate's pocket
+			block[i] = 1
+		case id >= kc:
+			plate[i] = uint16(id - kc + 1)
 		}
 	}
 	progress(0.4, "plates grown")
 
-	// 3–4. Euler poles: continental plates leave the supercontinent centre,
-	// oceanic plates close in on it. The continental pieces spread like an
-	// expanding cap: each heads straight out, and the farther out it starts
-	// the faster it goes, so neighbours part instead of catching each other up.
 	table := make([]world.PlateInfo, nPlates)
 	sums := make([]geo.Vec3, nPlates)
-	sumsAll := make([]geo.Vec3, nPlates)
 	for i := 0; i < g.N; i++ {
 		id := plate[i]
 		table[id].Cells++
-		w := g.Pos[i].Scale(float64(g.Area[i]))
-		sumsAll[id] = sumsAll[id].Add(w)
-		if sc.Crust[i] == world.Continental {
-			sums[id] = sums[id].Add(w)
-		}
-	}
-	centroid := func(id int) geo.Vec3 {
-		c := sumsAll[id]
-		if id < len(contSeeds) && sums[id].Len() > 0 {
-			c = sums[id]
-		}
-		if c.Len() == 0 {
-			c = g.Pos[seeds[id]]
-		}
-		return c.Norm()
-	}
-	reach := 0.0 // how far from the centre the outermost continental piece sits
-	for id := range contSeeds {
-		reach = math.Max(reach, geo.Dist(centroid(id), sc.Center))
+		sums[id] = sums[id].Add(g.Pos[i].Scale(float64(g.Area[i])))
 	}
 	for id := range table {
 		row := &table[id]
-		row.ID = id
-		row.Alive = true
-		row.Continental = id < len(contSeeds)
-		c := centroid(id)
-		row.Centroid = c
-		dir := geo.Tangent(c, sc.Center) // toward the supercontinent
-		if dir.Len() < 1e-6 {
-			dir = randomTangent(r, c)
-		} else if row.Continental {
-			dir = dir.Scale(-1)
+		row.ID, row.Alive, row.Continental = id, true, id == 0
+		row.Centroid = sc.Center
+		if sums[id].Len() > 0 {
+			row.Centroid = sums[id].Norm()
 		}
-		dir = dir.Norm()
-		// Jitter the heading, then tilt the pole toward the centroid so the
-		// plate also spins a little. Continental pieces keep close to the
-		// outward line: a wide swing or a fast spin drives them into the
-		// piece beside them.
-		jitter, spin := 35.0, 25.0
-		if row.Continental {
-			jitter, spin = 12, 8
-		}
-		heading := (r.Float64()*2 - 1) * jitter * math.Pi / 180
-		dir = geo.AxisAngle(c, heading).Rotate(dir)
-		tilt := (r.Float64()*2 - 1) * spin * math.Pi / 180
-		axis := c.Cross(dir).Norm()
-		axis = axis.Scale(math.Cos(tilt)).Add(c.Scale(math.Sin(tilt))).Norm()
-		u := r.Float64()
-		if row.Continental && reach > 0 {
-			// Speed grows with the distance out, with a little noise.
-			out := geo.Dist(c, sc.Center) / reach
-			u = math.Max(0, math.Min(1, 0.1+0.8*out+0.2*(u-0.5)))
-		}
-		speed := p.SpeedMin + u*(p.SpeedMax-p.SpeedMin)
-		row.Axis = axis
-		row.Rate = world.RadPerMyr(speed, radiusKm)
-		row.FillDerived(radiusKm)
 	}
 
 	out := &world.Plates{
-		Level: g.Level, Plate: plate, Table: table, Center: sc.Center,
+		Level: g.Level, Plate: plate, Block: block, Table: table, Center: sc.Center,
 		Crust:     append([]uint8(nil), sc.Crust...),
 		Thickness: append([]float32(nil), sc.Thickness...),
 		Elevation: append([]float32(nil), sc.Elevation...),
@@ -225,87 +287,117 @@ func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r
 		Orogeny:   make([]uint8, g.N),
 	}
 
-	// 5. Thin the continental crust along rifts inside the supercontinent:
-	// each side becomes a rifted margin, stretched thin and sunk by as much
-	// as it lost in thickness.
-	distFrom := func(sources []int32, crust uint8) []float64 {
-		d := make([]float64, g.N)
-		for i := range d {
-			d[i] = math.Inf(1)
+	// 3. Ocean age. The ocean round a supercontinent is old: its ridges lie
+	// far out, where ocean plates part well clear of the land, and the floor
+	// has been travelling
+	// toward the land ever since. As a first guess every ocean plate heads
+	// for the supercontinent; the boundaries that come out divergent are the
+	// ridges, and age is the distance to the nearest one ÷ half the spreading
+	// rate. Depth follows from the cooling model.
+	guess := make([]geo.Vec3, nPlates)
+	for id := 1; id < nPlates; id++ {
+		c := table[id].Centroid
+		if dir := geo.Tangent(c, sc.Center); dir.Len() > 1e-6 {
+			guess[id] = c.Cross(dir.Norm())
 		}
-		heap.Reset()
-		for _, s := range sources {
-			d[s] = 0
-			heap.Push(pq.Item{Key: 0, Idx: s})
-		}
-		for heap.Len() > 0 {
-			it := heap.Pop()
-			i := int(it.Idx)
-			if it.Key > d[i] {
-				continue
-			}
-			o := int(g.NbrOff[i])
-			for k, j := range g.Neighbors(i) {
-				if sc.Crust[j] != crust {
-					continue
-				}
-				if nd := it.Key + float64(g.Dist[o+k]); nd < d[j] {
-					d[j] = nd
-					heap.Push(pq.Item{Key: nd, Idx: j})
-				}
-			}
-		}
-		return d
 	}
-	boundaryCells := func(crust uint8) []int32 {
-		var cells []int32
-		for i := 0; i < g.N; i++ {
-			if sc.Crust[i] != crust {
-				continue
-			}
-			for _, j := range g.Neighbors(i) {
-				if sc.Crust[j] == crust && plate[j] != plate[i] {
-					cells = append(cells, int32(i))
-					break
-				}
-			}
-		}
-		return cells
+	bound := world.ClassifyBoundaries(g, plate, guess)
+	dist := make([]float64, g.N)
+	for i := range dist {
+		dist[i] = math.Inf(1)
 	}
-	riftDist := distFrom(boundaryCells(world.Continental), world.Continental)
-	for i := 0; i < g.N; i++ {
-		km := riftDist[i] * radiusKm
-		if sc.Crust[i] != world.Continental || math.IsInf(km, 1) {
+	// How far every ocean cell is from land: a ridge keeps its distance.
+	offshore := make([]float64, g.N)
+	for i := range offshore {
+		offshore[i] = math.Inf(1)
+		if sc.Crust[i] == world.Continental {
+			offshore[i] = 0
+			heap.Push(pq.Item{Key: 0, Idx: int32(i)})
+		}
+	}
+	for heap.Len() > 0 {
+		it := heap.Pop()
+		i := int(it.Idx)
+		if it.Key > offshore[i] {
 			continue
 		}
-		if t := world.MarginThickness(km); t < float64(out.Thickness[i]) {
-			out.Elevation[i] -= float32(world.CrustElevPerKm * (float64(out.Thickness[i]) - t))
-			out.Thickness[i] = float32(t)
-		}
-		if km < riftWidthKm/2 {
-			out.Orogeny[i] = world.OroRift
+		o := int(g.NbrOff[i])
+		for k, j := range g.Neighbors(i) {
+			if nd := it.Key + float64(g.Dist[o+k]); nd < offshore[j] {
+				offshore[j] = nd
+				heap.Push(pq.Item{Key: nd, Idx: j})
+			}
 		}
 	}
-
-	// 6. Ocean age = distance to the nearest ocean–ocean boundary ÷ half the
-	// spreading rate; depth follows from the cooling model.
-	ridgeDist := distFrom(boundaryCells(world.Oceanic), world.Oceanic)
+	clear := ridgeClearKm / radiusKm
+	for i := 0; i < g.N; i++ {
+		if sc.Crust[i] != world.Oceanic || bound[i] != world.BoundDivergent || offshore[i] < clear {
+			continue
+		}
+		for _, j := range g.Neighbors(i) {
+			if sc.Crust[j] == world.Oceanic && plate[j] != plate[i] {
+				dist[i] = 0
+				heap.Push(pq.Item{Key: 0, Idx: int32(i)})
+				break
+			}
+		}
+	}
+	for heap.Len() > 0 {
+		it := heap.Pop()
+		i := int(it.Idx)
+		if it.Key > dist[i] {
+			continue
+		}
+		o := int(g.NbrOff[i])
+		for k, j := range g.Neighbors(i) {
+			if sc.Crust[j] != world.Oceanic {
+				continue
+			}
+			if nd := it.Key + float64(g.Dist[o+k]); nd < dist[j] {
+				dist[j] = nd
+				heap.Push(pq.Item{Key: nd, Idx: j})
+			}
+		}
+	}
 	halfRate := 0.5 * (p.SpeedMin + p.SpeedMax) / 2 * 10 // km/Myr
 	for i := 0; i < g.N; i++ {
 		if sc.Crust[i] != world.Oceanic {
 			continue
 		}
 		age := maxOceanAge
-		if !math.IsInf(ridgeDist[i], 1) {
-			age = math.Min(maxOceanAge, ridgeDist[i]*radiusKm/halfRate)
+		if !math.IsInf(dist[i], 1) {
+			age = math.Min(maxOceanAge, dist[i]*radiusKm/halfRate)
 		}
 		out.Age[i] = float32(age)
 		out.Elevation[i] = float32(-world.OceanDepth(age))
 	}
+	progress(0.7, "ocean floor aged")
 
-	omega := make([]geo.Vec3, nPlates)
+	// 4. Motion. Nothing is aimed: floor old enough to sink starts a trench
+	// where it lies against another plate, mostly along the supercontinent,
+	// and every plate turns at the rate at which slab pull, trench suction
+	// and ridge push balance the drag under it (see tect). The drift starts
+	// from these rates and keeps them in balance as the plates' edges change.
+	f := tect.NewField(g, radiusKm, p.SpeedMin, p.SpeedMax)
+	copy(f.Plate, plate)
+	copy(f.Crust, sc.Crust)
+	copy(f.Age, out.Age)
+	if p.SinkAge > 0 {
+		for _, e := range f.OldEdges(float32(p.SinkAge), tect.MinTrenchKm,
+			func(uint16) bool { return true }, func(a, b uint16) (uint16, bool) { return 0, false }) {
+			for _, c := range e.Cells {
+				f.Seed(c, e.Sub, e.Over, tect.SeedMyr)
+			}
+		}
+	}
+	omega := f.Balance(nPlates, make([]geo.Vec3, nPlates))
 	for id := range table {
-		omega[id] = table[id].Omega()
+		row := &table[id]
+		row.Axis = geo.Vec3{Z: 1}
+		if rate := omega[id].Len(); rate > 0 {
+			row.Axis, row.Rate = omega[id].Scale(1/rate), rate
+		}
+		row.FillDerived(radiusKm)
 	}
 	out.Boundary = world.ClassifyBoundaries(g, plate, omega)
 	progress(1, "done")

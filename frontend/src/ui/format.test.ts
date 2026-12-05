@@ -6,7 +6,7 @@ import { tickStep } from './timeline';
 
 describe('setting labels', () => {
   it('moves a bracketed unit out of the label', () => {
-    expect(splitUnit('Min plate speed (cm/yr)')).toEqual({ label: 'Min plate speed', unit: 'cm/yr' });
+    expect(splitUnit('Slab speed, old floor (cm/yr)')).toEqual({ label: 'Slab speed, old floor', unit: 'cm/yr' });
     expect(splitUnit('Axial tilt (°)')).toEqual({ label: 'Axial tilt', unit: '°' });
     expect(splitUnit('Land %')).toEqual({ label: 'Land', unit: '%' });
   });
@@ -50,7 +50,7 @@ describe('stage summaries', () => {
 
   it('sums a stage up from its settings', () => {
     expect(summarize('supercontinent', params, false)).toBe('29% land · 4 cratons');
-    expect(summarize('plates', params, false)).toBe('6 + 6 plates · 2–8 cm/yr');
+    expect(summarize('plates', params, false)).toBe('6 blocks · 6 ocean plates · slabs 2–8 cm/yr');
     expect(summarize('drift', params, false)).toBe('100 steps · 200 Myr');
     expect(summarize('biomes', params, true)).toBe('Your rules table');
     expect(summarize('habitability', { ...params, coastBonus: 0.25, hazardPenalty: 0.3 }, false)).toBe('Coast +25% · plate hazard −30%');

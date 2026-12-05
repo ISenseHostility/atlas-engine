@@ -136,8 +136,12 @@ type Plates struct {
 	Craton    []float32
 	Orogeny   []uint8
 	Boundary  []uint8
-	Table     []PlateInfo
-	Center    geo.Vec3
+	// Block is the piece of the supercontinent each cell of continental
+	// crust belongs to, from 1; 0 on ocean floor. The blocks are welded
+	// together at the start, and the welds are where the drift rifts.
+	Block  []uint16
+	Table  []PlateInfo
+	Center geo.Vec3
 }
 
 // Frame is one drift snapshot on the tectonic grid.
@@ -161,9 +165,13 @@ type DriftStats struct {
 	Subducted      int     `json:"subducted"`
 	Collided       int     `json:"collided"`
 	Spawned        int     `json:"spawned"`
+	Healed         int     `json:"healed"` // pinholes in a continent closed with crust
 	PlateMerges    int     `json:"plateMerges"`
 	PlateSplits    int     `json:"plateSplits"`
-	Reorgs         int     `json:"reorgs"`
+	Rifts          int     `json:"rifts"`         // plates torn in two where their continent was pulled apart
+	Trenches       int     `json:"trenches"`      // trenches opened by sea floor grown old
+	MarginsFailed  int     `json:"marginsFailed"` // …of which along a continent's own margin
+	BackArcs       int     `json:"backArcs"`      // arcs torn off a plate by a trench rolling back
 	Resamples      int     `json:"resamples"`
 	ContinentalPct float64 `json:"continentalPct"`
 	TotalMyr       float64 `json:"totalMyr"`
@@ -257,7 +265,7 @@ type ClimateStats struct {
 type Erosion struct {
 	// IceDropM is how far the water held in the ice sheets lowered the sea,
 	// in metres; 0 unless the setting asks for it.
-	IceDropM float32
+	IceDropM  float32
 	Level     int
 	Elevation []float32
 	SeaLevel  float32
@@ -372,8 +380,8 @@ type CountryInfo struct {
 	// CapitalMeaning is what the capital's name says in its language, "" for a mere sound.
 	CapitalMeaning string  `json:"capitalMeaning,omitempty"`
 	LabelLon       float64 `json:"labelLon"` // deep inside the country, for its name on a map
-	LabelLat     float64 `json:"labelLat"`
-	Population   float64 `json:"population"` // people
+	LabelLat       float64 `json:"labelLat"`
+	Population     float64 `json:"population"` // people
 	// People living in the capital itself.
 	CapitalPopulation float64 `json:"capitalPopulation"`
 	// The id of the culture whose language the country speaks, 0 for none.
@@ -404,14 +412,14 @@ type ResourceShare struct {
 
 // CountryPeak is the highest point of a country.
 type CountryPeak struct {
-	Key    string  `json:"key"` // "k" and its cell
-	Name   string  `json:"name"`
+	Key  string `json:"key"` // "k" and its cell
+	Name string `json:"name"`
 	// Meaning is what the name says in its language, "" for a mere sound.
-	Meaning string `json:"meaning,omitempty"`
-	Cell    int32  `json:"-"`
-	Lon    float64 `json:"lon"` // degrees
-	Lat    float64 `json:"lat"`
-	Height float64 `json:"height"` // m above the sea
+	Meaning string  `json:"meaning,omitempty"`
+	Cell    int32   `json:"-"`
+	Lon     float64 `json:"lon"` // degrees
+	Lat     float64 `json:"lat"`
+	Height  float64 `json:"height"` // m above the sea
 	// The named range it stands in, "" for none.
 	Range string `json:"range,omitempty"`
 }
@@ -922,7 +930,7 @@ func (o *History) HashTo(w io.Writer) {
 // ---- size + hashing ---------------------------------------------------------
 
 func (o *Supercontinent) SizeBytes() int64 { return int64(len(o.Crust)) * 13 }
-func (o *Plates) SizeBytes() int64         { return int64(len(o.Crust)) * 24 }
+func (o *Plates) SizeBytes() int64         { return int64(len(o.Crust)) * 26 }
 func (o *Drift) SizeBytes() int64 {
 	n := int64(len(o.Crust)) * 21
 	for _, f := range o.Frames {
@@ -971,6 +979,7 @@ func (o *Plates) HashTo(w io.Writer) {
 	w.Write(F32Bytes(o.Age))
 	w.Write(o.Orogeny)
 	w.Write(o.Boundary)
+	w.Write(U16Bytes(o.Block))
 	hashTable(w, o.Table)
 }
 
