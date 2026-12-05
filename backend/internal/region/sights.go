@@ -302,18 +302,25 @@ func (r *Region) placeWorld(w World) {
 	if c == nil {
 		return
 	}
+	// A town's wealth, by its site: the capitals in table order, then the cities.
+	wealth := func(site int) float64 {
+		if w.Trade == nil || site >= len(w.Trade.Towns) {
+			return 0
+		}
+		return math.Round(w.Trade.Towns[site].Wealth)
+	}
 	nameOf := map[int]string{}
-	for _, row := range c.Table {
+	for k, row := range c.Table {
 		nameOf[row.ID] = row.Name
 		if x, y, ok := r.PixelDeg(row.CapitalLon, row.CapitalLat); ok && r.Inside(x, y) {
 			r.Towns = append(r.Towns, Town{Name: row.CapitalName, Country: row.Name, Capital: true, Port: row.CapitalPort,
-				Population: row.CapitalPopulation, X: x, Y: y})
+				Population: row.CapitalPopulation, X: x, Y: y, Wealth: wealth(k)})
 		}
 	}
-	for _, city := range c.Cities {
+	for k, city := range c.Cities {
 		if x, y, ok := r.PixelDeg(city.Lon, city.Lat); ok && r.Inside(x, y) {
 			r.Towns = append(r.Towns, Town{Name: city.Name, Country: nameOf[city.Country], Port: city.Port,
-				Population: city.Population, X: x, Y: y})
+				Population: city.Population, X: x, Y: y, Wealth: wealth(len(c.Table) + k)})
 		}
 	}
 	r.Roads = r.lines(c.Roads)

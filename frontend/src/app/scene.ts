@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { cultureColor, mapLabels, toHex, type MapLabel } from '../countries';
 import { Globe } from '../globe/globe';
-import { eraRows } from '../history';
+import { eraRows, eraTowns } from '../history';
 import { Map2D } from '../map2d/map2d';
 import { greatCircle, routeLegs } from '../measure';
 import { monthDeclination } from '../months';
 import { ArrowOverlay, PathOverlay, RingOverlay, type Ring } from '../overlays/arrows';
 import { chronicleLabels } from '../chronicle';
 import { advance, clockOfSun, sunLongitude } from '../daytime';
+import { clockTime, moonsNow, moonText, phaseIconSVG, type MoonNow } from '../moons';
 import { NOTE_COLOR, noteLabels } from '../notes';
 import { faithColor } from '../faiths';
 import { FlowOverlay } from '../overlays/flow';
@@ -52,6 +53,10 @@ export interface Scene {
   applySun(): void;
   /** The longitude the star stands over in the picture as drawn, in radians. */
   sunLonNow(): number;
+  /** The clock's time in days: its day and the hour at longitude 0, as the picture shows it. */
+  timeNow(): number;
+  /** The moons as they stand at the clock's time; none on a world without one. */
+  moonsNow(): MoonNow[];
   renderFrame(): void;
 }
 
@@ -129,11 +134,11 @@ export function createScene(app: App): Scene {
     else plateOverlay.clear();
     const political = world.manifests.get('countries');
     const finished = final && shown.source === 'erosion';
-    // In an era of the past its states are named and their seats ringed; the towns of today are not there yet.
+    // In an era of the past its states are named and their seats ringed, with the towns that stood then.
     const era = eraShown();
     const past = era !== null ? historyNow() : undefined;
     const states = past ? eraRows(past, era!) : (political?.countries ?? []);
-    const townsNow = past ? [] : (political?.cities ?? []);
+    const townsNow = past ? eraTowns(past, era!) : (political?.cities ?? []);
     // The measure tool needs the towns, the roads and the sea routes in sight, whatever the switches say.
     const measuring = measure.on && finished && !past && !!political?.countries;
     // The edit tool renames towns and countries, so those are in sight too.
@@ -160,6 +165,7 @@ export function createScene(app: App): Scene {
     const faiths = world.manifests.get('faiths')?.faiths?.faiths ?? [];
     const withHoly = !!chronicle && view.layer === 'religion';
     const withRuins = !!chronicle && view.sights;
+    const withMinorities = !!chronicle?.tongues && view.layer === 'languages';
     if (withHoly) {
       for (const p of chronicle!.holy) rings.push({ lon: p.lon, lat: p.lat, color: toHex(faithColor(p.faith, faiths)), radius: p.kind === 'city' ? 0.9 : 0.55 });
       pilgrimOverlay.build(chronicle!.routes.map((r) => ({ points: r.points, color: toHex(faithColor(r.faith, faiths)) })), proj, resolution);
@@ -167,6 +173,7 @@ export function createScene(app: App): Scene {
       pilgrimOverlay.clear();
     }
     if (withRuins) for (const r of chronicle!.ruins) rings.push({ lon: r.lon, lat: r.lat, color: '#cbbd9f', radius: 0.4 });
+    if (withMinorities) for (const m of chronicle!.tongues!.minorities) rings.push({ lon: m.lon, lat: m.lat, color: toHex(cultureColor(m.culture)), radius: 0.6 });
     // The user's own pins, on every layer of the finished planet.
     const pins = final ? app.tools.notesNow() : [];
     for (const n of pins) rings.push({ lon: n.lon, lat: n.lat, color: NOTE_COLOR, radius: 0.5 });
@@ -198,8 +205,8 @@ export function createScene(app: App): Scene {
     const withDeposits = !!political?.deposits?.length && finished && view.deposits;
     if (withBorders) capitalOverlay.build(states, townsNow, proj, resolution);
     else capitalOverlay.clear();
-    const relics = `${withHoly || withRuins ? world.keys.chronicle : ''}/${withHoly}/${withRuins}/${pins.length ? String(app.params.notes) : ''}`;
-    if (political && (withBorders || withPlaces || withSights || withDeposits || withHoly || withRuins || pins.length)) {
+    const relics = `${withHoly || withRuins || withMinorities ? world.keys.chronicle : ''}/${withHoly}/${withRuins}/${withMinorities}/${pins.length ? String(app.params.notes) : ''}`;
+    if (political && (withBorders || withPlaces || withSights || withDeposits || withHoly || withRuins || withMinorities || pins.length)) {
       // The same list for the same world, era and switches, so the names are only rebuilt when one of those changes.
       const key = `${political.key}/${era ?? 'now'}`;
       if (named?.key !== key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits || named.relics !== relics) {
@@ -212,7 +219,7 @@ export function createScene(app: App): Scene {
           // Deposits are named for the countries of today.
           withDeposits && !past ? political.deposits! : [],
         );
-        labels.push(...noteLabels(pins), ...chronicleLabels(chronicle, withRuins, withHoly));
+        labels.push(...noteLabels(pins), ...chronicleLabels(chronicle, withRuins, withHoly, withMinorities));
         named = { key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, relics, labels };
       }
       labelOverlay.set(named.labels);
@@ -282,6 +289,9 @@ export function createScene(app: App): Scene {
     return Math.atan2(sun.x, sun.z);
   }
 
+  const timeNow = () => clockTime(view.clockDay, view.clock ?? clockOfSun(sunLonNow()));
+  const skyMoons = () => moonsNow(app.manifest('nature')?.calendar, timeNow());
+
   // The running clock: moved on with every frame, and the readout with it a few times a second.
   let clockAt = 0;
   let clockSaid = 0;
@@ -292,12 +302,16 @@ export function createScene(app: App): Scene {
       return;
     }
     if (clockAt) {
-      view.clock = advance(view.clock ?? clockOfSun(sunLonNow()), Math.min(now - clockAt, 250));
+      const before = view.clock ?? clockOfSun(sunLonNow());
+      view.clock = advance(before, Math.min(now - clockAt, 250));
+      // Past midnight at longitude 0 a new day begins, and the moons move on.
+      if (view.clock < before) view.clockDay += 1;
       applySun();
       app.controls.toolbar.refreshClock();
       if (now - clockSaid > 250) {
         clockSaid = now;
         app.probe.queueProbe();
+        app.places.refreshTides();
       }
     }
     clockAt = now;
@@ -341,8 +355,41 @@ export function createScene(app: App): Scene {
   const stageEl = el('stage');
   const scaleNow = () => (view.view === 'globe' ? globe.pixelsPerDegree() : map.pixelsPerDegree());
 
+  // The moons: balls round the globe, and on the flat map a mark over the place each stands above.
+  const moonBox = document.createElement('div');
+  moonBox.className = 'moon-marks';
+  moonBox.setAttribute('aria-hidden', 'true');
+  stageEl.append(moonBox);
+  const moonMarks: { node: HTMLElement; face: string }[] = [];
+  function placeMoons(): void {
+    const moons = view.night && state.frameIndex === null ? skyMoons() : [];
+    globe.setMoons(view.view === 'globe' ? moons : []);
+    const flat = view.view === 'map' ? moons : [];
+    while (moonMarks.length < flat.length) {
+      const node = document.createElement('div');
+      node.className = 'moon-mark';
+      moonBox.append(node);
+      moonMarks.push({ node, face: '' });
+    }
+    moonMarks.forEach((mark, k) => {
+      const m = flat[k];
+      const at = m ? map.screen(m.lon, m.lat) : null;
+      mark.node.hidden = !at;
+      if (!m || !at) return;
+      // The face changes slowly: it is drawn anew only when the phase has moved on.
+      const face = `${k}/${Math.round(m.phase * 200)}/${moons.length}`;
+      if (mark.face !== face) {
+        mark.face = face;
+        mark.node.innerHTML = `${phaseIconSVG(m.phase, 18)}<span>${moons.length === 1 ? 'Moon' : m.name}</span>`;
+        mark.node.title = moonText(m);
+      }
+      mark.node.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
+    });
+  }
+
   function renderFrame(): void {
     tickClock();
+    placeMoons();
     // A glyph tile is about 22 pixels across wherever the view stands.
     uniforms.uPatternScale.value = Math.max(scaleNow(), 0.01) / 22;
     // The clouds drift on; with reduced motion they hold still.
@@ -362,5 +409,5 @@ export function createScene(app: App): Scene {
   }
   renderer.setAnimationLoop(renderFrame);
 
-  return { canvas, stageEl, renderer, uniforms, globe, map, store, legend, labelOverlay, pick, pinScreen, scaleNow, rebuildOverlays, queueOverlays, applyView, applySun, sunLonNow, renderFrame };
+  return { canvas, stageEl, renderer, uniforms, globe, map, store, legend, labelOverlay, pick, pinScreen, scaleNow, rebuildOverlays, queueOverlays, applyView, applySun, sunLonNow, timeNow, moonsNow: skyMoons, renderFrame };
 }

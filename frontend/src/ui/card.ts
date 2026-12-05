@@ -1,4 +1,6 @@
-import { formatDensity, formatPeople, listNames, type CountryFacts, type Spot } from '../countries';
+import type { Dispute } from '../api/client';
+import { formatDensity, formatPeople, listNames, toHex, type CountryFacts, type Spot } from '../countries';
+import { RELATION_COLOR, RELATION_NAME, signed, type Stance } from '../diplomacy';
 import { meaningText } from '../peoples';
 import { sharesText } from '../resources';
 import { h } from './controls';
@@ -235,6 +237,103 @@ export class Card {
     }
     const facts = this.root.querySelector('.card-facts');
     if (facts) facts.after(block);
+    else this.root.append(block);
+  }
+
+  /**
+   * Who rules the country, and folded away the list of all who did. The list
+   * is fetched when the fold is first opened: load gives it house by house.
+   */
+  setRuler(ruler: string, note: string, load: () => Promise<{ house: string; lines: string[] }[]>): void {
+    for (const old of this.root.querySelectorAll('.card-ruler')) old.remove();
+    const facts = this.root.querySelector('.card-facts');
+    if (!facts) return;
+    const dd = h('dd', 'card-ruler');
+    dd.append(ruler, h('small', '', note));
+    const fold = h('details', 'card-words');
+    const body = h('div', 'card-reigns');
+    fold.append(h('summary', '', 'All its rulers'), body);
+    let asked = false;
+    fold.addEventListener('toggle', () => {
+      if (!fold.open || asked) return;
+      asked = true;
+      body.textContent = 'Reading the reign list…';
+      load().then(
+        (houses) => {
+          body.replaceChildren();
+          for (const house of houses) {
+            if (house.house) body.append(h('h4', '', house.house));
+            const list = h('ol', 'card-events');
+            for (const line of house.lines) list.append(h('li', '', line));
+            body.append(list);
+          }
+        },
+        () => {
+          asked = false;
+          body.textContent = 'The reign list could not be read.';
+        },
+      );
+    });
+    dd.append(fold);
+    const dt = h('dt', 'card-ruler', 'Ruler');
+    facts.prepend(dt, dd);
+  }
+
+  /** Where the country stands: a few sentences, the countries it is close to or at odds with, and the land it quarrels over. */
+  setDiplomacy(d: { text: string; stances: Stance[]; disputes: Dispute[] }): void {
+    this.root.querySelector('.card-diplomacy')?.remove();
+    const block = h('section', 'card-diplomacy');
+    block.append(h('h3', 'eyebrow', 'Diplomacy'), h('p', '', d.text));
+    if (d.stances.length) {
+      const list = h('ul', 'card-stances');
+      for (const s of d.stances) {
+        const item = h('li');
+        const dot = h('i', 'card-dot');
+        dot.style.background = toHex(RELATION_COLOR[s.kind]);
+        const chip = link(s.name, `Open the card of ${s.name}`, () => this.actions.openCountry(s.id));
+        item.append(dot, chip, h('span', '', `${RELATION_NAME[s.kind]} · ${signed(s.score)}`), h('small', '', s.why));
+        list.append(item);
+      }
+      block.append(list);
+    }
+    for (const q of d.disputes) {
+      const line = h('p', 'card-note');
+      line.append('Disputed: ', link(q.deposit || q.name, 'Show where', () => this.actions.goTo({ name: q.deposit || q.name, lon: q.lon, lat: q.lat }, false)), ` · ${q.reason}`);
+      block.append(line);
+    }
+    const after = this.root.querySelector('.card-history') ?? this.root.querySelector('.card-facts');
+    if (after) after.after(block);
+    else this.root.append(block);
+  }
+
+  /**
+   * The tides at the country's harbours: how the water runs through the
+   * clock's day, and when it stands high and low. An empty list takes the
+   * section away.
+   */
+  setTides(heading: string, ports: { name: string; lon: number; lat: number; range: string; table: string; now: string; curve: string }[]): void {
+    const old = this.root.querySelector('.card-tides');
+    if (!ports.length) {
+      old?.remove();
+      return;
+    }
+    const block = h('section', 'card-tides');
+    block.append(h('h3', 'eyebrow', heading));
+    for (const p of ports) {
+      const item = h('div', 'card-tide');
+      const head = h('p', 'card-tide-port');
+      head.append(link(p.name, 'Show where', () => this.actions.goTo({ name: p.name, lon: p.lon, lat: p.lat }, false)), ` · ${p.range}`);
+      const curve = h('div', 'card-tide-curve');
+      curve.innerHTML = p.curve;
+      item.append(head, curve, h('p', 'card-note', p.now ? `${p.table} · now ${p.now}` : p.table));
+      block.append(item);
+    }
+    if (old) {
+      old.replaceWith(block);
+      return;
+    }
+    const after = this.root.querySelector('.card-diplomacy') ?? this.root.querySelector('.card-history') ?? this.root.querySelector('.card-facts');
+    if (after) after.after(block);
     else this.root.append(block);
   }
 

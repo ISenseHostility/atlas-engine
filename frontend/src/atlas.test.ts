@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atlasFileName, atlasURL, describeBounds, pageSizeMm, pixelSize, visibleBounds, type AtlasOptions } from './atlas';
+import { atlasFileName, atlasURL, describeBounds, hexKeyURL, pageSizeMm, pixelSize, visibleBounds, type AtlasOptions } from './atlas';
 
 const RAD = Math.PI / 180;
 
@@ -74,6 +74,17 @@ describe('atlas options', () => {
     expect(plain.searchParams.has('bbox')).toBe(false);
     expect(plain.searchParams.has('hexes')).toBe(false);
     expect(plain.searchParams.has('title')).toBe(false);
+  });
+
+  it('asks for the key to the same hexes as the page', () => {
+    const page = new URL(atlasURL('k1', o), 'http://x');
+    const key = new URL(hexKeyURL('k1', o, 'json'), 'http://x');
+    expect(key.pathname).toBe('/api/export/hexkey');
+    expect(key.searchParams.get('format')).toBe('json');
+    for (const name of ['key', 'paper', 'orient', 'bbox', 'hexes']) expect(key.searchParams.get(name)).toBe(page.searchParams.get(name));
+    expect(key.searchParams.has('title')).toBe(false);
+    // The key is the hex map's, whatever style the dialog stands on.
+    expect(new URL(hexKeyURL('k1', { ...o, style: 'ink', bbox: null }, 'csv'), 'http://x').searchParams.get('hexes')).toBe('200');
   });
 
   it('names the file after the seed, the style and the paper', () => {

@@ -27,6 +27,8 @@ type World struct {
 	Biomes     *world.Biomes
 	Table      *biomes.Table
 	Countries  *world.Countries
+	// Trade tells how well off each town is; nil when not worked out.
+	Trade *world.Trade
 }
 
 // Region is one square of the planet worked out on a fine raster. Fields are
@@ -69,6 +71,7 @@ type Region struct {
 	Stats    Stats
 
 	countries *world.Countries
+	seed      uint64 // the world's master seed: a town's plan is drawn from it
 	mu        sync.Mutex
 	pictures  map[string][]byte
 }
@@ -91,6 +94,9 @@ type Town struct {
 	Population float64 `json:"population"`
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
+	// Wealth is the town's wealth index, 100 for the world's mean; 0 when
+	// the trade is not worked out.
+	Wealth float64 `json:"wealth,omitempty"`
 }
 
 // Sight is a notable place: one of the world's, or one only this region's
@@ -186,7 +192,7 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	g := f.graph()
 	wd, n := f.Size, f.Size*f.Size
 	gw := grid.Get(er.Level)
-	r := &Region{Frame: f, WorldKm: gw.SpacingKm(w.RadiusKm), BiomeTable: bi.Table, countries: w.Countries, pictures: map[string][]byte{}}
+	r := &Region{Frame: f, WorldKm: gw.SpacingKm(w.RadiusKm), BiomeTable: bi.Table, countries: w.Countries, seed: w.MasterSeed, pictures: map[string][]byte{}}
 	r.Stats.Finer = r.WorldKm / f.KmPerPixel
 	sea := er.SeaLevel
 	progress(0.02, "reading the world")

@@ -32,14 +32,14 @@ func (Stage) Name() string { return "chronicle" }
 
 // Version also seeds the stage's random stream: bumping it rewrites every
 // chronicle.
-func (Stage) Version() int        { return 1 }
+func (Stage) Version() int        { return 2 }
 func (Stage) Deps() []string      { return []string{"countries", "nature", "trade", "history", "faiths"} }
-func (Stage) ParamKeys() []string { return []string{"disasters"} }
+func (Stage) ParamKeys() []string { return nil }
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
 	out := Write(in.Get("countries").(*world.Countries), in.Get("nature").(*world.Nature), in.Get("trade").(*world.Trade),
-		in.Get("history").(*world.History), in.Get("faiths").(*world.Faiths), p.Disasters, r)
+		in.Get("history").(*world.History), in.Get("faiths").(*world.Faiths), r)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ type writer struct {
 // Write writes the chronicle of a finished world. disasters, 0…1, is how
 // often calamity strikes.
 func Write(co *world.Countries, na *world.Nature, tr *world.Trade, h *world.History, fa *world.Faiths,
-	disasters float64, r *rand.Rand) *world.Chronicle {
+	r *rand.Rand) *world.Chronicle {
 	w := &writer{co: co, na: na, tr: tr, h: h, fa: fa, g: grid.Get(co.Level), r: r, last: len(h.Eras) - 1,
 		out: &world.Chronicle{Level: co.Level, Lineage: []world.Lineage{}, Towns: []world.TownPast{}, Disasters: []world.Disaster{},
 			Ruins: []world.Ruin{}, Holy: []world.HolyPlace{}, Routes: []world.PilgrimRoute{}, Months: []world.CultureMonths{}, Tides: []world.PortTide{}}}
@@ -96,11 +96,14 @@ func Write(co *world.Countries, na *world.Nature, tr *world.Trade, h *world.Hist
 	w.townPasts()
 	w.lineages()
 	w.seatRuins()
-	w.disasters(disasters)
+	w.lostTowns()
+	w.disasters()
 	w.holyPlaces()
 	w.finishTowns()
 	w.months()
 	w.tides()
+	w.diplomacy()
+	w.tongues()
 	w.stats()
 	return w.out
 }
@@ -143,6 +146,30 @@ func ago(years int) string {
 		return "a year ago"
 	}
 	return whole(years) + " years ago"
+}
+
+// about is ago for a time that is only roughly known: "about 350 years ago".
+func about(years int) string {
+	if years <= 1 {
+		return ago(years)
+	}
+	return "about " + ago(years)
+}
+
+// ordinal writes a place in a row: 1st, 2nd, 23rd, 112th.
+func ordinal(n int) string {
+	end := "th"
+	if n%100 < 11 || n%100 > 13 {
+		switch n % 10 {
+		case 1:
+			end = "st"
+		case 2:
+			end = "nd"
+		case 3:
+			end = "rd"
+		}
+	}
+	return whole(n) + end
 }
 
 // list is "A", "A and B", "A, B and C", and past most names "A, B and 3 others".
@@ -218,12 +245,29 @@ func (w *writer) townPasts() {
 	}
 	w.out.Towns = make([]world.TownPast, len(h.Provinces))
 	for k, p := range h.Provinces {
-		settled := min(max(p.Settled, 0), w.last)
-		w.out.Towns[k] = world.TownPast{Name: p.Name, Lon: p.Lon, Lat: p.Lat, Country: p.Country,
-			FoundedYearsAgo: w.yearsAgo(settled), Ancient: settled == 0 && w.last > 0,
+		founded := min(max(p.Founded, 0), w.last)
+		t := world.TownPast{Name: p.Name, Lon: p.Lon, Lat: p.Lat, Country: p.Country,
+			FoundedYearsAgo: w.yearsAgo(founded), Ancient: founded == 0 && w.last > 0,
 			Holders: w.holders(k), SeatOf: seats[k]}
+		// How large it is, and when it was at its largest.
+		for e, era := range h.Eras {
+			if k >= len(era.Towns) {
+				continue
+			}
+			if era.Towns[k] > t.PeakPeople {
+				t.PeakPeople, t.PeakYearsAgo = era.Towns[k], w.yearsAgo(e)
+			}
+			if e == w.last {
+				t.People = era.Towns[k]
+			}
+		}
+		w.out.Towns[k] = t
 	}
 }
+
+// A town that was once this many times as large as it is now has seen
+// better days, and the chronicle says so.
+const shrunk = 1.25
 
 // finishTowns words every town's past, once the disasters and the holy
 // places are known.
@@ -265,6 +309,9 @@ func (w *writer) finishTowns() {
 		if len(t.SeatOf) > 0 {
 			s = append(s, fmt.Sprintf("It was the seat of %s.", list(t.SeatOf, 4)))
 		}
+		if t.PeakYearsAgo > 0 && t.PeakPeople >= shrunk*t.People && t.People > 0 {
+			s = append(s, fmt.Sprintf("At its height, %s, some %s people lived there; %s do today.", about(t.PeakYearsAgo), whole(int(t.PeakPeople)), whole(int(t.People))))
+		}
 		for _, d := range t.Disasters {
 			s = append(s, w.out.Disasters[d].Text)
 		}
@@ -273,6 +320,9 @@ func (w *writer) finishTowns() {
 		}
 		t.Text = strings.Join(s, " ")
 		t.Storied = float64(len(t.Holders)-1) + 2*float64(len(t.SeatOf)) + 1.5*float64(len(t.Disasters))
+		if t.PeakYearsAgo > 0 && t.PeakPeople >= shrunk*t.People {
+			t.Storied++
+		}
 		if t.Holy > 0 {
 			t.Storied += 3
 		}
@@ -371,6 +421,29 @@ func (w *writer) lineages() {
 			s = append(s, fmt.Sprintf("%s came out of the fall of %s %s.", c.Name, w.ref(l.Parent), ago(l.FoundedYearsAgo)))
 		default:
 			s = append(s, fmt.Sprintf("%s rose %s on land no state held.", c.Name, ago(l.FoundedYearsAgo)))
+		}
+		// Who founded it, and who rules it today.
+		if id <= len(h.Reigns) && len(h.Reigns[id-1]) > 0 {
+			list := h.Reigns[id-1]
+			first, now := list[0], list[len(list)-1]
+			house := func(r world.Reign) string {
+				if r.House == "" {
+					return ""
+				}
+				return " of the " + r.House
+			}
+			if l.Origin != world.OriginDawn && len(list) > 1 {
+				named := first.Name
+				if first.Epithet != "" {
+					named += " " + first.Epithet
+				}
+				s = append(s, fmt.Sprintf("Its first %s was %s%s.", strings.ToLower(first.Title), named, house(first)))
+			}
+			if len(list) > 1 {
+				s = append(s, fmt.Sprintf("%s%s rules it today, the %s to do so.", now.Styled(), house(now), ordinal(len(list))))
+			} else {
+				s = append(s, fmt.Sprintf("%s%s, its first %s, still rules it.", now.Styled(), house(now), strings.ToLower(now.Title)))
+			}
 		}
 		var before []string
 		for _, hd := range l.Seat {
@@ -493,6 +566,36 @@ func (w *writer) seatRuins() {
 	}
 }
 
+// lostTowns leaves a ruin where each town of the past stood that did not
+// last to the present.
+func (w *writer) lostTowns() {
+	for _, t := range w.h.Lost {
+		if t.Province < 0 || t.Province >= len(w.h.Provinces) || w.towns[t.Cell] {
+			continue
+		}
+		w.names.Taken(t.Name)
+		near := w.h.Provinces[t.Province].Name
+		left := w.yearsAgo(t.To + 1)
+		stood := fmt.Sprintf("A town of some %s people near %s, founded %s", whole(int(t.Peak)), near, about(w.yearsAgo(t.From)))
+		kind := world.RuinTown
+		var note string
+		switch t.Cause {
+		case world.LostWar:
+			note = fmt.Sprintf("%s and sacked %s, when %s took the land from %s.", stood, about(left), w.ref(t.By), w.ref(t.Of))
+		case world.LostDisaster:
+			note = fmt.Sprintf("%s and destroyed %s.", stood, about(left))
+		case world.LostMine:
+			kind = world.RuinMine
+			note = fmt.Sprintf("A mining town of some %s people near %s, founded %s for its %s and left %s, when the seams gave out.",
+				whole(int(t.Peak)), near, about(w.yearsAgo(t.From)), t.What, about(left))
+		default:
+			note = fmt.Sprintf("%s and empty since %s: its people drifted away.", stood, about(left))
+		}
+		i := w.ruin(kind, t.Name, t.Cell, t.Province, left, note)
+		w.out.Ruins[i].People = t.Peak
+	}
+}
+
 // ---- the months and the tides -----------------------------------------------------
 
 // months names the months in every people's language.
@@ -515,10 +618,12 @@ func (w *writer) months() {
 	}
 }
 
-// maxPortTides is how many harbours the chronicle lists the tide of.
-const maxPortTides = 12
+// maxPortTides is how many harbours the chronicle lists the tide of: all of
+// them on any world but the most crowded, so the clock can say when the
+// water stands high at each.
+const maxPortTides = 600
 
-// tides lists the harbours with the highest tides.
+// tides lists the harbours, the highest tides first.
 func (w *writer) tides() {
 	if len(w.na.Tide) == 0 {
 		return

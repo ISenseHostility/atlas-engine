@@ -40,6 +40,41 @@ function halo(uniforms: Uniforms): THREE.Mesh {
   return mesh;
 }
 
+/** A moon: a small grey ball lit by the planet's star, so its phase is the one the clock says. */
+function moonBall(uniforms: Uniforms): THREE.Mesh {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uSun: uniforms.uSun },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uSun;
+      varying vec3 vDir;
+      void main() {
+        vec3 n = normalize(vDir);
+        float lit = smoothstep(-0.04, 0.18, dot(n, uSun));
+        // A few broad dark seas, so the ball reads as a moon and not a bead.
+        float seas = sin(n.x * 5.1 + 1.3) * sin(n.y * 4.3 - 0.7) * sin(n.z * 6.2 + 2.1);
+        vec3 ground = vec3(0.80, 0.78, 0.73) * (0.86 + 0.14 * smoothstep(-0.25, 0.35, seas));
+        gl_FragColor = vec4(mix(vec3(0.035, 0.04, 0.055), ground, lit), 1.0);
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), material);
+  mesh.visible = false;
+  return mesh;
+}
+
+/** A moon as the globe draws it: the place it stands over in radians, how far out and how large, in radii of the planet. */
+export interface SkyMoon {
+  lon: number;
+  lat: number;
+  distance: number;
+  radius: number;
+}
+
 /** The 3D view: an icosphere displaced by the elevation texture. */
 export class Globe {
   readonly scene = new THREE.Scene();
@@ -74,6 +109,25 @@ export class Globe {
     this.controls.addEventListener('start', () => {
       this.zoomTarget = null;
       this.flight = null;
+    });
+  }
+
+  private moons: THREE.Mesh[] = [];
+
+  /** Puts the moons in the sky, each over the place it stands above; an empty list takes them away. */
+  setMoons(list: SkyMoon[]): void {
+    while (this.moons.length < list.length) {
+      const ball = moonBall(this.uniforms);
+      this.moons.push(ball);
+      this.scene.add(ball);
+    }
+    this.moons.forEach((ball, k) => {
+      const m = list[k];
+      ball.visible = !!m;
+      if (!m) return;
+      const c = Math.cos(m.lat);
+      ball.position.set(c * Math.sin(m.lon), Math.sin(m.lat), c * Math.cos(m.lon)).multiplyScalar(m.distance);
+      ball.scale.setScalar(m.radius);
     });
   }
 

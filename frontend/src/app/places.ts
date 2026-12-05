@@ -2,10 +2,15 @@ import { api } from '../api/client';
 import { chartCaption, climateChartSVG } from '../climatechart';
 import { chronicleFound, lineageLines, lineageOf, monthsOf, monthsRow, originText, townPastOf, agoText } from '../chronicle';
 import { cardExtras, countryFacts } from '../countries';
+import { diplomacyOf } from '../diplomacy';
 import { countryFaithText } from '../faiths';
+import { byHouse, reignLine, rulerRow } from '../history';
+import { tideText } from '../calendar';
 import { listTowns, type Town } from '../measure';
+import { tideCurveSVG, tideKind, tideNow, tideNowText, tideRange, tideTable, tideTableText } from '../moons';
 import { notesFound } from '../notes';
 import { buildIndex, scaleFor, search, type Found } from '../search';
+import { dialectRow, languagesRow } from '../tongues';
 import { tradeRows, wealthRow } from '../trade';
 import { Card } from '../ui/card';
 import { Finder } from '../ui/finder';
@@ -23,6 +28,8 @@ export interface Places {
   closeCard(): void;
   /** The capitals and cities of the world on screen. */
   towns(): Town[];
+  /** Writes the tides at the harbours of the country on the card anew, for the clock's day and hour. */
+  refreshTides(): void;
   /** A new world has other countries and other towns: what was picked on the old one is let go. */
   forgetPlaces(): void;
 }
@@ -101,6 +108,21 @@ export function createPlaces(app: App): Places {
       card.addFacts(monthsRow(monthsOf(chronicle, row.culture ?? 0), manifest('nature')?.calendar?.months ?? 12));
       card.describeTowns((name, lon, lat) => townPastOf(chronicle, name, lon, lat)?.text);
     }
+    // The other languages spoken in it, and its own way of speaking its own.
+    card.addFacts([...dialectRow(chronicle?.tongues, id, row?.culture ?? 0), ...languagesRow(chronicle?.tongues, id, political!.cultures ?? [])]);
+    // Who rules it, with the list of all who did folded away.
+    const history = app.historyNow();
+    const ruler = rulerRow(history, id);
+    if (ruler) {
+      const key = world.keys.history;
+      card.setRuler(ruler[0], ruler[1], () => api.reigns(key, id).then((got) => byHouse(got.reigns).map((g) => ({ house: g.house, lines: g.reigns.map(reignLine) }))));
+    }
+    // Its allies, its rivals and the land it quarrels over.
+    const diplomacy = diplomacyOf(chronicle?.diplomacy, id, political!.countries!);
+    if (diplomacy) card.setDiplomacy(diplomacy);
+    // The Diplomacy layer is coloured as seen from the country on the card.
+    if (view.layer === 'diplomacy') app.display.queueDisplay();
+    refreshTides();
     // The climate of its capital, once the server has read it.
     if (row) {
       void app.probe.loadChart(row.lon, row.lat).then((chart) => {
@@ -116,10 +138,48 @@ export function createPlaces(app: App): Places {
     }
   }
 
+  /** The tides at up to three harbours of the country on the card: the capital's first, then where the water moves most. */
+  function refreshTides(): void {
+    const id = card.country;
+    if (id === null) return;
+    const political = manifest('countries');
+    const tides = manifest('chronicle')?.chronicle?.tides;
+    const calendar = manifest('nature')?.calendar;
+    if (!atPresent() || !political?.countries || !tides?.length || !calendar) return card.setTides('', []);
+    const table = political.countries;
+    const ownerOf = (site: number) => (site < table.length ? table[site]?.id : political.cities?.[site - table.length]?.country);
+    const ports = tides
+      .filter((t) => t.rangeM >= 0.15 && ownerOf(t.site) === id)
+      .sort((a, b) => Number(b.site < table.length) - Number(a.site < table.length))
+      .slice(0, 3);
+    const hours = Number(app.params.dayLength) || 24;
+    const time = app.scene.timeNow();
+    card.setTides(
+      `Tides · day ${Math.round(view.clockDay) + 1}`,
+      ports.map((port) => {
+        // The harbour's own day and hour: east of longitude 0 its clock runs ahead.
+        const own = time + port.lon / 360;
+        const day = Math.floor(own);
+        const turns = tideTable(calendar, port, day);
+        const kind = tideKind(turns, port.rangeM);
+        return {
+          name: port.name,
+          lon: port.lon,
+          lat: port.lat,
+          range: `${tideText(tideRange(turns))} today${kind ? `, ${kind}` : ''} · ${tideText(port.rangeM)} at springs`,
+          table: tideTableText(turns, hours),
+          now: view.night ? tideNowText(tideNow(calendar, port, time)) : '',
+          curve: tideCurveSVG(calendar, port, day, 236, 40, view.night ? own - day : null),
+        };
+      }),
+    );
+  }
+
   function closeCard(): void {
     if (card.country === null) return;
     card.hide();
     uniforms.uSelected.value = -1;
+    if (view.layer === 'diplomacy') app.display.queueDisplay();
   }
 
   let townList: { key: string; list: Town[] } | null = null;
@@ -161,5 +221,5 @@ export function createPlaces(app: App): Places {
   });
   el('find').addEventListener('click', () => (finder.isOpen ? finder.close() : finder.open()));
 
-  return { card, finder, showPlace, openCountry, closeCard, towns, forgetPlaces };
+  return { card, finder, showPlace, openCountry, closeCard, towns, refreshTides, forgetPlaces };
 }

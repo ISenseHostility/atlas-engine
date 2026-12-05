@@ -47,6 +47,8 @@ export interface ViewState {
   clock: number | null;
   /** Whether the clock is running. */
   clockPlaying: boolean;
+  /** The day the clock is on, counted from 0: it moves the moons through their phases and the tides with them. */
+  clockDay: number;
   /** Clouds from the rainfall, drifting with the wind, with their shadows. */
   clouds: boolean;
   /** Draw moving air on top of the layer. */
@@ -69,7 +71,9 @@ export const LAYERS: [string, string][] = [
   ['limit', 'Limiting factor'],
   ['countries', 'Countries'],
   ['culture', 'Cultures'],
+  ['languages', 'Languages and dialects'],
   ['religion', 'Religion'],
+  ['diplomacy', 'Diplomacy'],
   ['population', 'Population'],
   ['resources', 'Resources'],
   ['wealth', 'Wealth'],
@@ -77,6 +81,7 @@ export const LAYERS: [string, string][] = [
   ['ecosystems', 'Reefs, kelp and permafrost'],
   ['tides', 'Tides'],
   ['temperature', 'Temperature'],
+  ['swing', 'Daily swing'],
   ['precipitation', 'Precipitation'],
   ['koppen', 'Climate zones'],
   ['ice', 'Ice sheets'],
@@ -148,7 +153,7 @@ export const GROUPS: Group[] = [
     title: 'History',
     stages: ['history'],
     about:
-      'Writes how the countries of today came to be: the first states rise in the cradles of the cultures, spread over the land, conquer each other, break apart and gather into empires that fall again, until the map is the one of today. The timeline replays it.',
+      'Writes how the countries of today came to be: the first states rise in the cradles of the cultures, spread over the land, conquer each other, break apart and gather into empires that fall again, until the map is the one of today. The land has its say: rich states conquer more, neighbours go to war over ore, coal and salt, trading towns found colonies over the sea that later go their own way, mining towns stand until the seams give out, and an eruption, a plague or a famine can weaken a state enough to fall or lose land. Every state has its rulers, and every era its own towns. The timeline replays it.',
   },
   {
     id: 'faiths',
@@ -162,7 +167,7 @@ export const GROUPS: Group[] = [
     title: 'Chronicle',
     stages: ['chronicle'],
     about:
-      'Ties the history to the map of today. Every country gets its lineage: when it was founded, what it broke away from, who held its capital before. Every town gets a past. Eruptions, earthquakes, floods, storms, plagues and famines strike where the land is dangerous, and often just before a state falls. Fallen states and ruined towns leave ruins, each faith gets its holy city and the ways its pilgrims take, and each people names the months in its own words.',
+      'Ties the history to the map of today. Every country gets its lineage: when it was founded, what it broke away from, who held its capital before. Every town gets a past, and the disasters of the history are told where they struck. Fallen states, lost towns and old mines leave ruins, each faith gets its holy city and the ways its pilgrims take, and each people names the months in its own words. It also reads off who stands with whom today, which land is disputed, and who speaks what where.',
   },
 ];
 
@@ -172,7 +177,7 @@ export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => 
 export const groupsFor = (stages: string[], all: Group[] = GROUPS): Group[] => all.filter((g) => g.stages.some((s) => stages.includes(s)));
 
 /** The layers a server with these stages can fill: the Resources layer needs the resources stage. */
-const LAYER_STAGE: Record<string, string> = { resources: 'resources', hazards: 'nature', ecosystems: 'nature', tides: 'nature', religion: 'faiths', wealth: 'trade' };
+const LAYER_STAGE: Record<string, string> = { resources: 'resources', hazards: 'nature', ecosystems: 'nature', tides: 'nature', religion: 'faiths', wealth: 'trade', diplomacy: 'chronicle', languages: 'chronicle' };
 export const layersFor = (stages: string[]): [string, string][] => LAYERS.filter(([id]) => !LAYER_STAGE[id] || stages.includes(LAYER_STAGE[id]));
 
 const n = (v: string | number | undefined, digits = 0): string => (typeof v === 'number' ? v.toFixed(digits) : '–');
@@ -215,9 +220,10 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
     case 'faiths':
       return `${n(p.faithCount)} first faiths`;
     case 'chronicle':
-      return Number(p.disasters ?? 0.5) > 0 ? `Lineages, ruins, holy places · disasters ${n(p.disasters ?? 0.5, 2)}` : 'Lineages, ruins, holy places · no disasters';
+      return 'Lineages, ruins, holy places · diplomacy · languages';
     case 'history':
-      return Number(p.historyCenturies) > 0 ? `${n(p.historyCenturies)} centuries · turmoil ${n(p.historyTurmoil, 2)}` : 'No history';
+      if (Number(p.historyCenturies) <= 0) return 'No history';
+      return `${n(p.historyCenturies)} centuries · turmoil ${n(p.historyTurmoil, 2)} · ${Number(p.disasters ?? 0.5) > 0 ? `disasters ${n(p.disasters ?? 0.5, 2)}` : 'no disasters'}`;
     default:
       return '';
   }

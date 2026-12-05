@@ -7,7 +7,6 @@ import (
 
 	"planet/internal/rng"
 	"planet/internal/stages/countries"
-	"planet/internal/world"
 )
 
 // Furnishing: what people have made of a region that the world's grid is too
@@ -123,40 +122,10 @@ func (r *Region) furnish(w World, q []float64) {
 	}
 
 	// ---- villages -----------------------------------------------------------
+	// They stand on a lattice fixed to the planet (lattice.go), so a region
+	// beside this one, or over it, has the same ones.
 	gap := math.Max(10, float64(wd)/22)
-	edge := max(4, wd/64)
-	var cand []pin
-	settled := 0
-	for y := edge; y < wd-edge; y += 2 {
-		for x := edge; x < wd-edge; x += 2 {
-			i := y*wd + x
-			d := float64(r.Density[i])
-			if !land(i) || river[i] || d < villageMinDensity || float64(r.TempWarm[i]) < villageMinWarm || r.Ice[i] > 0 ||
-				r.Country[i] == world.CountryUnclaimed || r.Country[i] == world.CountryWater {
-				continue
-			}
-			settled++
-			near := false
-			for _, t := range r.Towns {
-				if math.Hypot(t.X-float64(x), t.Y-float64(y)) < gap {
-					near = true
-					break
-				}
-			}
-			if near {
-				continue
-			}
-			s := float64(slope[i])
-			flat := 1 / (1 + (s/40)*(s/40))
-			wet := 1 + 1.5*math.Exp(-waterKm(i)/math.Max(3, 4*px))
-			cand = append(cand, pin{at: i, score: math.Sqrt(d) * flat * wet * (0.7 + 0.6*speck(x, y, seed))})
-		}
-	}
-	// As many as the settled land has room for.
-	most := min(maxVillages, int(math.Round(float64(settled)*4/float64(n)*maxVillages)))
-	picked := apart(wd, cand, most, gap)
-	// In the order of the raster, so a village's name does not hang on the others' scores.
-	sort.Slice(picked, func(a, b int) bool { return picked[a].at < picked[b].at })
+	sites, cellKm := r.villageSites(w, gap*px)
 	namer := countries.NewStateNamer(w.Countries, uint64(rng.Derive(w.MasterSeed, "region-villages")))
 	for _, f := range w.Countries.Features {
 		namer.Taken(f.Name)
@@ -170,19 +139,49 @@ func (r *Region) furnish(w World, q []float64) {
 	for _, t := range r.Towns {
 		namer.Taken(t.Name)
 	}
-	// The people a village holds: those of the ground a short walk around it.
-	reach := math.Max(1.5, math.Min(6, gap*px/4))
-	for _, c := range picked {
-		x, y := float64(c.at%wd)+0.5, float64(c.at/wd)+0.5
-		lon, lat := r.LonLat(x, y)
-		// Some are a hamlet and some nearly a town, on the same ground.
-		people := float64(r.Density[c.at]) * math.Pi * reach * reach * 0.35 * (0.45 + 1.4*speck(c.at%wd, c.at/wd, seed^0xB16))
-		people = math.Round(math.Max(120, math.Min(9000, people))/10) * 10
-		r.Villages = append(r.Villages, Village{
-			Name: namer.Place(r.cultureNear(c.at), streamVillage, placeID(lon, lat)), Country: nameOf[int(r.Country[c.at])],
-			Population: people, X: x, Y: y,
-		})
+	dry := func(x, y int) bool {
+		return x >= 0 && y >= 0 && x < wd && y < wd && land(y*wd+x) && !river[y*wd+x]
 	}
+	kept := sites[:0]
+	for _, s := range sites {
+		if r.Inside(s.x, s.y) && len(r.Villages) < maxVillages {
+			// On this raster the spot may be a river or a pond: the dry ground beside it.
+			x, y := int(s.x), int(s.y)
+			if !dry(x, y) {
+				best := math.Inf(1)
+				bx, by := -1, -1
+				for dy := -3; dy <= 3; dy++ {
+					for dx := -3; dx <= 3; dx++ {
+						if d := math.Hypot(float64(dx), float64(dy)); d < best && dry(x+dx, y+dy) {
+							best, bx, by = d, x+dx, y+dy
+						}
+					}
+				}
+				if bx < 0 {
+					continue // under water at this detail
+				}
+				s.x, s.y = float64(bx)+0.5, float64(by)+0.5
+			}
+			// Kept as the raster's lines are: a track starts on the very spot.
+			s.x, s.y = float64(float32(s.x)), float64(float32(s.y))
+			s.placed = true
+			r.Villages = append(r.Villages, Village{
+				Name: namer.Place(s.culture, streamVillage, placeID(s.lon, s.lat)), Country: nameOf[s.country],
+				Population: s.people, X: s.x, Y: s.y,
+			})
+		} else if r.Inside(s.x, s.y) {
+			continue
+		}
+		kept = append(kept, s)
+	}
+	sites = kept
+	// In the order of the raster.
+	sort.SliceStable(r.Villages, func(a, b int) bool {
+		if int(r.Villages[a].Y) != int(r.Villages[b].Y) {
+			return r.Villages[a].Y < r.Villages[b].Y
+		}
+		return r.Villages[a].X < r.Villages[b].X
+	})
 
 	// ---- farmland -----------------------------------------------------------
 	r.Farm = make([]uint8, n)
@@ -221,7 +220,7 @@ func (r *Region) furnish(w World, q []float64) {
 	r.Stats.FarmKm2 = math.Round(float64(farm) * px * px)
 
 	// ---- tracks -------------------------------------------------------------
-	r.Tracks = r.tracks(slope, river)
+	r.Tracks = r.ways(w, sites, cellKm, slope, river)
 
 	// ---- bridges ------------------------------------------------------------
 	var found []Bridge
@@ -291,140 +290,108 @@ func (h *trackHeap) Pop() any {
 	return x
 }
 
-// tracks routes a way from every village to the nearest town, road or way
-// already made, over the easiest ground, on a raster of trackCells a side:
-// a search outward from each village in turn, the largest first, so the ways
-// gather into a few that many villages share.
-func (r *Region) tracks(slope []float32, river []bool) []Line {
-	if len(r.Villages) == 0 {
-		return nil
-	}
+// trackGrid is the raster a way round the water is found on.
+type trackGrid struct {
+	cw, step int
+	cost     []float64
+	best     []float64
+	from     []int32
+}
+
+// newTrackGrid reads what a step into each cell costs: steep ground more, a
+// river as much as a long detour, water nothing can cross.
+func (r *Region) newTrackGrid(slope []float32, river []bool) *trackGrid {
 	wd := r.Size
 	step := max(1, (wd+trackCells-1)/trackCells)
 	cw := (wd + step - 1) / step
-	nc := cw * cw
-	cellOf := func(x, y float64) int {
-		return min(cw-1, max(0, int(y)/step))*cw + min(cw-1, max(0, int(x)/step))
-	}
-	// What a step into each cell costs: steep ground more, a river as much
-	// as a long detour, water nothing can cross.
-	cost := make([]float64, nc)
+	g := &trackGrid{cw: cw, step: step, cost: make([]float64, cw*cw), best: make([]float64, cw*cw), from: make([]int32, cw*cw)}
 	for cy := 0; cy < cw; cy++ {
 		for cx := 0; cx < cw; cx++ {
 			i := min(wd-1, cy*step+step/2)*wd + min(wd-1, cx*step+step/2)
 			switch {
 			case r.Ocean[i] != 0 || r.Lake[i] != 0:
-				cost[cy*cw+cx] = math.Inf(1)
+				g.cost[cy*cw+cx] = math.Inf(1)
 			default:
 				s := float64(slope[i]) / 50
 				c := 1 + s*s
 				if river[i] {
 					c += 8
 				}
-				cost[cy*cw+cx] = c
+				g.cost[cy*cw+cx] = c
 			}
 		}
 	}
-	// Where a way may end: at a town, on a road, or on a way already made.
-	goal := make([]bool, nc)
-	goals := 0
-	mark := func(c int) {
-		if !goal[c] && !math.IsInf(cost[c], 1) {
-			goal[c] = true
-			goals++
-		}
+	return g
+}
+
+// path is the cheapest way from one raster spot to another, nil when the
+// water leaves none.
+func (g *trackGrid) path(ax, ay, bx, by float64) Line {
+	cw, step := g.cw, g.step
+	cellOf := func(x, y float64) int {
+		return min(cw-1, max(0, int(y)/step))*cw + min(cw-1, max(0, int(x)/step))
 	}
-	for _, t := range r.Towns {
-		if r.Inside(t.X, t.Y) {
-			mark(cellOf(t.X, t.Y))
-		}
+	start, goal := cellOf(ax, ay), cellOf(bx, by)
+	if start == goal {
+		return Line{{float32(ax), float32(ay)}, {float32(bx), float32(by)}}
 	}
-	for _, road := range r.Roads {
-		for k := 1; k < len(road); k++ {
-			ax, ay, bx, by := float64(road[k-1][0]), float64(road[k-1][1]), float64(road[k][0]), float64(road[k][1])
-			steps := max(1, int(math.Hypot(bx-ax, by-ay)/float64(step)*2))
-			for s := 0; s <= steps; s++ {
-				t := float64(s) / float64(steps)
-				if x, y := ax+(bx-ax)*t, ay+(by-ay)*t; r.Inside(x, y) {
-					mark(cellOf(x, y))
+	if math.IsInf(g.cost[start], 1) {
+		return nil
+	}
+	for i := range g.best {
+		g.best[i], g.from[i] = math.Inf(1), -1
+	}
+	h := &trackHeap{{int32(start), 0}}
+	g.best[start] = 0
+	found := false
+	for h.Len() > 0 {
+		cur := heap.Pop(h).(trackNode)
+		if cur.cost > g.best[cur.cell] {
+			continue
+		}
+		if int(cur.cell) == goal {
+			found = true
+			break
+		}
+		cx, cy := int(cur.cell)%cw, int(cur.cell)/cw
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				xx, yy := cx+dx, cy+dy
+				if (dx == 0 && dy == 0) || xx < 0 || yy < 0 || xx >= cw || yy >= cw {
+					continue
+				}
+				j := yy*cw + xx
+				// The far end may stand on a quay the coarse raster calls water.
+				if math.IsInf(g.cost[j], 1) && j != goal {
+					continue
+				}
+				c := g.cost[j]
+				if math.IsInf(c, 1) {
+					c = 1
+				}
+				if c = cur.cost + c*math.Hypot(float64(dx), float64(dy)); c < g.best[j] {
+					g.best[j], g.from[j] = c, cur.cell
+					heap.Push(h, trackNode{int32(j), c})
 				}
 			}
 		}
 	}
-	// The largest village first: the others' ways join its own. In a region
-	// without a town or a road, all ways lead to it.
-	order := make([]int, len(r.Villages))
-	for k := range order {
-		order[k] = k
-	}
-	sort.SliceStable(order, func(a, b int) bool { return r.Villages[order[a]].Population > r.Villages[order[b]].Population })
-	if goals == 0 {
-		mark(cellOf(r.Villages[order[0]].X, r.Villages[order[0]].Y))
+	if !found {
+		return nil
 	}
 	centre := func(c int32) [2]float32 {
 		return [2]float32{float32(int(c)%cw*step) + float32(step)/2, float32(int(c)/cw*step) + float32(step)/2}
 	}
-	best := make([]float64, nc)
-	from := make([]int32, nc)
-	var out []Line
-	for _, k := range order {
-		v := r.Villages[k]
-		start := cellOf(v.X, v.Y)
-		if goal[start] || math.IsInf(cost[start], 1) {
-			continue // already on a road, or cut off on a rock in the water
-		}
-		for i := range best {
-			best[i], from[i] = math.Inf(1), -1
-		}
-		h := &trackHeap{{int32(start), 0}}
-		best[start] = 0
-		end := int32(-1)
-		for h.Len() > 0 {
-			cur := heap.Pop(h).(trackNode)
-			if cur.cost > best[cur.cell] {
-				continue
-			}
-			if goal[cur.cell] {
-				end = cur.cell
-				break
-			}
-			cx, cy := int(cur.cell)%cw, int(cur.cell)/cw
-			for dy := -1; dy <= 1; dy++ {
-				for dx := -1; dx <= 1; dx++ {
-					xx, yy := cx+dx, cy+dy
-					if (dx == 0 && dy == 0) || xx < 0 || yy < 0 || xx >= cw || yy >= cw {
-						continue
-					}
-					j := yy*cw + xx
-					if math.IsInf(cost[j], 1) {
-						continue
-					}
-					if c := cur.cost + cost[j]*math.Hypot(float64(dx), float64(dy)); c < best[j] {
-						best[j], from[j] = c, cur.cell
-						heap.Push(h, trackNode{int32(j), c})
-					}
-				}
-			}
-		}
-		if end < 0 {
-			continue // on an island of its own
-		}
-		// From the goal back to the village, then turned round.
-		var line Line
-		for c := end; c >= 0 && int(c) != start; c = from[c] {
-			line = append(line, centre(c))
-			goal[c] = true
-		}
-		goal[start] = true
-		line = append(line, [2]float32{float32(v.X), float32(v.Y)})
-		for a, b := 0, len(line)-1; a < b; a, b = a+1, b-1 {
-			line[a], line[b] = line[b], line[a]
-		}
-		if len(line) >= 2 {
-			out = append(out, easeLine(line))
-		}
+	// From the far end back to the start, then turned round.
+	line := Line{{float32(bx), float32(by)}}
+	for c := g.from[goal]; c >= 0 && int(c) != start; c = g.from[c] {
+		line = append(line, centre(c))
 	}
-	return out
+	line = append(line, [2]float32{float32(ax), float32(ay)})
+	for a, b := 0, len(line)-1; a < b; a, b = a+1, b-1 {
+		line[a], line[b] = line[b], line[a]
+	}
+	return easeLine(line)
 }
 
 // easeLine rounds the corners a raster gives a way: each inner point moves

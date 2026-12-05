@@ -1,5 +1,5 @@
 import { api } from '../api/client';
-import { atlasFileName, atlasURL, rasterize, visibleBounds } from '../atlas';
+import { atlasFileName, atlasURL, hexKeyURL, rasterize, visibleBounds } from '../atlas';
 import { capturePicture } from '../capture';
 import { createAtlasDialog } from '../ui/atlasdialog';
 import { attachMenu } from '../ui/menu';
@@ -71,6 +71,15 @@ export function setupSaveMenu(app: App): void {
     } catch (err) {
       setStatus(`Could not make the atlas page: ${(err as Error).message}.`, 'error');
     }
+  }, (options, format) => {
+    // The key to the hex page: the dialog stays open, for the page itself.
+    const stage = [...schema.stages].reverse().find((s) => manifest(s));
+    if (!stage || !manifest('countries')) {
+      setStatus('There is no finished world to make a hex key of yet. Press Generate first.');
+      return;
+    }
+    download(hexKeyURL(world.keys[stage], options, format));
+    setStatus('Writing the hex key…', 'info', 6);
   });
   for (const item of saveItems) {
     item.addEventListener('click', () => {

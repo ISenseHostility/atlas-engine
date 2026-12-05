@@ -1,5 +1,6 @@
 import { api } from '../api/client';
 import { countriesLegend, countryColor, cultureColor, formatPeople, toHex } from '../countries';
+import { diplomacyLegend, diplomacyPalette } from '../diplomacy';
 import { faithColor, faithLayer, faithLegend, faithStep } from '../faiths';
 import { eraFlags, eraLegend, eraPalette, presentPalette } from '../history';
 import { MONTH_RAIN_SCALE, monthLayer, monthRainLabels } from '../months';
@@ -8,7 +9,9 @@ import { CVD_CATEGORY, CVD_LIMITS, CVD_RESOURCES, cvdBiome, cvdKoppen, RAMPS } f
 import { biomePattern, cyclePattern, koppenPattern, LIMIT_PATTERNS, RESOURCE_PATTERNS } from '../patterns';
 import { byFamily, familyOf } from '../peoples';
 import { calendarLines, tideText } from '../calendar';
+import { SWING_MAX } from '../climatechart';
 import { resourceLegend } from '../resources';
+import { tonguesLegend, tonguesPalette } from '../tongues';
 import { WEALTH_RANGE, wealthLegend } from '../trade';
 import { hexToRGB, Mode, plateColor } from '../shading';
 import type { Layer } from '../textures';
@@ -204,6 +207,45 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
         );
       break;
     }
+    case 'diplomacy': {
+      const chronicle = manifest('chronicle');
+      const data = chronicle?.chronicle?.diplomacy;
+      const rows = manifest('countries')?.countries;
+      if (!data || !rows || !chronicle.layers.some((l) => l.name === 'diplomacy') || scrubbing || era !== null) {
+        missing = scrubbing ? frameOnly : era !== null ? 'Diplomacy is that of today: move the timeline to the present to see it.' : 'Diplomacy appears once the chronicle is written.';
+        break;
+      }
+      mode = Mode.category;
+      catURL = layerURL('chronicle', 'diplomacy');
+      // Seen from the country whose card is open, else bloc by bloc.
+      const selected = app.places.card.country;
+      palette = new Map([...diplomacyPalette(data, selected)].map(([id, rgb]) => [id, [...rgb, 255] as RGBA]));
+      const key = diplomacyLegend(data, rows, selected);
+      drawLegend = () => legend.swatches(key.title, key.items);
+      break;
+    }
+    case 'languages': {
+      const chronicle = manifest('chronicle');
+      const data = chronicle?.chronicle?.tongues;
+      const cultures = manifest('countries')?.cultures;
+      if (!chronicle || !data?.dialects.length || !cultures || !chronicle.layers.some((l) => l.name === 'dialect') || scrubbing || era !== null) {
+        missing = scrubbing ? frameOnly : era !== null ? 'The languages are those of today: move the timeline to the present to see them.' : 'Languages and dialects appear once the chronicle is written.';
+        break;
+      }
+      mode = Mode.category;
+      catURL = layerURL('chronicle', 'dialect');
+      // A language is one hue across the borders, its dialects shades of it; land where nothing is spoken draws as terrain.
+      palette = new Map([...tonguesPalette(data)].map(([id, rgb]) => [id, [...rgb, 255] as RGBA]));
+      glyphs = new Map(data.dialects.map((d) => [d.id, cyclePattern(d.culture)]));
+      const stats = (chronicle.stats ?? {}) as { minorityPct?: number };
+      const apart = stats.minorityPct ? ` · ${stats.minorityPct.toFixed(1)}% speak another language than their country` : '';
+      drawLegend = () =>
+        legend.swatches(
+          `Languages · shades are dialects${apart}`,
+          tonguesLegend(data, cultures).map((item) => ({ ...item, pattern: keyGlyph(cyclePattern(item.id)) })),
+        );
+      break;
+    }
     case 'culture': {
       const cultures = manifest('countries')?.cultures;
       if (!cultures?.length || scrubbing) {
@@ -372,6 +414,24 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       uniforms.uRange.value.set(0, 3000);
       const icePct = (manifest(climate)?.stats as { icePct?: number } | undefined)?.icePct ?? 0;
       drawLegend = () => legend.ramp(`Ice sheets · ${icePct.toFixed(1)}% of the land`, ['#94c7ed', '#ffffff'], ['thin', '1.5 km', '3 km thick']);
+      break;
+    }
+    case 'swing': {
+      if (!climate || !manifest(climate)?.layers.some((l) => l.name === 'temperatureSwing') || scrubbing) {
+        missing = scrubbing ? frameOnly : 'The daily swing appears once generation reaches the climate stage.';
+        break;
+      }
+      mode = Mode.sequential;
+      dataURL = layerURL(climate, 'temperatureSwing');
+      dataInfo = { min: 0, max: SWING_MAX, log: false };
+      uniforms.uRange.value.set(0, 18);
+      drawLegend = () =>
+        legend.ramp(
+          'Daily swing · from the cold before dawn to the warm afternoon',
+          ['#fde8a3', '#f59e5c', '#c74d6e', '#6b2e85', '#1f174d'],
+          ['0', '9 °C', '18 °C'],
+          ['Steady at sea and on wet coasts, wide in dry air far inland and in the mountains'],
+        );
       break;
     }
     case 'temperature':

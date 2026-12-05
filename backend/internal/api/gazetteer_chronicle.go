@@ -99,7 +99,7 @@ func list(names []string) string {
 
 // chronicleSections are the chapters the chronicle adds: the disasters, the
 // holy places, the ruins and the towns with the most behind them.
-func chronicleSections(ch *world.Chronicle, fa *world.Faiths) []export.GazSection {
+func chronicleSections(ch *world.Chronicle, fa *world.Faiths, names []string) []export.GazSection {
 	var out []export.GazSection
 	if len(ch.Disasters) > 0 {
 		s := export.GazSection{Title: "Disasters", Intro: "The calamities the chronicle remembers, the oldest first."}
@@ -133,6 +133,42 @@ func chronicleSections(ch *world.Chronicle, fa *world.Faiths) []export.GazSectio
 		}
 		out = append(out, s)
 	}
+	if d := ch.Diplomacy; len(d.Blocs)+len(d.Disputes) > 0 {
+		s := export.GazSection{Title: "Diplomacy", Intro: "The blocs of allies, and the land the countries quarrel over."}
+		for _, b := range d.Blocs {
+			members := make([]string, 0, len(b.Members))
+			for _, m := range b.Members {
+				if m >= 1 && m <= len(names) {
+					members = append(members, names[m-1])
+				}
+			}
+			s.Lines = append(s.Lines, fmt.Sprintf("The %s: %s", b.Name, list(members)))
+		}
+		for _, q := range d.Disputes {
+			what := q.Name
+			if q.Deposit != "" {
+				what = q.Deposit
+			}
+			if q.Holder >= 1 && q.Holder <= len(names) && q.Claimant >= 1 && q.Claimant <= len(names) {
+				s.Lines = append(s.Lines, fmt.Sprintf("%s: held by %s and claimed by %s. %s", what, names[q.Holder-1], names[q.Claimant-1], q.Reason))
+			}
+		}
+		out = append(out, s)
+	}
+	if tg := ch.Tongues; len(tg.Dialects)+len(tg.Minorities) > 0 {
+		s := export.GazSection{Title: "Dialects and minorities", Intro: "How each language is spoken from country to country, and where a people lives under another's rule."}
+		for _, d := range tg.Dialects {
+			if !d.Standard {
+				s.Lines = append(s.Lines, d.Name+": "+d.Note)
+			}
+		}
+		for _, m := range tg.Minorities {
+			s.Lines = append(s.Lines, m.Name+": "+m.Note)
+		}
+		if len(s.Lines) > 0 {
+			out = append(out, s)
+		}
+	}
 	towns := make([]int, 0, len(ch.Towns))
 	for k, t := range ch.Towns {
 		if t.Storied >= 3 && t.Text != "" {
@@ -149,6 +185,51 @@ func chronicleSections(ch *world.Chronicle, fa *world.Faiths) []export.GazSectio
 		out = append(out, s)
 	}
 	return out
+}
+
+// housesSection is the chapter of the ruling houses: for every country of
+// today the houses that have ruled it, in order, with how many rulers each
+// gave and when, and who rules now.
+func housesSection(hi *world.History, co *world.Countries) export.GazSection {
+	s := export.GazSection{Title: "Ruling houses", Intro: "Who has ruled each country, house by house, and who rules it today."}
+	for i, c := range co.Table {
+		if i >= len(hi.Reigns) || len(hi.Reigns[i]) == 0 {
+			continue
+		}
+		list := hi.Reigns[i]
+		var parts []string
+		for a := 0; a < len(list); {
+			b := a
+			for b+1 < len(list) && list[b+1].House == list[a].House {
+				b++
+			}
+			house := list[a].House
+			if house == "" {
+				house = "chosen rulers"
+			}
+			n := "1 ruler"
+			if b > a {
+				n = fmt.Sprintf("%d rulers", b-a+1)
+			}
+			when := fmt.Sprintf("%s to %s years ago", export.Whole(float64(list[a].FromYearsAgo)), export.Whole(float64(list[b].ToYearsAgo)))
+			if list[b].ToYearsAgo == 0 {
+				when = fmt.Sprintf("since %s years ago", export.Whole(float64(list[a].FromYearsAgo)))
+			}
+			parts = append(parts, fmt.Sprintf("%s (%s, %s)", house, n, when))
+			a = b + 1
+		}
+		// A long line of houses is cut to its first and its last few.
+		if len(parts) > 8 {
+			parts = append(append(parts[:3:3], fmt.Sprintf("%d more", len(parts)-6)), parts[len(parts)-3:]...)
+		}
+		now := list[len(list)-1]
+		line := fmt.Sprintf("%s: %s. %s rules today", c.Name, strings.Join(parts, "; "), now.Styled())
+		if now.Epithet != "" {
+			line += ", called " + now.Epithet
+		}
+		s.Lines = append(s.Lines, line+".")
+	}
+	return s
 }
 
 // notesSection is the chapter of the pins stuck on the planet by hand: each

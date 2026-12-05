@@ -1,0 +1,125 @@
+// A town's street plan as a drawing: the SVG of it, its key, and which town
+// of a region lies under the pointer. Free of the DOM, so it can be tested.
+
+import type { TownPlan } from './api/client';
+
+/** The districts of a town: what each is called and the colour of its roofs. */
+export const DISTRICTS: { id: string; name: string; color: string }[] = [
+  { id: 'merchant', name: 'Merchants', color: '#d18a5a' },
+  { id: 'homes', name: 'Houses', color: '#c9a67c' },
+  { id: 'noble', name: 'Great families', color: '#b3a2cf' },
+  { id: 'harbour', name: 'Harbour quarter', color: '#8ea4ae' },
+  { id: 'craft', name: 'Mills and workshops', color: '#a3916a' },
+  { id: 'poor', name: 'Poor quarter', color: '#a59a8c' },
+  { id: 'castle', name: 'Castle', color: '#85858f' },
+  { id: 'temple', name: 'Temple', color: '#e2cd7c' },
+  { id: 'suburb', name: 'Outside the walls', color: '#d3bf9c' },
+];
+
+const COLOR = new Map(DISTRICTS.map((d) => [d.id, d.color]));
+
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const num = (v: number): string => String(Math.round(v * 10) / 10);
+const path = (pts: [number, number][], close = false): string => (pts.length ? `M${pts.map((p) => `${num(p[0])} ${num(p[1])}`).join('L')}${close ? 'Z' : ''}` : '');
+
+/** The key of a plan: the districts it has, in the order of the table, with how many blocks each. */
+export function planKey(plan: TownPlan): { id: string; name: string; color: string; blocks: number }[] {
+  return DISTRICTS.filter((d) => plan.districts[d.id] > 0).map((d) => ({ ...d, blocks: plan.districts[d.id] }));
+}
+
+/** A round length for the scale bar, about a fifth of the plan: 50, 100, 200, 500 m… */
+export function planScale(sizeM: number): number {
+  const want = sizeM / 5;
+  const unit = 10 ** Math.floor(Math.log10(want));
+  const step = [1, 2, 5, 10].reduce((best, s) => (Math.abs(s * unit - want) < Math.abs(best * unit - want) ? s : best), 1);
+  return step * unit;
+}
+
+/** "450 m" or "1.5 km". */
+export const metres = (m: number): string => (m >= 1000 ? `${num(m / 1000)} km` : `${Math.round(m)} m`);
+
+/** What a town is, in a few words: "Capital · port · 23,000 people". */
+export function planHeading(plan: TownPlan): string {
+  const parts: string[] = [];
+  if (plan.capital) parts.push('Capital');
+  if (plan.port) parts.push(parts.length ? 'port' : 'Port');
+  parts.push(`${Math.round(plan.population).toLocaleString('en-US')} people`);
+  if (plan.country) parts.push(plan.country);
+  if (plan.wealth > 0) parts.push(`wealth ${Math.round(plan.wealth)}`);
+  return parts.join(' · ');
+}
+
+/** The plan as an SVG picture, sizeM units a side: one unit is a metre. */
+export function townPlanSVG(plan: TownPlan): string {
+  const s = plan.sizeM;
+  const u = s / 400; // a line's width that reads at any size of town
+  const out: string[] = [];
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num(s)} ${num(s)}" role="img" aria-label="${esc(`Street plan of ${plan.name}`)}">`);
+  out.push(`<title>${esc(plan.name)}</title>`);
+  out.push(`<rect width="${num(s)}" height="${num(s)}" fill="#e8dec2"/>`);
+  // The roads that leave the town.
+  for (const st of plan.streets) if (st.outside) out.push(`<path d="${path(st.points)}" fill="none" stroke="#c4ae7f" stroke-width="${num(3 * u)}" stroke-linecap="round"/>`);
+  // The blocks, roofs coloured by their district.
+  for (const b of plan.blocks) {
+    out.push(`<path d="${path(b.points, true)}" fill="${COLOR.get(b.district) ?? '#c9a67c'}" stroke="#5c4a36" stroke-width="${num(0.45 * u)}" stroke-linejoin="round" data-district="${esc(b.district)}"/>`);
+  }
+  for (const st of plan.streets) if (!st.outside) out.push(`<path d="${path(st.points)}" fill="none" stroke="#f4ecd4" stroke-width="${num(2.2 * u)}" stroke-linecap="round"/>`);
+  out.push(`<circle cx="${num(plan.market[0])}" cy="${num(plan.market[1])}" r="${num(plan.marketM)}" fill="#f4ecd4" stroke="#b79f6e" stroke-width="${num(0.6 * u)}" stroke-dasharray="${num(2 * u)} ${num(1.5 * u)}"/>`);
+  // Water over the land: the river, then the sea or the lake it runs into.
+  if (plan.river.length > 1) {
+    const w = plan.riverM ?? 10;
+    out.push(`<path d="${path(plan.river)}" fill="none" stroke="#bfb48c" stroke-width="${num(w + 2.4 * u)}" stroke-linejoin="round"/>`);
+    out.push(`<path d="${path(plan.river)}" fill="none" stroke="#8db5c8" stroke-width="${num(w)}" stroke-linejoin="round" data-water="river"/>`);
+  }
+  for (const b of plan.bridges) {
+    out.push(`<path d="${path([b.a, b.b])}" fill="none" stroke="#5c4a36" stroke-width="${num(4.2 * u)}"/>`);
+    out.push(`<path d="${path([b.a, b.b])}" fill="none" stroke="#f4ecd4" stroke-width="${num(2.6 * u)}" data-bridge=""/>`);
+  }
+  if (plan.shore.length > 2) out.push(`<path d="${path(plan.shore, true)}" fill="#8db5c8" stroke="#5f8ea4" stroke-width="${num(0.8 * u)}" data-water="${esc(plan.water ?? 'sea')}"/>`);
+  for (const p of plan.piers) out.push(`<path d="${path(p)}" fill="none" stroke="#6f563a" stroke-width="${num(1.8 * u)}" data-pier=""/>`);
+  // The walls and their towers.
+  const stone = plan.walls === 'stone';
+  for (const run of plan.wall) {
+    out.push(
+      `<path d="${path(run)}" fill="none" stroke="${stone ? '#4a4038' : '#7a5c3a'}" stroke-width="${num((stone ? 2.4 : 1.5) * u)}" stroke-linejoin="round"${stone ? '' : ` stroke-dasharray="${num(1.2 * u)} ${num(1.2 * u)}"`} data-wall="${esc(plan.walls)}"/>`,
+    );
+  }
+  for (const t of plan.towers) out.push(`<circle cx="${num(t[0])}" cy="${num(t[1])}" r="${num(2.6 * u)}" fill="#6a5d50" stroke="#2f2822" stroke-width="${num(0.5 * u)}"/>`);
+  // The names.
+  const font = 9 * u;
+  for (const p of plan.places) {
+    const big = p.kind === 'market' || p.kind === 'keep' || p.kind === 'harbour';
+    if (p.kind === 'gate') out.push(`<rect x="${num(p.x - 2.2 * u)}" y="${num(p.y - 2.2 * u)}" width="${num(4.4 * u)}" height="${num(4.4 * u)}" fill="#f4ecd4" stroke="#2f2822" stroke-width="${num(0.6 * u)}"/>`);
+    out.push(
+      `<text x="${num(p.x)}" y="${num(p.y - (p.kind === 'gate' ? 4 * u : p.kind === 'market' ? -0.35 * font : 0))}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="${num(big ? font * 1.15 : font)}"${
+        big ? ' font-weight="700"' : ' font-style="italic"'
+      } fill="#2b2118" stroke="#f4ecd4" stroke-width="${num(2.2 * u)}" paint-order="stroke" stroke-linejoin="round" data-place="${esc(p.kind)}">${esc(p.name)}</text>`,
+    );
+  }
+  // North, and a scale.
+  const bar = planScale(s);
+  const x0 = 12 * u;
+  const y0 = s - 12 * u;
+  out.push(`<path d="M${num(x0)} ${num(y0)}h${num(bar)}M${num(x0)} ${num(y0 - 2 * u)}v${num(4 * u)}M${num(x0 + bar)} ${num(y0 - 2 * u)}v${num(4 * u)}" fill="none" stroke="#2b2118" stroke-width="${num(0.9 * u)}"/>`);
+  out.push(`<text x="${num(x0 + bar / 2)}" y="${num(y0 - 4 * u)}" text-anchor="middle" font-family="Georgia, serif" font-size="${num(font)}" fill="#2b2118">${esc(metres(bar))}</text>`);
+  const nx = s - 16 * u;
+  const ny = 26 * u;
+  out.push(`<path d="M${num(nx)} ${num(ny - 14 * u)}L${num(nx + 4 * u)} ${num(ny)}L${num(nx)} ${num(ny - 3 * u)}L${num(nx - 4 * u)} ${num(ny)}Z" fill="#2b2118"/>`);
+  out.push(`<text x="${num(nx)}" y="${num(ny + 9 * u)}" text-anchor="middle" font-family="Georgia, serif" font-size="${num(font)}" fill="#2b2118">N</text>`);
+  out.push('</svg>');
+  return out.join('');
+}
+
+/** The town of a region nearest a point of its raster, within reach pixels; -1 for none. Its number is its place in the list. */
+export function townNear(towns: { x: number; y: number }[], x: number, y: number, reach: number): number {
+  let best = -1;
+  let near = reach;
+  towns.forEach((t, k) => {
+    const d = Math.hypot(t.x - x, t.y - y);
+    if (d <= near) {
+      best = k;
+      near = d;
+    }
+  });
+  return best;
+}

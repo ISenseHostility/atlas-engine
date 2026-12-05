@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { api, type Manifest } from '../api/client';
+import { SWING_MAX } from '../climatechart';
 import { bordersVisible } from '../countries';
 import { faithLayer, faithStep } from '../faiths';
 import { eraAt, eraLayer } from '../history';
@@ -230,6 +231,7 @@ export function createDisplay(app: App): Display {
         people: null,
         wealth: null,
         tide: null,
+        swing: null,
         culture: null,
         score: null,
         limit: null,
@@ -238,6 +240,8 @@ export function createDisplay(app: App): Display {
         salt: null,
         soil: null,
         faith: null,
+        diplomacy: null,
+        dialect: null,
         volcano: null,
         earthquake: null,
         cyclone: null,
@@ -258,6 +262,7 @@ export function createDisplay(app: App): Display {
         | 'people'
         | 'wealth'
         | 'tide'
+        | 'swing'
         | 'culture'
         | 'score'
         | 'limit'
@@ -266,6 +271,8 @@ export function createDisplay(app: App): Display {
         | 'salt'
         | 'soil'
         | 'faith'
+        | 'diplomacy'
+        | 'dialect'
         | 'volcano'
         | 'earthquake'
         | 'cyclone'
@@ -291,6 +298,8 @@ export function createDisplay(app: App): Display {
             want('temp', climate, `temperature${season === 'annual' ? 'Mean' : season}`, { min: -80, max: 80 });
             want('rain', climate, `precipitation${season === 'annual' ? 'Annual' : season}`, { min: 0, max: 8000 });
           }
+          // How far a day swings about the mean, where the climate knows it.
+          if (manifest(climate)?.layers.some((l) => l.name === 'temperatureSwing')) want('swing', climate, 'temperatureSwing', { min: 0, max: SWING_MAX });
           // These two only matter on their own layers; the others are read out everywhere.
           if (view.layer === 'koppen' && manifest(climate)?.koppen) want('zone', climate, 'koppen', { min: 0, max: 255 });
           if (view.layer === 'ice') want('ice', climate, 'ice', { min: 0, max: 4000 });
@@ -306,6 +315,9 @@ export function createDisplay(app: App): Display {
         }
         const faiths = manifest('faiths')?.faiths;
         if (faiths?.steps.length) want('faith', 'faiths', faithLayer(faithStep(faiths, era)), { min: 0, max: 255 });
+        if (view.layer === 'languages' && era === null && manifest('chronicle')?.layers.some((l) => l.name === 'dialect')) want('dialect', 'chronicle', 'dialect', { min: 0, max: 255 });
+        // Who stands where is read out on the Diplomacy layer, which is of today.
+        if (view.layer === 'diplomacy' && era === null && manifest('chronicle')?.layers.some((l) => l.name === 'diplomacy')) want('diplomacy', 'chronicle', 'diplomacy', { min: 0, max: 255 });
         // The dangers are read out on the Hazards layer; a reef, kelp, mangroves or permafrost everywhere.
         if (manifest('nature')?.hazards) {
           if (view.layer === 'hazards') for (const key of HAZARD_KEYS) want(key, 'nature', key, { min: 0, max: 1 });

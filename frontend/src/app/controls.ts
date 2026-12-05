@@ -40,6 +40,8 @@ export function createControls(app: App): Controls {
     }
     app.scene.applyView();
     toolbar.refresh();
+    // The tides on a country's card are those of the clock's day and hour.
+    if (key === 'clock' || key === 'clockDay' || key === 'clockPlaying' || key === 'night') app.places.refreshTides();
     if (['layer', 'season', 'month', 'textureSize', 'flow', 'currents', 'borders', 'night', 'clouds', 'palette', 'patterns'].includes(key)) app.display.queueDisplay();
     else app.scene.queueOverlays();
     app.probe.queueProbe();
@@ -111,6 +113,7 @@ export function createControls(app: App): Controls {
   const toolbar = new Toolbar(el('toolbar'), view, viewChanged, layersFor(schema.stages), {
     hours: () => Number(params.dayLength) || 24,
     shown: () => clockOfSun(app.scene.sunLonNow()),
+    moons: () => app.scene.moonsNow(),
   });
 
   const timeline = new Timeline(

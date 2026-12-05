@@ -121,7 +121,12 @@ func TestChronicleTiesTheHistoryToThePresent(t *testing.T) {
 		if !strings.Contains(d.Text, d.Town) || !strings.HasSuffix(d.Text, ".") {
 			t.Fatalf("disaster %d reads %q", i, d.Text)
 		}
-		if strings.Contains(d.Text, "never recovered") || strings.Contains(d.Text, "broke away from") || strings.Contains(d.Text, "did not outlast") {
+		told := strings.Contains(d.Text, "never recovered") || strings.Contains(d.Text, "broke away from") || strings.Contains(d.Text, "did not outlast") ||
+			strings.Contains(d.Text, "too weak to hold")
+		if told != (d.Outcome != "") {
+			t.Fatalf("disaster %d brought %q and reads %q", i, d.Outcome, d.Text)
+		}
+		if told {
 			tied++
 		}
 		if d.Ruin >= 0 && (ch.Ruins[d.Ruin].Kind != world.RuinDisaster || ch.Ruins[d.Ruin].Province != d.Province) {
@@ -249,22 +254,371 @@ func TestDisastersFollowTheirSetting(t *testing.T) {
 			t.Fatalf("a ruin of a disaster without disasters: %+v", r)
 		}
 	}
-	// Turning the setting up adds disasters and moves none.
-	at := map[[3]int]bool{}
-	for _, d := range many.Disasters {
-		at[[3]int{d.Era, d.Province, d.YearsAgo}] = true
+	// Disasters are part of the history now: it is written again with them,
+	// and so is all that reads it; nothing before it is.
+	got := keysChanged(t, "disasters", 0.9)
+	if len(got) != 3 || !got["history"] || !got["faiths"] || !got["chronicle"] {
+		t.Fatalf("disasters changed the keys of %v", got)
 	}
-	for _, d := range some.Disasters {
-		if !at[[3]int{d.Era, d.Province, d.YearsAgo}] {
-			t.Fatalf("the %s at %s, %d years ago, is gone at a higher setting", d.Kind, d.Town, d.YearsAgo)
+}
+
+// The land shapes the history: states fight over deposits, trading states
+// found colonies over the sea, mining towns stand until the seams give out,
+// and a grave disaster brings a change on the state it struck.
+func TestTradeAndDisastersShapeTheHistory(t *testing.T) {
+	p := stagetest.Small()
+	p.Disasters, p.HistoryTurmoil = 1, 1
+	out := stagetest.Run(t, p, "history")
+	h, co := out["history"].(*world.History), out["countries"].(*world.Countries)
+	last := len(h.Eras) - 1
+	holds := func(e, id int) bool {
+		for _, o := range h.Eras[e].Owner {
+			if o == id {
+				return true
+			}
+		}
+		return false
+	}
+	event := func(e int, kind string, polities ...int) bool {
+		for _, ev := range h.Eras[e].Events {
+			if ev.Kind != kind || len(ev.Polities) < len(polities) {
+				continue
+			}
+			same := true
+			for i, id := range polities {
+				same = same && ev.Polities[i] == id
+			}
+			if same {
+				return true
+			}
+		}
+		return false
+	}
+	wars, colonies, mineEvents := 0, 0, 0
+	for e := 1; e <= last; e++ {
+		for _, ev := range h.Eras[e].Events {
+			switch ev.Kind {
+			case world.EventWar:
+				wars++
+				a, b := ev.Polities[0], ev.Polities[1]
+				if !holds(e, a) || !holds(e-1, a) || !holds(e, b) || !holds(e-1, b) {
+					t.Fatalf("era %d: %q, and one of the two is not there before and after", e, ev.Text)
+				}
+				moved := 0
+				for k := range h.Provinces {
+					if h.Eras[e-1].Owner[k] == b && h.Eras[e].Owner[k] == a {
+						moved++
+					}
+				}
+				if moved != 1 {
+					t.Fatalf("era %d: %q moved %d provinces", e, ev.Text, moved)
+				}
+			case world.EventColony:
+				colonies++
+				if !holds(e, ev.Polities[0]) || !strings.Contains(ev.Text, "over the sea") {
+					t.Fatalf("era %d: colony %q", e, ev.Text)
+				}
+			case world.EventMine:
+				mineEvents++
+			}
 		}
 	}
-	// The lineage and the holy places do not turn on it, and nothing upstream is drawn again.
-	if len(none.Lineage) != len(some.Lineage) || none.Lineage[0].Text != some.Lineage[0].Text || len(none.Holy) != len(some.Holy) {
-		t.Fatal("the lineage or the holy places changed with the disasters")
+	mines := 0
+	for _, town := range h.Lost {
+		if town.Cause != world.LostMine {
+			continue
+		}
+		mines++
+		if town.What == "" || town.From < 1 || town.To <= town.From || town.To >= last || town.Peak < 100 || town.Name == "" {
+			t.Fatalf("mine %+v", town)
+		}
+		if co.Country[town.Cell] == world.CountryWater || int(h.Province[town.Cell]) != town.Province {
+			t.Fatalf("the mine %s lies outside its province", town.Name)
+		}
 	}
-	got := keysChanged(t, "disasters", 0.9)
-	if len(got) != 1 || !got["chronicle"] {
-		t.Fatalf("disasters changed the keys of %v", got)
+	if wars == 0 || mines == 0 || mineEvents != 2*mines {
+		t.Fatalf("%d wars, %d mines told by %d events", wars, mines, mineEvents)
+	}
+	if h.Stats.Wars != wars || h.Stats.Colonies != colonies || h.Stats.Mines != mines {
+		t.Fatalf("stats %+v against %d wars, %d colonies, %d mines", h.Stats, wars, colonies, mines)
+	}
+	// Disasters strike whoever held the town before the era, and what one brought is in the era's events.
+	felled := 0
+	for i, d := range h.Disasters {
+		if d.Era < 1 || d.Era > last || d.Polity == 0 || h.Eras[d.Era-1].Owner[d.Province] != d.Polity {
+			t.Fatalf("disaster %d: %+v", i, d)
+		}
+		if i > 0 && d.YearsAgo > h.Disasters[i-1].YearsAgo {
+			t.Fatalf("disaster %d is told before an older one", i)
+		}
+		ok := true
+		switch d.Outcome {
+		case "":
+			continue
+		case world.EventConquest:
+			ok = event(d.Era, world.EventConquest, d.Other, d.Polity) && !holds(d.Era, d.Polity)
+		case world.EventWar:
+			ok = event(d.Era, world.EventWar, d.Other, d.Polity) && h.Eras[d.Era].Owner[d.Province] == d.Other && d.Taken == h.Provinces[d.Province].Name
+		case world.EventSplit:
+			ok = event(d.Era, world.EventSplit, d.Other, d.Polity) && h.Eras[d.Era].Owner[d.Province] == d.Other
+		case world.EventCollapse:
+			ok = event(d.Era, world.EventCollapse, d.Polity) && !holds(d.Era, d.Polity)
+		default:
+			ok = false
+		}
+		if !ok {
+			t.Fatalf("disaster %d brought %q on %d (other %d) in era %d, and the era does not say so", i, d.Outcome, d.Polity, d.Other, d.Era)
+		}
+		felled++
+	}
+	if felled == 0 || h.Stats.Felled != felled {
+		t.Fatalf("%d disasters brought a change, the stats say %d", felled, h.Stats.Felled)
+	}
+	// Without disasters there are none, and without turmoil no wars.
+	p.Disasters, p.HistoryTurmoil = 0, 0
+	calm := stagetest.Run(t, p, "history")["history"].(*world.History)
+	if len(calm.Disasters) != 0 || calm.Stats.Wars != 0 || calm.Stats.Felled != 0 {
+		t.Fatalf("a calm history has %d disasters and %d wars", len(calm.Disasters), calm.Stats.Wars)
+	}
+	if os.Getenv("HISTORY_DUMP") != "" {
+		for e := 1; e <= last; e++ {
+			for _, ev := range h.Eras[e].Events {
+				if ev.Kind == world.EventWar || ev.Kind == world.EventColony || ev.Kind == world.EventMine || strings.Contains(ev.Text, "colony") {
+					fmt.Println("EVENT", e, ev.Kind, ev.Text)
+				}
+			}
+		}
+		for _, d := range h.Disasters {
+			if d.Outcome != "" {
+				fmt.Printf("FELL %d %s at %s: %s (other %d)\n", d.Era, d.Kind, d.Town, d.Outcome, d.Other)
+			}
+		}
+		fmt.Printf("STATS %+v, %d disasters\n", h.Stats, len(h.Disasters))
+	}
+}
+
+// Diplomacy is read off the world: every pair listed has its reasons, the
+// kinds follow the scores, allies stand in one bloc, and disputed land is
+// held by one country and claimed by a neighbour.
+func TestDiplomacyFollowsTheWorld(t *testing.T) {
+	all, ch := chronicleOf(t, 0.5)
+	co := all["countries"].(*world.Countries)
+	d := ch.Diplomacy
+	n := len(co.Table)
+	if len(d.Countries) != n || len(d.Relations) == 0 {
+		t.Fatalf("%d stances and %d relations for %d countries", len(d.Countries), len(d.Relations), n)
+	}
+	kinds := map[string]int{}
+	seen := map[[2]int]bool{}
+	for _, r := range d.Relations {
+		if r.A < 1 || r.B > n || r.A >= r.B || seen[[2]int{r.A, r.B}] || len(r.Why) == 0 || r.Score < -100 || r.Score > 100 {
+			t.Fatalf("relation %+v", r)
+		}
+		seen[[2]int{r.A, r.B}] = true
+		kinds[r.Kind]++
+		switch r.Kind {
+		case world.RelationAlly:
+			if r.Score < 45 || !contains(d.Countries[r.A-1].Allies, r.B) || !contains(d.Countries[r.B-1].Allies, r.A) {
+				t.Fatalf("allies %+v", r)
+			}
+		case world.RelationRival, world.RelationTense:
+			// No bloc holds two countries at odds.
+			if r.Score > -20 || d.Countries[r.A-1].Bloc != 0 && d.Countries[r.A-1].Bloc == d.Countries[r.B-1].Bloc {
+				t.Fatalf("%+v, both in bloc %d", r, d.Countries[r.A-1].Bloc)
+			}
+		}
+	}
+	// Neighbours always have dealings.
+	for _, c := range co.Table {
+		for _, o := range c.Neighbours {
+			if !seen[[2]int{min(c.ID, o), max(c.ID, o)}] {
+				t.Fatalf("%s and its neighbour %s have no relation", c.Name, co.Table[o-1].Name)
+			}
+		}
+	}
+	if kinds[world.RelationAlly] == 0 || kinds[world.RelationRival]+kinds[world.RelationTense] == 0 {
+		t.Fatalf("relations by kind: %v", kinds)
+	}
+	if ch.Stats.Allies != kinds[world.RelationAlly] || ch.Stats.Rivals != kinds[world.RelationRival] || ch.Stats.Blocs != len(d.Blocs) || ch.Stats.Disputes != len(d.Disputes) {
+		t.Fatalf("stats %+v for %v, %d blocs, %d disputes", ch.Stats, kinds, len(d.Blocs), len(d.Disputes))
+	}
+	for i, b := range d.Blocs {
+		if b.ID != i+1 || len(b.Members) < 2 || b.Name == "" {
+			t.Fatalf("bloc %+v", b)
+		}
+		for _, m := range b.Members {
+			if d.Countries[m-1].Bloc != b.ID || len(d.Countries[m-1].Allies) == 0 || !strings.Contains(d.Countries[m-1].Text, b.Name) {
+				t.Fatalf("%s is in bloc %d without allies: %+v", co.Table[m-1].Name, b.ID, d.Countries[m-1])
+			}
+		}
+	}
+	for i, c := range d.Countries {
+		if c.ID != i+1 || !strings.HasPrefix(c.Text, co.Table[i].Name+" ") || !strings.HasSuffix(c.Text, ".") {
+			t.Fatalf("stance %+v", c)
+		}
+	}
+	// Disputed land.
+	layer := ch.DiplomacyIDs()
+	if len(layer) != len(co.Country) {
+		t.Fatalf("a layer of %d cells for %d", len(layer), len(co.Country))
+	}
+	drawn := map[uint8]int{}
+	for i, id := range layer {
+		if int(id) > n && id != world.CountryUnclaimed {
+			drawn[id]++
+			if co.Country[i] == world.CountryWater || co.Country[i] == world.CountryUnclaimed {
+				t.Fatalf("cell %d is disputed and belongs to nobody", i)
+			}
+		} else if id != co.Country[i] {
+			t.Fatalf("cell %d: %d on the diplomacy layer, %d on the country layer", i, id, co.Country[i])
+		}
+	}
+	if len(d.Disputes) == 0 {
+		t.Fatal("no land is disputed")
+	}
+	for _, q := range d.Disputes {
+		if q.Holder == q.Claimant || len(q.Provinces) == 0 || q.Name == "" || q.Reason == "" || q.People <= 0 {
+			t.Fatalf("dispute %+v", q)
+		}
+		if q.ID <= n || q.ID > 254 || drawn[uint8(q.ID)] == 0 {
+			t.Fatalf("dispute %d over %s is not on the layer", q.ID, q.Name)
+		}
+		if r := seen[[2]int{min(q.Holder, q.Claimant), max(q.Holder, q.Claimant)}]; !r {
+			t.Fatalf("%s and %s dispute %s and have no relation", co.Table[q.Holder-1].Name, co.Table[q.Claimant-1].Name, q.Name)
+		}
+	}
+	if os.Getenv("CHRONICLE_DUMP") != "" {
+		for _, r := range d.Relations {
+			fmt.Println("RELATION", co.Table[r.A-1].Name, co.Table[r.B-1].Name, r.Score, r.Kind, r.Why)
+		}
+		for _, q := range d.Disputes {
+			fmt.Printf("DISPUTE %+v\n", q)
+		}
+		for _, b := range d.Blocs {
+			fmt.Printf("BLOC %+v\n", b)
+		}
+		for _, c := range d.Countries[:min(8, n)] {
+			fmt.Println("STANCE", c.Text)
+		}
+		fmt.Println("KINDS", kinds)
+	}
+}
+
+func contains(ids []int, id int) bool {
+	for _, v := range ids {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Who speaks what: the shares of a country's languages add up, a minority
+// region speaks another language than its country, and a dialect differs
+// from the standard in a few words.
+func TestMinoritiesAndDialects(t *testing.T) {
+	all, ch := chronicleOf(t, 0.5)
+	co := all["countries"].(*world.Countries)
+	tg := ch.Tongues
+	n := len(co.Table)
+	if len(tg.Countries) != n || len(ch.Dialect) != len(co.Country) {
+		t.Fatalf("%d countries' languages for %d, a layer of %d cells", len(tg.Countries), n, len(ch.Dialect))
+	}
+	mixed := 0
+	for i, c := range tg.Countries {
+		row := co.Table[i]
+		if c.ID != row.ID || len(c.Languages) == 0 || !strings.HasPrefix(c.Text, row.Name+" speaks ") {
+			t.Fatalf("%s: %+v", row.Name, c)
+		}
+		sum := 0.0
+		for k, l := range c.Languages {
+			sum += l.Pct
+			if l.Culture < 1 || l.Culture > len(co.Cultures) || l.People <= 0 || (k > 0 && l.People > c.Languages[k-1].People) {
+				t.Fatalf("%s: languages %+v", row.Name, c.Languages)
+			}
+			if l.Dialect < 1 || l.Dialect > len(tg.Dialects) || tg.Dialects[l.Dialect-1].Culture != l.Culture {
+				t.Fatalf("%s: %+v speaks dialect %d", row.Name, l, l.Dialect)
+			}
+		}
+		if sum < 97 || sum > 100.5 {
+			t.Fatalf("%s: the shares of its languages add up to %v%%", row.Name, sum)
+		}
+		if len(c.Languages) > 1 {
+			mixed++
+		}
+	}
+	if mixed == 0 {
+		t.Fatal("no country speaks more than one language")
+	}
+	// Dialects: one standard per language spoken, the others a few words off.
+	standards, shifted := map[int]int{}, 0
+	names := map[string]bool{}
+	for i, d := range tg.Dialects {
+		if d.ID != i+1 || d.Name == "" || names[d.Name] || d.Speakers <= 0 || d.Note == "" {
+			t.Fatalf("dialect %+v", d)
+		}
+		names[d.Name] = true
+		if d.Standard {
+			standards[d.Culture]++
+			if len(d.Words) != 0 {
+				t.Fatalf("the standard %s differs from itself: %+v", d.Name, d.Words)
+			}
+			continue
+		}
+		if !strings.Contains(d.Name, co.Cultures[d.Culture-1].Name) || !strings.Contains(d.Name, co.Table[d.Country-1].Name) {
+			t.Fatalf("dialect %q of %s in %s", d.Name, co.Cultures[d.Culture-1].Name, co.Table[d.Country-1].Name)
+		}
+		for _, word := range d.Words {
+			if word.Local == word.Standard || word.Local == "" || !strings.Contains(d.Note, word.Local) {
+				t.Fatalf("%s: word %+v, note %q", d.Name, word, d.Note)
+			}
+		}
+		if len(d.Words) > 0 {
+			shifted++
+		}
+	}
+	for u, k := range standards {
+		if k != 1 {
+			t.Fatalf("culture %d has %d standards", u, k)
+		}
+	}
+	if shifted == 0 {
+		t.Fatalf("none of the %d dialects says a word its own way", len(tg.Dialects))
+	}
+	// The layer: water is 0, and a cell's dialect is of its culture.
+	for i, id := range ch.Dialect {
+		water := co.Country[i] == world.CountryWater
+		if water != (id == 0) {
+			t.Fatalf("cell %d: country %d, dialect %d", i, co.Country[i], id)
+		}
+		if id != 0 && id != 255 && (int(id) > len(tg.Dialects) || tg.Dialects[id-1].Culture != int(co.Culture[i])) {
+			t.Fatalf("cell %d of culture %d speaks dialect %d", i, co.Culture[i], id)
+		}
+	}
+	// Minority regions.
+	if len(tg.Minorities) == 0 || ch.Stats.Minorities != len(tg.Minorities) || ch.Stats.Dialects != len(tg.Dialects) || ch.Stats.MinorityPct <= 0 {
+		t.Fatalf("%d minority regions, stats %+v", len(tg.Minorities), ch.Stats)
+	}
+	for _, m := range tg.Minorities {
+		row := co.Table[m.Country-1]
+		if m.Name == "" || names[m.Name] || m.Culture == row.Culture || int(co.Country[m.Cell]) != m.Country || int(co.Culture[m.Cell]) != m.Culture {
+			t.Fatalf("minority %+v in %s, which speaks culture %d", m, row.Name, row.Culture)
+		}
+		names[m.Name] = true
+		if m.People <= 0 || m.Pct < 1.5 || m.Pct > 100 || !strings.Contains(m.Note, row.Name) {
+			t.Fatalf("minority %+v", m)
+		}
+	}
+	if os.Getenv("CHRONICLE_DUMP") != "" {
+		for _, c := range tg.Countries[:min(10, n)] {
+			fmt.Println("TONGUES", c.Text)
+		}
+		for _, d := range tg.Dialects {
+			fmt.Println("DIALECT", d.ID, d.Name, int(d.Speakers), "|", d.Note)
+		}
+		for _, m := range tg.Minorities {
+			fmt.Println("MINORITY", m.Name, m.Pct, "|", m.Note)
+		}
+		fmt.Printf("STATS %+v\n", ch.Stats)
 	}
 }

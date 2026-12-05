@@ -2,7 +2,9 @@ package history_test
 
 import (
 	"crypto/sha256"
+	"fmt"
 	"math/rand/v2"
+	"os"
 	"strings"
 	"testing"
 
@@ -216,5 +218,183 @@ func TestHistoryIsReproducible(t *testing.T) {
 	}
 	if hash(write(co, 20, 0.5, 5)) == hash(write(co, 20, 0.5, 6)) {
 		t.Fatal("another seed wrote the same history")
+	}
+}
+
+// Towns are founded once their land is settled and before a state sits in
+// them, grow to their size of today, and the people of an era are those of
+// its provinces. Lost towns stand for a while and are gone before the
+// present.
+func TestTownsAndPeopleChangeThroughTheHistory(t *testing.T) {
+	co := present(t)
+	h := write(co, 40, 0.8, 9)
+	last := len(h.Eras) - 1
+	today := map[int32]float64{}
+	for _, c := range co.Cities {
+		today[c.Cell] = c.Population
+	}
+	for _, c := range co.Table {
+		today[c.Capital] = c.CapitalPopulation
+	}
+	late, larger := 0, 0
+	for k, p := range h.Provinces {
+		if p.Founded < p.Settled || p.Founded > last {
+			t.Fatalf("%s: settled in era %d, founded in era %d", p.Name, p.Settled, p.Founded)
+		}
+		if p.Founded > p.Settled {
+			late++
+		}
+		for e, era := range h.Eras {
+			town, people := era.Towns[k], era.People[k]
+			if (town > 0) != (e >= p.Founded) || (people > 0) != (e >= p.Settled) {
+				t.Fatalf("%s in era %d: %v in the town, %v on the land (settled %d, founded %d)", p.Name, e, town, people, p.Settled, p.Founded)
+			}
+			if town > people {
+				t.Fatalf("%s in era %d: %v in the town of %v on its land", p.Name, e, town, people)
+			}
+			if town > today[p.Town] && e < last {
+				larger++
+			}
+		}
+		if h.Eras[last].Towns[k] != today[p.Town] || h.Eras[last].People[k] != p.People {
+			t.Fatalf("%s ends on %v people of %v, today it has %v of %v", p.Name, h.Eras[last].Towns[k], h.Eras[last].People[k], today[p.Town], p.People)
+		}
+	}
+	if late == 0 || larger == 0 {
+		t.Fatalf("%d towns founded after their land was settled, %d town-eras larger than today", late, larger)
+	}
+	for e, era := range h.Eras {
+		for _, s := range era.States {
+			if era.Towns[s.Capital] <= 0 {
+				t.Fatalf("era %d: %s sits in %s, which is not founded until era %d", e, h.Polities[s.Polity-1].Name, h.Provinces[s.Capital].Name, h.Provinces[s.Capital].Founded)
+			}
+			if s.People <= 0 {
+				t.Fatalf("era %d: nobody lives in %s", e, h.Polities[s.Polity-1].Name)
+			}
+		}
+		if e > 0 && era.Total < h.Eras[e-1].Total {
+			t.Fatalf("the world shrank from %v to %v people in era %d", h.Eras[e-1].Total, era.Total, e)
+		}
+	}
+	if h.Eras[0].Total <= 0 || h.Eras[0].Total > 0.5*h.Eras[last].Total || h.Stats.FirstPeople != h.Eras[0].Total {
+		t.Fatalf("%v people at the start, %v today", h.Eras[0].Total, h.Eras[last].Total)
+	}
+
+	if len(h.Lost) == 0 || h.Stats.LostTowns != len(h.Lost) {
+		t.Fatalf("%d lost towns, stats say %d", len(h.Lost), h.Stats.LostTowns)
+	}
+	g := grid.Get(h.Level)
+	_ = g
+	taken := map[int32]bool{}
+	names := map[string]bool{}
+	for _, p := range h.Provinces {
+		taken[p.Town] = true
+		names[p.Name] = true
+	}
+	sacked := 0
+	for _, l := range h.Lost {
+		if l.Name == "" || names[l.Name] || taken[l.Cell] || h.Province[l.Cell] != int32(l.Province) {
+			t.Fatalf("lost town %+v", l)
+		}
+		taken[l.Cell], names[l.Name] = true, true
+		if l.From < h.Provinces[l.Province].Settled || l.To <= l.From || l.To >= last || l.Peak <= 0 {
+			t.Fatalf("lost town %s stood from era %d to %d of %d", l.Name, l.From, l.To, last)
+		}
+		if l.Cause == world.LostWar {
+			sacked++
+			if l.By == l.Of || h.Eras[l.To+1].Owner[l.Province] != l.By || h.Eras[l.To].Owner[l.Province] != l.Of {
+				t.Fatalf("%s was sacked by %d from %d, but the land went from %d to %d", l.Name, l.By, l.Of, h.Eras[l.To].Owner[l.Province], h.Eras[l.To+1].Owner[l.Province])
+			}
+		}
+	}
+	if sacked == 0 {
+		t.Error("no lost town fell in a war")
+	}
+}
+
+// Every state has a ruler for every year it stands, the reigns follow one
+// another without a gap, and the events name the rulers.
+func TestEveryStateHasItsRulers(t *testing.T) {
+	co := present(t)
+	h := write(co, 40, 0.8, 9)
+	last := len(h.Eras) - 1
+	if len(h.Reigns) != len(h.Polities) {
+		t.Fatalf("%d reign lists for %d polities", len(h.Reigns), len(h.Polities))
+	}
+	epithets, houses, women := map[string]int{}, 0, 0
+	for k, p := range h.Polities {
+		list := h.Reigns[k]
+		if len(list) == 0 || p.Reigns != len(list) || p.Ruler != list[len(list)-1].Styled() {
+			t.Fatalf("%s: %d reigns, the polity says %d and names %q", p.Name, len(list), p.Reigns, p.Ruler)
+		}
+		if got := list[0].FromYearsAgo; got < h.Eras[p.From].YearsAgo {
+			t.Fatalf("%s holds land %d years ago, its first ruler comes %d years ago", p.Name, h.Eras[p.From].YearsAgo, got)
+		}
+		end := list[len(list)-1].ToYearsAgo
+		if (p.To == last) != (end == 0) || end > h.Eras[p.To].YearsAgo {
+			t.Fatalf("%s lasts to era %d of %d, its last reign ends %d years ago", p.Name, p.To, last, end)
+		}
+		seen := map[string]bool{}
+		for i, r := range list {
+			if r.Name == "" || r.Title == "" || r.FromYearsAgo <= r.ToYearsAgo || seen[r.Name] {
+				t.Fatalf("%s: reign %d is %+v", p.Name, i, r)
+			}
+			seen[r.Name] = true
+			if i > 0 && r.FromYearsAgo != list[i-1].ToYearsAgo {
+				t.Fatalf("%s: a gap between %+v and %+v", p.Name, list[i-1], r)
+			}
+			if p.Empire && r.Title != "Emperor" && r.Title != "Empress" {
+				t.Fatalf("%s is ruled by a %s", p.Name, r.Title)
+			}
+			if r.Epithet != "" {
+				epithets[r.Epithet]++
+			}
+			if i > 0 && r.House != list[i-1].House {
+				houses++
+			}
+			if r.Title == "Queen" || r.Title == "Empress" || r.Title == "Princess" || r.Title == "Duchess" || r.Title == "High Queen" || r.Title == "Grand Duchess" || r.Title == "Lady" {
+				women++
+			}
+		}
+	}
+	if houses == 0 || women == 0 || epithets["the Conqueror"] == 0 || epithets["the Founder"] == 0 || epithets["the Last"] == 0 {
+		t.Fatalf("%d changes of house, %d women, epithets %v", houses, women, epithets)
+	}
+	// Each state of each era is ruled by the one whose reign holds that year.
+	for e, era := range h.Eras {
+		for _, s := range era.States {
+			if s.Ruler == "" || s.Ruler != history.RulerAt(h, s.Polity, era.YearsAgo) {
+				t.Fatalf("era %d: %s is ruled by %q", e, h.Polities[s.Polity-1].Name, s.Ruler)
+			}
+		}
+	}
+	// A conquest names the conqueror and the last ruler of the conquered.
+	told := 0
+	for _, era := range h.Eras[1:] {
+		for _, ev := range era.Events {
+			if ev.Kind != world.EventConquest {
+				continue
+			}
+			a, b := ev.Polities[0], ev.Polities[1]
+			lost := h.Reigns[b-1][len(h.Reigns[b-1])-1]
+			if !strings.Contains(ev.Text, lost.Styled()+" was its last") || !strings.Contains(ev.Text, h.Polities[a-1].Name+" ") || !strings.Contains(ev.Text, " of ") {
+				t.Fatalf("conquest reads %q; %s was the last of %s", ev.Text, lost.Styled(), h.Polities[b-1].Name)
+			}
+			told++
+		}
+	}
+	if told == 0 {
+		t.Fatal("no conquest to tell")
+	}
+	if os.Getenv("HISTORY_DUMP") != "" {
+		for _, era := range h.Eras[len(h.Eras)-6:] {
+			for _, ev := range era.Events {
+				fmt.Println("EVENT", ev.Kind, "|", ev.Text)
+			}
+		}
+		for _, r := range h.Reigns[0] {
+			fmt.Printf("REIGN %s %s %s | %s | %d-%d %v\n", r.Title, r.Name, r.Epithet, r.House, r.FromYearsAgo, r.ToYearsAgo, r.Deeds)
+		}
+		fmt.Println("EPITHETS", epithets)
 	}
 }

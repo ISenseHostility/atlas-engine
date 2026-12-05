@@ -2,7 +2,7 @@
 // can be tested: an era as rows the map's names and rings can use, its
 // colours, the readout and the key, and the list for the timeline.
 
-import type { CountryRow, HistoryData } from './api/client';
+import type { CityRow, CountryRow, HistoryData, Reign } from './api/client';
 import { COUNTRY_UNCLAIMED, countryColor, formatPeople, listNames } from './countries';
 import type { TimelineEvent } from './ui/timeline';
 import { formatWhole } from './ui/probe';
@@ -43,11 +43,38 @@ export function eraRows(history: HistoryData, era: number): CountryRow[] {
       habitability: 0,
       color: polity.color,
       population: s.people,
-      capitalPopulation: 0,
+      capitalPopulation: history.eras[era].towns?.[s.capital] ?? 0,
       culture: polity.culture,
     });
   }
   return rows;
+}
+
+/**
+ * The towns of an era that seat no state, at their size then, and the towns
+ * that stood then and are gone today. None from a server that does not tell
+ * the towns of the past.
+ */
+export function eraTowns(history: HistoryData, era: number): CityRow[] {
+  const row = history.eras[era];
+  if (!row?.towns) return [];
+  const seats = new Set(row.states.map((s) => s.capital));
+  const towns: CityRow[] = [];
+  history.provinces.forEach((p, k) => {
+    const people = row.towns![k] ?? 0;
+    if (people > 0 && !seats.has(k)) towns.push({ name: p.name, lon: p.lon, lat: p.lat, country: 0, population: people });
+  });
+  for (const t of history.lost ?? []) {
+    if (t.from <= era && era <= t.to) towns.push({ name: t.name, lon: t.lon, lat: t.lat, country: 0, population: t.peak });
+  }
+  return towns;
+}
+
+/** How many towns stand in an era, seats and lost towns among them; null from a server that does not tell. */
+export function eraTownCount(history: HistoryData, era: number): number | null {
+  const row = history.eras[era];
+  if (!row?.towns) return null;
+  return row.towns.filter((n) => n > 0).length + (history.lost ?? []).filter((t) => t.from <= era && era <= t.to).length;
 }
 
 /** The colour of each state of an era, by its id in the era's layer. */
@@ -84,7 +111,41 @@ export function eraReadout(history: HistoryData, era: number, id: number): strin
   const polity = s && history.polities[s.polity - 1];
   if (!s || !polity) return null;
   const seat = history.provinces[s.capital];
-  return [polity.name, `${formatWhole(s.areaKm2)} km²`, seat ? `seat ${seat.name}` : '', lifespan(history, polity.from, polity.to)].filter(Boolean).join(' · ');
+  return [polity.name, `${formatWhole(s.areaKm2)} km²`, seat ? `seat ${seat.name}` : '', s.ruler ?? '', lifespan(history, polity.from, polity.to)].filter(Boolean).join(' · ');
+}
+
+/** "Queen Ysa III" and "House of Velm · the 34th ruler": the card's row for who rules a country today. Null from a server that names no rulers. */
+export function rulerRow(history: HistoryData | undefined, country: number): [string, string] | null {
+  const polity = history?.polities[country - 1];
+  if (!polity?.ruler) return null;
+  const n = polity.reigns ?? 0;
+  const nth = n > 1 ? `the ${ordinal(n)} ruler` : n === 1 ? 'the first ruler' : '';
+  return [polity.ruler, [polity.house ?? 'Chosen, not born to it', nth].filter(Boolean).join(' · ')];
+}
+
+/** 1st, 2nd, 23rd, 112th. */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const end = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${formatWhole(n)}${end}`;
+}
+
+/** One line of a reign list: "Queen Ysa III the Conqueror · 420 to 398 years ago · conquered Senar". */
+export function reignLine(r: Reign): string {
+  const who = `${r.title} ${r.name}${r.epithet ? ` ${r.epithet}` : ''}`;
+  const when = r.toYearsAgo <= 0 ? `since ${formatWhole(r.fromYearsAgo)} years ago` : `${formatWhole(r.fromYearsAgo)} to ${formatWhole(r.toYearsAgo)} years ago`;
+  return [who, when, ...(r.deeds ?? [])].join(' · ');
+}
+
+/** A reign list cut into its houses, in order: each house with the reigns under it. */
+export function byHouse(reigns: Reign[]): { house: string; reigns: Reign[] }[] {
+  const out: { house: string; reigns: Reign[] }[] = [];
+  for (const r of reigns) {
+    const house = r.house ?? '';
+    if (!out.length || out[out.length - 1].house !== house) out.push({ house, reigns: [] });
+    out[out.length - 1].reigns.push(r);
+  }
+  return out;
 }
 
 /** "for 350 years", "from 1,200 to 850 years ago", "since 400 years ago" — the run of eras a state held land. */
@@ -111,8 +172,15 @@ export function eraLegend(history: HistoryData, era: number): string[] {
   if (empires.length) lines.push(`${empires.length === 1 ? 'Empire' : 'Empires'}: ${listNames(empires.map((p) => p.name.replace(/^Empire of /, '')))}`);
   const held = states.reduce((sum, s) => sum + s.areaKm2, 0);
   lines.push(`${landShare(history, held).toFixed(0)}% of today's countries' land held`);
+  const row = history.eras[era];
   const people = states.reduce((sum, s) => sum + s.people, 0);
-  if (people > 0) lines.push(`Land where ${formatPeople(people)} live today`);
+  const towns = eraTownCount(history, era);
+  if (row?.people !== undefined && towns !== null) {
+    // The people and the towns of the time.
+    if (row.people > 0) lines.push(`${formatPeople(row.people)} people in ${towns} ${towns === 1 ? 'town' : 'towns'} and the land around`);
+  } else if (people > 0) {
+    lines.push(`Land where ${formatPeople(people)} live today`);
+  }
   return lines;
 }
 

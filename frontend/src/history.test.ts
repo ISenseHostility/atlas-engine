@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryData } from './api/client';
 import { COUNTRY_UNCLAIMED, countryColor } from './countries';
-import { eraAt, eraLayer, eraLegend, eraPalette, eraReadout, eraRows, lifespan, pastEras, presentPalette, timelineEras } from './history';
+import { eraAt, eraLayer, eraLegend, eraPalette, eraReadout, eraRows, byHouse, eraTownCount, eraTowns, lifespan, ordinal, reignLine, rulerRow, pastEras, presentPalette, timelineEras } from './history';
 import { historyTicks, yearsAgo } from './ui/timeline';
 
 /** Two countries today, Ostra (1) and Velm (2); a hundred years ago the Empire of Kor (3) held both. */
@@ -95,5 +95,71 @@ describe('history timeline', () => {
       ['500', 0.75],
     ]);
     expect(historyTicks([])).toEqual([]);
+  });
+});
+
+describe('the towns of an era', () => {
+  /** The same history from a server that counts the towns: Velm Town is founded in the second era, and Old Kor stood in the first two. */
+  const PEOPLED: HistoryData = {
+    ...HISTORY,
+    provinces: HISTORY.provinces.map((p, k) => ({ ...p, founded: k })),
+    eras: HISTORY.eras.map((e, k) => ({ ...e, towns: [[400, 0], [900, 60], [1200, 150]][k], people: [1500, 2600, 3500][k] })),
+    lost: [{ name: 'Old Kor', lon: 11, lat: 21, province: 0, from: 0, to: 1, peak: 300, cause: 'war' }],
+  };
+
+  it('lists the towns that stood, without the seats, at their size then', () => {
+    expect(eraTowns(PEOPLED, 0)).toEqual([{ name: 'Old Kor', lon: 11, lat: 21, country: 0, population: 300 }]);
+    expect(eraTowns(PEOPLED, 1).map((t) => [t.name, t.population])).toEqual([
+      ['Velm Town', 60],
+      ['Old Kor', 300],
+    ]);
+    // Today both towns seat a country, and the lost town is gone.
+    expect(eraTowns(PEOPLED, 2)).toEqual([]);
+    expect(eraTownCount(PEOPLED, 0)).toBe(2);
+    expect(eraTownCount(PEOPLED, 1)).toBe(3);
+  });
+
+  it('gives a seat its size then, and counts the people of the time', () => {
+    expect(eraRows(PEOPLED, 0)[0].capitalPopulation).toBe(400);
+    expect(eraLegend(PEOPLED, 0).at(-1)).toBe('1,500 people in 2 towns and the land around');
+  });
+
+  it('has no towns of the past from a server that does not tell them', () => {
+    expect(eraTowns(HISTORY, 1)).toEqual([]);
+    expect(eraTownCount(HISTORY, 1)).toBeNull();
+    expect(eraRows(HISTORY, 1)[0].capitalPopulation).toBe(0);
+  });
+});
+
+describe('rulers', () => {
+  const RULED: HistoryData = {
+    ...HISTORY,
+    polities: HISTORY.polities.map((p, k) => (k === 0 ? { ...p, ruler: 'Queen Ysa III', house: 'House of Ostra Town', reigns: 23 } : k === 1 ? { ...p, ruler: 'Consul Arn Velk', reigns: 1 } : p)),
+    eras: HISTORY.eras.map((e, k) => (k === 1 ? { ...e, states: e.states.map((s) => ({ ...s, ruler: 'Emperor Kor II' })) } : e)),
+  };
+
+  it('names who rules a country today', () => {
+    expect(rulerRow(RULED, 1)).toEqual(['Queen Ysa III', 'House of Ostra Town · the 23rd ruler']);
+    expect(rulerRow(RULED, 2)).toEqual(['Consul Arn Velk', 'Chosen, not born to it · the first ruler']);
+    expect(rulerRow(HISTORY, 1)).toBeNull();
+    expect(rulerRow(undefined, 1)).toBeNull();
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 102, 111, 1203].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '102nd', '111th', '1,203rd']);
+  });
+
+  it('reads out who ruled a state of the past', () => {
+    expect(eraReadout(RULED, 1, 1)).toBe('Empire of Kor · 400 km² · seat Ostra Town · Emperor Kor II · until 50 years ago');
+  });
+
+  it('writes a reign list house by house', () => {
+    const reigns = [
+      { name: 'Arn I', title: 'King', epithet: 'the Founder', house: 'House of Arn', fromYearsAgo: 1220, toYearsAgo: 1198, deeds: ['founded Ostra'] },
+      { name: 'Ysa I', title: 'Queen', house: 'House of Arn', fromYearsAgo: 1198, toYearsAgo: 1190 },
+      { name: 'Bel', title: 'King', house: 'House of Velm', fromYearsAgo: 1190, toYearsAgo: 0 },
+    ];
+    expect(reigns.map(reignLine)).toEqual(['King Arn I the Founder · 1,220 to 1,198 years ago · founded Ostra', 'Queen Ysa I · 1,198 to 1,190 years ago', 'King Bel · since 1,190 years ago']);
+    expect(byHouse(reigns).map((g) => [g.house, g.reigns.length])).toEqual([
+      ['House of Arn', 2],
+      ['House of Velm', 1],
+    ]);
   });
 });

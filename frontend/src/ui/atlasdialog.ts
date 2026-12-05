@@ -10,6 +10,7 @@ import {
   PAPERS,
   pixelSize,
   type AtlasFormat,
+  type HexKeyFormat,
   type AtlasOptions,
   type AtlasStyle,
   type BBox,
@@ -40,7 +41,7 @@ const FORMATS: { value: string; label: string }[] = [
   { value: '300', label: 'PNG at 300 dpi' },
 ];
 
-export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): AtlasDialog {
+export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, onHexKey?: (options: AtlasOptions, format: HexKeyFormat) => void): AtlasDialog {
   const state: AtlasOptions & { format: AtlasFormat; area: 'world' | 'view' } = {
     style: 'parchment',
     paper: 'a3',
@@ -141,6 +142,29 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
   hexInput.step = '1';
   hexLabel.append(h('span', '', 'Hexes across'), hexInput, h('small', 'hint', 'More hexes make each one smaller. The page says how many km a hex is.'));
 
+  // The key to the hexes: a table to go with the page, for the hex grid only.
+  const keyRow = h('div', 'atlas-key');
+  const keyButtons = h('div', 'atlas-key-buttons');
+  for (const [format, text, about] of [
+    ['csv', 'CSV', 'Save the hex key as a table for a spreadsheet'],
+    ['json', 'JSON', 'Save the hex key as JSON for a tool'],
+  ] as [HexKeyFormat, string, string][]) {
+    const b = h('button', 'btn', text);
+    b.type = 'button';
+    b.title = about;
+    b.setAttribute('aria-label', about);
+    b.addEventListener('click', () => {
+      sync();
+      onHexKey?.({ ...state, bbox: state.area === 'view' ? bounds : null }, format);
+    });
+    keyButtons.append(b);
+  }
+  keyRow.append(
+    h('span', '', 'Hex key'),
+    keyButtons,
+    h('small', 'hint', 'A row for every numbered hex of this page: its terrain, country, river, road, town and sights.'),
+  );
+
   const titleLabel = h('label', 'atlas-field');
   const titleInput = h('input');
   titleInput.type = 'text';
@@ -164,7 +188,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
   const go = h('button', 'btn primary', 'Download');
   go.type = 'submit';
   foot.append(cancel, go);
-  form.append(looks, area, row, hexLabel, titleLabel, flagsLabel, format.label, sizeNote, foot);
+  form.append(looks, area, row, hexLabel, keyRow, titleLabel, flagsLabel, format.label, sizeNote, foot);
   document.body.append(dialog);
 
   /** Reads the form into the state and shows what the choices mean. */
@@ -179,6 +203,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void): 
     state.flags = flagsInput.checked;
     state.format = format.sel.value === 'svg' ? 'svg' : (Number(format.sel.value) as 150 | 300);
     hexLabel.hidden = state.style !== 'hex';
+    keyRow.hidden = state.style !== 'hex' || !onHexKey;
     const mm = PAPERS[state.paper].mm;
     if (state.format === 'svg') {
       sizeNote.textContent = `${PAPERS[state.paper].label} is ${mm[0]} × ${mm[1]} mm. An SVG keeps every line sharp whatever it is printed at.`;

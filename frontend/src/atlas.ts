@@ -52,6 +52,21 @@ export function atlasURL(key: string, o: AtlasOptions): string {
   return `/api/export/atlas?${q}`;
 }
 
+/** A hex key comes as a table for a spreadsheet or as JSON for a tool. */
+export type HexKeyFormat = 'csv' | 'json';
+
+/**
+ * The address of the key to a hex atlas page: a row for every hex the page
+ * numbers, with its terrain, river, road, town and sights. It takes the
+ * page's options, since the paper and the area decide where the hexes fall.
+ */
+export function hexKeyURL(key: string, o: AtlasOptions, format: HexKeyFormat): string {
+  const q = new URLSearchParams({ key, format, paper: o.paper, orient: o.orient });
+  if (o.bbox) q.set('bbox', o.bbox.map(round2).join(','));
+  q.set('hexes', String(Math.round(Math.min(HEXES_MAX, Math.max(HEXES_MIN, o.hexes)))));
+  return `/api/export/hexkey?${q}`;
+}
+
 /** The file a page saves as, like the server names it. */
 export function atlasFileName(seed: string, o: AtlasOptions, format: AtlasFormat): string {
   const stem = seed.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'world';

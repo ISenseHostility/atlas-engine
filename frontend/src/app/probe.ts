@@ -1,15 +1,18 @@
 import { api } from '../api/client';
-import { chartCaption, chartSpot, climateChartSVG, type ClimateChart } from '../climatechart';
+import { chartCaption, chartSpot, climateChartSVG, swingText, type ClimateChart } from '../climatechart';
 import { countryReadout, formatPeople, placeNear, sightNear } from '../countries';
-import { eraReadout, eraRows } from '../history';
+import { eraReadout, eraRows, eraTowns } from '../history';
 import { MONTHS } from '../months';
 import { HAZARD_KEYS, hazardReadout } from '../nature';
 import { depositNear, RESOURCE_KEYS, resourceReadout } from '../resources';
 import { sampleCategory, sampleScalar, type Layer } from '../textures';
 import { townTradeNear, wealthText } from '../trade';
+import { dialectReadout } from '../tongues';
 import { tideText } from '../calendar';
 import { relicNear, townPastLine, townPastNear } from '../chronicle';
-import { localTimeText } from '../daytime';
+import { localTime, localTimeText } from '../daytime';
+import { skyText } from '../moons';
+import { diplomacyReadout } from '../diplomacy';
 import { noteNear } from '../notes';
 import { formatWhole, Probe } from '../ui/probe';
 import type { App } from './app';
@@ -33,6 +36,8 @@ export type ProbeData = {
   wealth: Layer | null;
   /** The tidal range in metres; only loaded on the Tides and the ecosystems layers. */
   tide: Layer | null;
+  /** The daily swing of the temperature, °C; missing on a climate that does not know it. */
+  swing: Layer | null;
   culture: Layer | null;
   score: Layer | null;
   limit: Layer | null;
@@ -42,6 +47,10 @@ export type ProbeData = {
   salt: Layer | null;
   soil: Layer | null;
   faith: Layer | null;
+  /** Who speaks what; only loaded on the Languages layer. */
+  dialect: Layer | null;
+  /** Countries and disputed land; only loaded on the Diplomacy layer. */
+  diplomacy: Layer | null;
   volcano: Layer | null;
   earthquake: Layer | null;
   cyclone: Layer | null;
@@ -121,6 +130,13 @@ export function createProbe(app: App): ProbeReadout {
     const height = sampleScalar(elevation, lon, lat) - sea;
     rows.push([height >= 0 ? 'Height' : 'Depth', `${formatWhole(Math.abs(height))} m`]);
     if (state.probeData.temp) rows.push(['Temperature', `${formatWhole(sampleScalar(state.probeData.temp, lon, lat))} °C`]);
+    // Warm afternoons and cold nights: how far a day swings about that mean.
+    if (state.probeData.temp && state.probeData.swing) {
+      const swing = sampleScalar(state.probeData.swing, lon, lat);
+      // With the night side on there is an hour of the day at the place, and a temperature that goes with it.
+      const hour = view.night && state.frameIndex === null ? localTime(app.scene.sunLonNow(), lon) : null;
+      if (swing >= 0.25) rows.push(['Day and night', swingText(sampleScalar(state.probeData.temp, lon, lat), swing, hour)]);
+    }
     if (state.probeData.rain) rows.push(['Rain', `${formatWhole(Math.max(0, sampleScalar(state.probeData.rain, lon, lat)) * state.probeData.rainScale)} ${state.probeData.rainUnit}`]);
     if (state.probeData.biome) {
       const id = sampleCategory(state.probeData.biome, lon, lat);
@@ -159,6 +175,17 @@ export function createProbe(app: App): ProbeReadout {
       const faith = world.manifests.get('faiths')?.faiths?.faiths[id - 1];
       if (faith && id > 0 && id < 255) rows.push(['Faith', faith.name]);
     }
+    if (state.probeData.dialect && height >= 0) {
+      const tongues = world.manifests.get('chronicle')?.chronicle?.tongues;
+      const line = tongues ? dialectReadout(tongues, sampleCategory(state.probeData.dialect, lon, lat)) : null;
+      if (line) rows.push(['Language', line]);
+    }
+    if (state.probeData.diplomacy && height >= 0) {
+      const diplomacy = world.manifests.get('chronicle')?.chronicle?.diplomacy;
+      const countries = world.manifests.get('countries')?.countries;
+      const line = diplomacy && countries ? diplomacyReadout(diplomacy, sampleCategory(state.probeData.diplomacy, lon, lat), countries, app.places.card.country) : null;
+      if (line) rows.push(['Diplomacy', line]);
+    }
     if (state.probeData.eco) {
       const id = sampleCategory(state.probeData.eco, lon, lat);
       const eco = world.manifests.get('nature')?.ecosystems?.find((d) => d.id === id);
@@ -170,8 +197,9 @@ export function createProbe(app: App): ProbeReadout {
       // The layer read is that of the era: its states, and their seats.
       const text = eraReadout(past, era!, sampleCategory(state.probeData.country, lon, lat));
       if (text) rows.push(['State', text]);
-      const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, eraRows(past, era!), []);
-      if (place) rows.push(['Seat', place.replace(/ · capital of /, ' · seat of ')]);
+      // The seat or the town of the time, at its size then.
+      const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, eraRows(past, era!), eraTowns(past, era!));
+      if (place) rows.push(place.includes(' · capital of ') ? ['Seat', place.replace(/ · capital of /, ' · seat of ')] : ['Town', place]);
     } else if (state.probeData.country && height >= 0) {
       const political = world.manifests.get('countries');
       const text = countryReadout(sampleCategory(state.probeData.country, lon, lat), political?.countries ?? []);
@@ -211,6 +239,9 @@ export function createProbe(app: App): ProbeReadout {
     }
     if (view.night && state.frameIndex === null) {
       rows.push(['Local time', localTimeText(app.scene.sunLonNow(), app.scene.globe.declination, lon, lat, Number(app.params.dayLength) || 24)]);
+      // Which moons stand over the place, and in what phase.
+      const sky = skyText(app.scene.moonsNow(), lon, lat);
+      if (sky) rows.push(['Sky', sky]);
     }
     if (state.probeData.tide) {
       const range = sampleScalar(state.probeData.tide, lon, lat);

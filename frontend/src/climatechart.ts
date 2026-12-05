@@ -16,12 +16,53 @@ export interface ClimateChart {
   zone?: string;
   height?: number;
   sea?: boolean;
+  /**
+   * Each month's daily swing, °C: an afternoon is about half of it warmer
+   * than the month's mean, the hour before dawn half of it colder. Missing
+   * on an older server.
+   */
+  swing?: number[];
+  /** The year's mean daily swing, °C. */
+  swingMean?: number;
+}
+
+/** The widest daily swing the server's layer holds, °C. */
+export const SWING_MAX = 26;
+
+/** A month's warm afternoon and its cold hour before dawn, °C: the mean and half the swing either way. */
+export function dayRange(mean: number, swing: number): { high: number; low: number } {
+  const half = Math.max(0, swing) / 2;
+  return { high: mean + half, low: mean - half };
+}
+
+/**
+ * The temperature at an hour of the day, °C. local is the time of day as a
+ * share of the day, 0 at midnight: the warmest hour comes in mid-afternoon,
+ * five-eighths through the day, and the coldest half a day from it.
+ */
+export function tempAtHour(mean: number, swing: number, local: number): number {
+  return mean + (Math.max(0, swing) / 2) * Math.cos(2 * Math.PI * (local - 0.625));
+}
+
+const degrees = (v: number): string => `${Math.round(v) < 0 ? '−' : ''}${Math.abs(Math.round(v))} °C`;
+
+/**
+ * The readout's line, short enough for its narrow column: "27 °C by day,
+ * 14 °C at night", and with the hour of the clock given, as a share of the
+ * day, what it comes to at that hour: "… · 25 °C now".
+ */
+export function swingText(mean: number, swing: number, local: number | null = null): string {
+  const { high, low } = dayRange(mean, swing);
+  const now = local === null ? '' : ` · ${degrees(tempAtHour(mean, swing, local))} now`;
+  return `${degrees(high)} by day, ${degrees(low)} at night${now}`;
 }
 
 /** The axes a chart is drawn on: temperature in steps of 10 °C, rain in steps of 50 mm, so two charts side by side read alike. */
-export function chartScale(c: Pick<ClimateChart, 'temp' | 'rain'>): { tMin: number; tMax: number; rMax: number } {
-  const lo = Math.min(...c.temp);
-  const hi = Math.max(...c.temp);
+export function chartScale(c: Pick<ClimateChart, 'temp' | 'rain' | 'swing'>): { tMin: number; tMax: number; rMax: number } {
+  // With the daily swing known, the axis holds the afternoons and the nights too.
+  const half = (m: number) => (c.swing?.[m] ?? 0) / 2;
+  const lo = Math.min(...c.temp.map((t, m) => t - half(m)));
+  const hi = Math.max(...c.temp.map((t, m) => t + half(m)));
   const wet = Math.max(...c.rain);
   return {
     tMin: Math.min(-10, Math.floor(lo / 10) * 10),
@@ -35,7 +76,8 @@ export function chartCaption(c: ClimateChart): string {
   const mm = Math.round(c.rainYear).toLocaleString('en-US');
   const zone = c.code ? ` · ${c.code}` : c.sea ? ' · open sea' : '';
   const mean = `${c.tempMean < 0 ? '−' : ''}${Math.abs(c.tempMean).toFixed(1)} °C`;
-  return `${mean} · ${mm} mm a year${zone}`;
+  const swing = c.swingMean !== undefined && !c.sea ? ` · days swing ${Math.round(c.swingMean)} °C` : '';
+  return `${mean} · ${mm} mm a year${zone}${swing}`;
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -43,7 +85,9 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /**
  * The chart as an SVG document, width × height pixels. Rain bars are blue,
  * the temperature line amber; the 0 °C line is dashed. The six months of the
- * north's summer (months 2 to 7) sit on a faint band.
+ * north's summer (months 2 to 7) sit on a faint band. Where the daily swing
+ * is known, a soft amber band runs from each month's cold nights to its
+ * warm afternoons.
  */
 export function climateChartSVG(c: ClimateChart, width = 188, height = 92, title = ''): string {
   const { tMin, tMax, rMax } = chartScale(c);
@@ -63,7 +107,16 @@ export function climateChartSVG(c: ClimateChart, width = 188, height = 92, title
   parts.push(`<rect x="${f(left + col)}" y="${top}" width="${f(col * 6)}" height="${hgt}" fill="#ffffff" fill-opacity="0.04"/>`);
   for (let m = 0; m < 12; m++) {
     const y = yR(c.rain[m]);
-    parts.push(`<rect x="${f(left + m * col + col * 0.18)}" y="${f(y)}" width="${f(col * 0.64)}" height="${f(top + hgt - y)}" fill="#4f9fdc"><title>Month ${m + 1}: ${Math.round(c.rain[m])} mm, ${c.temp[m].toFixed(1)} °C</title></rect>`);
+    const day = c.swing ? dayRange(c.temp[m], c.swing[m]) : null;
+    const swung = day ? `, ${degrees(day.high)} by day and ${degrees(day.low)} at night` : '';
+    parts.push(`<rect x="${f(left + m * col + col * 0.18)}" y="${f(y)}" width="${f(col * 0.64)}" height="${f(top + hgt - y)}" fill="#4f9fdc"><title>Month ${m + 1}: ${Math.round(c.rain[m])} mm, ${c.temp[m].toFixed(1)} °C${swung}</title></rect>`);
+  }
+  if (c.swing) {
+    // From the afternoons, month by month, and back along the nights.
+    const at = (m: number, t: number) => `${f(left + (m + 0.5) * col)},${f(yT(t))}`;
+    const highs = c.temp.map((t, m) => at(m, dayRange(t, c.swing![m]).high));
+    const lows = c.temp.map((t, m) => at(m, dayRange(t, c.swing![m]).low)).reverse();
+    parts.push(`<polygon class="chart-swing" points="${[...highs, ...lows].join(' ')}" fill="#f3a73b" fill-opacity="0.22"/>`);
   }
   if (tMin < 0 && tMax > 0) {
     parts.push(`<line x1="${left}" x2="${left + w}" y1="${f(yT(0))}" y2="${f(yT(0))}" stroke="#95a2b4" stroke-width="0.8" stroke-dasharray="2 2"/>`);

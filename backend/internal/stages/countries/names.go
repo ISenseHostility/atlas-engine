@@ -376,6 +376,32 @@ func (sn *StateNamer) Place(culture int, stream uint64, id int32) string {
 	return sn.names.unique(sn.names.of(200+stream, id), lg.place, lg)
 }
 
+// Person draws a given name in a culture's language (0 or out of range: the
+// first) from r: two syllables, now and then three. A woman's name ends in
+// the language's first vowel. Names are not kept apart: two people may
+// bear the same one.
+func (sn *StateNamer) Person(culture int, r *rand.Rand, female bool) string {
+	lg := sn.langs[0]
+	if culture >= 1 && culture <= len(sn.langs) {
+		lg = sn.langs[culture-1]
+	}
+	name := ""
+	for try := 0; try < 8; try++ {
+		name = lg.word(r, 2+r.IntN(4)/3)
+		if n := len([]rune(name)); n >= 3 && n <= 10 {
+			break
+		}
+	}
+	if female {
+		root := strings.TrimRight(name, "aeiou")
+		if len(root) < 2 {
+			root = name + "n"
+		}
+		name = root + lg.vowels[0]
+	}
+	return title(name)
+}
+
 // Name draws a new state's name in a culture's language (0 or out of range:
 // the first), from a stream of its own: what the state is and the cell and
 // moment it rose at.

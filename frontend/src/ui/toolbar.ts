@@ -1,4 +1,5 @@
 import { CLOCK_STEPS, clockText } from '../daytime';
+import { moonText, phaseIconSVG, type MoonNow } from '../moons';
 import { monthCaption, MONTHS, monthSeason, monthStop, stopMonth } from '../months';
 import { ICONS } from './icons';
 import { h, segmented, select, toggle, type Control } from './controls';
@@ -18,7 +19,7 @@ export class Toolbar {
     onChange: (key: keyof ViewState) => void,
     layers: [string, string][] = LAYERS,
     /** The clock: the length of the planet's day in hours, and the hour the picture shows at longitude 0 while the star follows the view. */
-    day: { hours: () => number; shown: () => number } = { hours: () => 24, shown: () => 0.5 },
+    day: { hours: () => number; shown: () => number; moons?: () => MoonNow[] } = { hours: () => 24, shown: () => 0.5 },
   ) {
     const bind = <K extends keyof ViewState>(key: K) => ({
       get: () => view[key],
@@ -97,7 +98,7 @@ export class Toolbar {
     clockBox.hidden = true;
     clockBox.setAttribute('role', 'group');
     clockBox.setAttribute('aria-label', 'Time of day');
-    clockBox.title = 'The time of day at longitude 0. Play turns the planet under its star.';
+    clockBox.title = 'The time of day at longitude 0. Play turns the planet under its star; the days count on, the moons go through their phases and the tides follow them.';
     const clockPlay = h('button', 'clock-play');
     clockPlay.type = 'button';
     const clockRange = h('input');
@@ -112,7 +113,25 @@ export class Toolbar {
     clockFree.innerHTML = ICONS.close;
     clockFree.title = 'Let the star follow the view again';
     clockFree.setAttribute('aria-label', 'Let the star follow the view again');
-    clockBox.append(clockPlay, clockRange, clockCaption, clockFree);
+    // The day the clock is on: it moves the moons through their phases, and the tides with them.
+    const dayButton = (text: string, about: string, step: number) => {
+      const b = h('button', 'clock-day-step', text);
+      b.type = 'button';
+      b.title = about;
+      b.setAttribute('aria-label', about);
+      b.addEventListener('click', () => {
+        view.clockDay = Math.max(0, Math.round(view.clockDay) + step);
+        onChange('clockDay');
+      });
+      return b;
+    };
+    const dayBack = dayButton('−', 'A day back', -1);
+    const dayOn = dayButton('+', 'A day on', 1);
+    const dayCaption = h('span', 'clock-day');
+    dayCaption.title = 'The day the clock is on. The moons go through their phases day by day, and the tides follow them.';
+    const moonFaces = h('span', 'clock-moons');
+    clockBox.append(clockPlay, clockRange, clockCaption, dayBack, dayCaption, dayOn, moonFaces, clockFree);
+    let moonsShown = '';
     clockPlay.addEventListener('click', () => {
       // Started with no hour set, the clock takes up the hour the picture shows.
       if (!view.clockPlaying && view.clock === null) view.clock = day.shown();
@@ -148,6 +167,18 @@ export class Toolbar {
         clockRange.style.setProperty('--p', String(stop / CLOCK_STEPS));
         clockRange.setAttribute('aria-valuetext', caption);
         if (clockCaption.textContent !== caption) clockCaption.textContent = caption;
+        const dayText = `Day ${Math.round(view.clockDay) + 1}`;
+        if (dayCaption.textContent !== dayText) dayCaption.textContent = dayText;
+        dayBack.disabled = view.clockDay <= 0;
+        // The moons' faces, drawn anew only when a phase has moved on.
+        const moons = day.moons?.() ?? [];
+        const faces = moons.map((m) => Math.round(m.phase * 200)).join('/');
+        if (moonsShown !== faces) {
+          moonsShown = faces;
+          moonFaces.innerHTML = moons.map((m) => phaseIconSVG(m.phase, 16, moonText(m))).join('');
+          moonFaces.title = moons.map(moonText).join(' · ');
+          moonFaces.hidden = moons.length === 0;
+        }
         if (clockFree.hidden !== (view.clock === null)) clockFree.hidden = view.clock === null;
       },
     };

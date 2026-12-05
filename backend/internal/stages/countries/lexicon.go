@@ -453,6 +453,20 @@ func splitRoot(s string) root {
 	return root{s[:a], s[a:b], s[b:]}
 }
 
+// DialectWords are a language's words as a dialect of it says them: the
+// glossary, in its order, after n sound shifts drawn from seed. A word the
+// shifts leave alone comes back as it was.
+func DialectWords(lang world.Language, seed uint64, n int) []world.Word {
+	lg := language{onsets: lang.Onsets, vowels: lang.Vowels, codas: lang.Codas, countryEnds: lang.CountryEnds, placeEnds: lang.PlaceEnds, words: map[string]root{}}
+	for _, w := range lang.Words {
+		lg.words[w.Means] = splitRoot(w.Root)
+	}
+	if len(lg.words) == 0 || len(lg.countryEnds) == 0 || len(lg.placeEnds) == 0 {
+		return append([]world.Word(nil), lang.Words...)
+	}
+	return lg.derive(rand.New(rand.NewPCG(seed, 0x6469616c)), n).glossary()
+}
+
 // MonthNames names the first months of a year of n in a language, each after
 // what its season is like: "cold moon", "green moon". The year begins at the
 // northern spring equinox; south says the people live south of the equator,

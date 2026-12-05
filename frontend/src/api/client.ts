@@ -350,6 +350,10 @@ export interface TownPast {
   holy?: number;
   text: string;
   storied: number;
+  /** The people in it today, the most it ever held, and how long ago that was (0: it is at its largest now). Missing on an older server. */
+  people?: number;
+  peakPeople?: number;
+  peakYearsAgo?: number;
 }
 
 export interface Disaster {
@@ -364,6 +368,10 @@ export interface Disaster {
   polity: number;
   severity: number;
   reached?: number[];
+  /** What it brought on the state it struck: "conquest", "war", "split" or "collapse"; missing for nothing. */
+  outcome?: string;
+  /** The other state of that change: the conqueror, the taker of the town, or the part that broke away. */
+  other?: number;
   text: string;
   ruin: number;
 }
@@ -376,6 +384,8 @@ export interface Ruin {
   province: number;
   yearsAgo: number;
   note: string;
+  /** The most people a lost town held; missing for a ruin that was no town. */
+  people?: number;
 }
 
 export interface HolyPlace {
@@ -405,8 +415,88 @@ export interface CultureMonths {
   names: { name: string; meaning: string }[];
 }
 
+export type RelationKind = 'ally' | 'friend' | 'neutral' | 'tense' | 'rival';
+
+/** How two countries of today stand to each other. */
+export interface Relation {
+  /** Country ids, a below b. */
+  a: number;
+  b: number;
+  /** −100, sworn enemies, to 100, the closest of allies. */
+  score: number;
+  kind: RelationKind;
+  /** The reasons that weigh most, the weightiest first. */
+  why: string[];
+}
+
+/** Land one country holds and another claims. */
+export interface Dispute {
+  /** Its value in the diplomacy layer; 0 for one the layer has no room for. */
+  id: number;
+  holder: number;
+  claimant: number;
+  provinces: number[];
+  name: string;
+  lon: number;
+  lat: number;
+  areaKm2: number;
+  people: number;
+  /** The mine, coalfield or saltworks it is about. */
+  deposit?: string;
+  reason: string;
+}
+
+export interface DiplomacyData {
+  relations: Relation[];
+  disputes: Dispute[];
+  blocs: { id: number; name: string; members: number[] }[];
+  /** By country id - 1. */
+  countries: { id: number; bloc: number; allies: number[]; rivals: number[]; text: string }[];
+}
+
+/** A language as it is spoken in one country. */
+export interface Dialect {
+  /** Its value in the dialect layer. */
+  id: number;
+  culture: number;
+  country: number;
+  name: string;
+  speakers: number;
+  /** The speech of the land the language comes from: the others are measured by it. */
+  standard?: boolean;
+  words: { means: string; standard: string; local: string }[];
+  note: string;
+}
+
+/** A piece of a country where another language than the country's own is spoken. */
+export interface Minority {
+  name: string;
+  lon: number;
+  lat: number;
+  country: number;
+  culture: number;
+  areaKm2: number;
+  people: number;
+  /** Its share of the country's people, percent. */
+  pct: number;
+  /** The largest country that has the language for its own. */
+  kin?: number;
+  note: string;
+}
+
+export interface TonguesData {
+  /** By country id - 1: the languages spoken there, the most spoken first. */
+  countries: { id: number; languages: { culture: number; people: number; pct: number; dialect: number }[]; text: string }[];
+  minorities: Minority[];
+  dialects: Dialect[];
+}
+
 /** The chronicle stage: the history tied to the map of today. */
 export interface ChronicleData {
+  /** Who speaks what; the "dialect" layer draws it. Missing on an older server. */
+  tongues?: TonguesData;
+  /** How the countries stand to each other; the "diplomacy" layer draws it. Missing on an older server. */
+  diplomacy?: DiplomacyData;
   /** By country id - 1. */
   lineage: Lineage[];
   /** By province, as the history has them. */
@@ -565,6 +655,25 @@ export interface ProvinceRow {
   people: number;
   /** The first era a state held it. */
   settled: number;
+  /** The era its town was founded in. Missing on an older server: the town then stands from the settling on. */
+  founded?: number;
+}
+
+/** A town that stood for a while in the past and is gone today. */
+export interface LostTown {
+  name: string;
+  lon: number;
+  lat: number;
+  province: number;
+  /** The first and the last era it stood in. */
+  from: number;
+  to: number;
+  /** The most people it held. */
+  peak: number;
+  /** "dwindled", "war", "disaster" or "mine". */
+  cause: string;
+  /** What a mining town dug: "silver", "coal", "salt". */
+  what?: string;
 }
 
 /** A state that held land at some time in the history. Polity k is today's country k, for every country of today. */
@@ -580,6 +689,25 @@ export interface PolityRow {
   /** The first and the last era it held land. */
   from: number;
   to: number;
+  /** Who rules it today, or ruled it last, with the title; that ruler's house; and how many rulers it has had. Missing on an older server. */
+  ruler?: string;
+  house?: string;
+  reigns?: number;
+}
+
+/** One ruler of one state. */
+export interface Reign {
+  /** "Ysa III". */
+  name: string;
+  /** "Queen". */
+  title: string;
+  /** "the Conqueror"; missing for most. */
+  epithet?: string;
+  house?: string;
+  fromYearsAgo: number;
+  /** 0 for one who rules today. */
+  toYearsAgo: number;
+  deeds?: string[];
 }
 
 /** One state in one era. */
@@ -592,12 +720,14 @@ export interface EraState {
   labelLon: number;
   labelLat: number;
   areaKm2: number;
-  /** People living on its land today: its weight, not a census of the time. */
+  /** People living on its land in that era (on an older server: today). */
   people: number;
   provinces: number;
+  /** Who ruled it then, with the title. Missing on an older server. */
+  ruler?: string;
 }
 
-export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite' | 'faith' | 'schism';
+export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite' | 'war' | 'colony' | 'mine' | 'faith' | 'schism';
 
 /** Something that happened between the era before and this one. */
 export interface HistoryEvent {
@@ -612,6 +742,10 @@ export interface EraRow {
   yearsAgo: number;
   states: EraState[];
   events: HistoryEvent[] | null;
+  /** The people in each province's town in this era, 0 for a town not yet founded. Missing on an older server. */
+  towns?: number[];
+  /** Everyone living under a state in this era. */
+  people?: number;
 }
 
 /** How the countries of today came to be: eras, oldest first; the last is the present. */
@@ -620,6 +754,8 @@ export interface HistoryData {
   provinces: ProvinceRow[];
   polities: PolityRow[];
   eras: EraRow[];
+  /** The towns of the past that are gone. Missing on an older server. */
+  lost?: LostTown[];
 }
 
 export interface Manifest {
@@ -691,6 +827,37 @@ export interface ImportResult {
   warning?: string;
 }
 
+/** The street plan of one town of a region, in metres east and south of its top left corner; north is up. */
+export interface TownPlan {
+  name: string;
+  country?: string;
+  capital?: boolean;
+  port?: boolean;
+  population: number;
+  /** The town's wealth index, 100 for the world's mean; 0 when not known. */
+  wealth: number;
+  /** The side of the square the plan is drawn on, m. */
+  sizeM: number;
+  /** "stone", "palisade" or "" for an open town. */
+  walls: string;
+  wall: [number, number][][];
+  towers: [number, number][];
+  /** "sea" or "lake" when the town lies on one; shore is the outline of that water. */
+  water?: string;
+  shore: [number, number][];
+  piers: [[number, number], [number, number]][];
+  river: [number, number][];
+  riverM?: number;
+  bridges: { a: [number, number]; b: [number, number] }[];
+  market: [number, number];
+  marketM: number;
+  streets: { points: [number, number][]; outside?: boolean }[];
+  blocks: { district: string; points: [number, number][] }[];
+  places: { kind: string; name: string; x: number; y: number }[];
+  districts: Record<string, number>;
+  note: string;
+}
+
 /** A thing placed on a region's raster: x, y in its pixels. */
 interface RegionPlace {
   name: string;
@@ -715,7 +882,7 @@ export interface RegionData {
   countries: boolean;
   /** Every vertex: x, y and the discharge in m³/s. */
   rivers: { points: [number, number, number][] }[];
-  towns: (RegionPlace & { country?: string; capital?: boolean; port?: boolean; population: number })[];
+  towns: (RegionPlace & { country?: string; capital?: boolean; port?: boolean; population: number; wealth?: number })[];
   roads: [number, number][][];
   lanes: [number, number][][];
   sights: (RegionPlace & { kind: string; note: string; fine?: boolean; major?: boolean })[];
@@ -802,6 +969,8 @@ export const api = {
   /** The twelve months at the cell nearest a point of a final climate, degrees. */
   climate: (key: string, lon: number, lat: number, signal?: AbortSignal) =>
     fetch(`/api/stages/${key}/climate?lon=${lon.toFixed(3)}&lat=${lat.toFixed(3)}`, { signal }).then((r) => unwrap<ClimateChart>(r)),
+  /** The rulers of one state of the history (history stage key), the first first. */
+  reigns: (key: string, polity: number) => fetch(`/api/stages/${key}/reigns?polity=${polity}`).then((r) => unwrap<{ polity: number; name: string; reigns: Reign[] }>(r)),
   /** The flag of a country (countries stage key) or of a state of the history (history stage key), as SVG. */
   flagURL: (key: string, id: number, width = 120) => `/api/stages/${key}/flags/${id}.svg?w=${width}`,
   route: (key: string, from: number, to: number) => fetch(`/api/stages/${key}/route?from=${from}&to=${to}`).then((r) => unwrap<Route>(r)),
@@ -830,6 +999,10 @@ export const api = {
   regionHeightmapURL: (id: string) => `/api/regions/${id}/heightmap`,
   /** A region as a page for print, in one of the atlas styles. */
   regionAtlasURL: (id: string, style: 'parchment' | 'ink' | 'hex', title: string) => `/api/regions/${id}/atlas?style=${style}&title=${encodeURIComponent(title)}`,
+  /** The key to a region's hex map: a row for every numbered hex, as CSV or JSON. */
+  regionHexKeyURL: (id: string, format: 'csv' | 'json') => `/api/regions/${id}/hexkey?format=${format}`,
+  /** The street plan of town n of a region, counted as in the region's list of towns. */
+  regionTownPlan: (id: string, n: number, signal?: AbortSignal) => fetch(`/api/regions/${id}/towns/${n}/plan`, { signal }).then((r) => unwrap<TownPlan>(r)),
   regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>
     fetch(`/api/regions/${id}/probe?x=${x}&y=${y}`, { signal }).then((r) => unwrap<RegionProbe>(r)),
 

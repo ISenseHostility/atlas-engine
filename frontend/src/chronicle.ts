@@ -6,6 +6,7 @@
 import type { ChronicleData, CultureMonths, Disaster, FaithRow, HolyPlace, Lineage, Ruin, TownPast } from './api/client';
 import type { MapLabel } from './countries';
 import type { Found } from './search';
+import { MINORITY_MARK } from './tongues';
 import { formatWhole } from './ui/probe';
 
 /** The marks written before the name of a ruin and of a holy place. */
@@ -95,6 +96,8 @@ export function townPastLine(t: TownPast): string {
   const changes = t.holders.length - 1;
   if (changes > 0) parts.push(`changed hands ${changes === 1 ? 'once' : changes === 2 ? 'twice' : `${changes} times`}`);
   if (t.seatOf?.length) parts.push(`once the seat of ${t.seatOf.length > 2 ? `${t.seatOf.length} states` : t.seatOf.join(' and ')}`);
+  // A town that has seen better days: a quarter larger at its height than now.
+  if (t.peakPeople && t.people && t.peakYearsAgo && t.peakPeople >= 1.25 * t.people) parts.push(`${formatWhole(t.peakPeople)} people at its height, ${agoText(t.peakYearsAgo)}`);
   const struck = t.disasters?.length ?? 0;
   if (struck) parts.push(`${struck} ${struck === 1 ? 'disaster' : 'disasters'}`);
   if (t.holy) parts.push('a holy city');
@@ -111,9 +114,11 @@ export function relicNear(data: ChronicleData | undefined, lonDeg: number, latDe
 }
 
 /** The names of the ruins, and of the holy places where the faiths are shown, for the map. */
-export function chronicleLabels(data: ChronicleData | undefined, withRuins: boolean, withHoly: boolean): MapLabel[] {
+export function chronicleLabels(data: ChronicleData | undefined, withRuins: boolean, withHoly: boolean, withMinorities = false): MapLabel[] {
   if (!data) return [];
   const out: MapLabel[] = [];
+  // The regions where a minority lives, on the Languages layer.
+  if (withMinorities) for (const m of data.tongues?.minorities ?? []) out.push({ text: `${MINORITY_MARK} ${m.name}`, lon: m.lon, lat: m.lat, kind: 'sight', major: m.pct >= 5 });
   // A holy city is a town and has its name already; it gets its mark from a ring.
   if (withHoly) for (const p of data.holy) if (p.kind !== 'city') out.push({ text: `${HOLY_MARK} ${p.name}`, lon: p.lon, lat: p.lat, kind: 'sight', major: true });
   if (withRuins) for (const r of data.ruins) out.push({ text: `${RUIN_MARK} ${r.name}`, lon: r.lon, lat: r.lat, kind: 'sight', major: r.kind === 'seat' });
@@ -124,6 +129,7 @@ export function chronicleLabels(data: ChronicleData | undefined, withRuins: bool
 export function chronicleFound(data: ChronicleData | undefined, faiths: FaithRow[] = []): Found[] {
   if (!data) return [];
   const out: Found[] = data.ruins.map((r: Ruin) => ({ name: r.name, detail: `Ruin · ${r.note}`, lon: r.lon, lat: r.lat, span: 0, rank: 6, size: r.yearsAgo }));
+  for (const m of data.tongues?.minorities ?? []) out.push({ name: m.name, detail: `Minority region · ${m.note}`, lon: m.lon, lat: m.lat, span: 0, rank: 6, size: m.people });
   for (const p of data.holy as HolyPlace[]) {
     const faith = faiths[p.faith - 1]?.name;
     out.push({ name: p.name, detail: `Holy ${p.kind === 'city' ? 'city' : 'place'}${faith ? ` of ${faith}` : ''} · ${p.note}`, lon: p.lon, lat: p.lat, span: 0, rank: 6, size: 0 });
