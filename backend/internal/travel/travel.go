@@ -372,6 +372,11 @@ func Between(w World, from, to int) (Profile, error) {
 			}
 		}
 		mo.Closed = shut[m] >= closedShare*p.Km
+		if mo.Closed && mo.Note == "" {
+			// A pass shut by snow is the month's trouble even on a way so
+			// long that the days lost there are a small share of it.
+			mo.Note = causeSnow
+		}
 		mo.Days = math.Round(mo.Days*10) / 10
 		if mo.Days < p.Months[p.Best].Days {
 			p.Best = m

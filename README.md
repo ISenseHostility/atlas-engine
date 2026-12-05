@@ -203,6 +203,7 @@ backend/
     pipeline        Stage interface, keys, LRU cache, single-flight job runner, the presets, recipes in a query string
     stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries nature trade history faiths chronicle
     travel          a journey between two towns: the heights along it, and the days it takes in each month
+    tect            the forces on the plates: slab pull, trench suction, ridge push, drag, collision, the swell (shared by plates and drift)
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
     world           the data each stage produces
     render          fields → equirectangular PNG layers, normals, frames, preview, heightmap, the link picture
@@ -254,8 +255,8 @@ frontend/src/
 | # | Stage | Reruns when you change |
 | --- | --- | --- |
 | 1 | supercontinent | seed, land % (unless the crust lock is set), cratons, roughness, tectonic level, planet radius |
-| 2 | plates | plate counts, rift wiggle, speed range |
-| 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab pull, hotspots, island height |
+| 2 | plates | block and plate counts, rift wiggle, slab speeds, the age sea floor sinks at |
+| 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab speeds, the age sea floor sinks at, hotspots, island height |
 | 4 | surface | surface level, detail noise, coastline detail, the sketch and brush strokes |
 | 5 | sealevel | land % (or the sketch's) |
 | 6 | climate1 | axial tilt, star strength, monsoon, day length, eccentricity, perihelion |
@@ -330,6 +331,45 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | GET | `/api/regions/{id}/heightmap` | 16-bit PNG heightmap of the region, −12,000 m black, +12,000 m white |
 
 Layer responses are addressed by stage key and served `immutable`.
+
+## How the plates move
+
+Nothing aims the plates. Each one turns at the rate at which the forces on
+its edges balance the drag of the mantle under it, worked out again every
+step, so a plate changes course only when its edges do.
+
+| Force | What it does |
+| --- | --- |
+| Slab pull | Sea floor sinking at a trench drags its plate after it, at about the speed the slab sinks: 2 cm a year for new floor, 8 for floor 100 Myr old or more (the two *Slab speed* settings). This is what makes ocean plates with a long trench the fast ones |
+| Trench suction | The plate above a trench is drawn toward it at half the slab's speed, as the slab rolls back |
+| Ridge push | Young, high floor at a spreading ridge slides off it: a small push |
+| Mantle drag | Grows with the plate's area, twice as fast under continents. Plates that are mostly continent are the slow ones |
+| Collision | Two continents pressed together hold each other back. They fuse into one plate only after 25 Myr of it |
+| The swell | A wide continent blankets the mantle, which warms and swells under it over about 100 Myr; the rim of the continent slides off the swell, outward. The heat stays where the continent was and fades as slowly |
+
+The world starts with the supercontinent as **one plate**, welded from
+*Continental blocks*, and the ocean plates round it (one a giant, the rest
+falling away in size). What happens next are events, looked for every 4 Myr:
+
+- **A trench is born** where sea floor older than *Sea floor sinks after*
+  (180 Myr) lies on a plate boundary. Off a quiet coast of its own plate the
+  old floor tears loose as a new plate and starts down under the continent,
+  which is how an ocean that opened begins to close again.
+- **A continent rifts** where two parts of its plate would move apart if
+  nothing held them: pulled by trenches on opposite sides, or sliding off the
+  swell. The weld between blocks under most tension for its strength
+  stretches into a rift valley, faster over a mantle plume, and parts once it
+  has stretched far enough; one rift at a time per plate, the weak welds
+  first. A supercontinent so comes apart over 100 Myr and more, not at the
+  start. A continent of one block has no weld and never rifts.
+- **A back-arc basin opens** where a trench with an old slab retreats faster
+  than the plate above follows: the strip along the trench goes with it for
+  25 Myr, new sea floor opens behind, and the arc then rejoins its plate.
+
+The drift's statistics (in a `.planet` file's manifest, and printed by
+`planetgen`) count them: `rifts`, `trenches`, `marginsFailed`, `backArcs`.
+`planetgen -through drift -timeline 9` draws nine frames of a run side by
+side, with the plate boundaries, as `drift_timeline.png`.
 
 ## Climate
 

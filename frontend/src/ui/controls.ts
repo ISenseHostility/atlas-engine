@@ -25,7 +25,7 @@ export function decimalsFor(step: number): number {
   return dot < 0 ? 0 : text.length - dot - 1;
 }
 
-/** "Min plate speed (cm/yr)" → label and unit; "Land %" → "Land", "%". */
+/** "Slab speed, old floor (cm/yr)" → label and unit; "Land %" → "Land", "%". */
 export function splitUnit(label: string): { label: string; unit: string } {
   const bracket = /^(.*\S)\s*\(([^)]+)\)$/.exec(label);
   if (bracket) return { label: bracket[1], unit: bracket[2] };

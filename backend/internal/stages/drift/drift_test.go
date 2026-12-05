@@ -142,94 +142,114 @@ func landmasses(g *grid.Grid, crust []uint8) (pieces int, largest float64) {
 	return pieces, largest
 }
 
-// Every plate turns about a fixed pole, and the plates stage aims every
-// continent straight away from the supercontinent: all those paths meet on
-// the far side of the planet, so without reorganising the continents gather
-// there again. With it they stay apart.
-func TestContinentsDoNotGatherAgain(t *testing.T) {
+// Nothing re-aims the plates: a plate's motion follows from the forces on
+// its edges, so it changes course over a few Myr and never in step with all
+// the others. Slab-pulled ocean plates end up the fast ones and plates that
+// are mostly continent the slow ones, as on Earth.
+func TestPlatesAreDrivenByTheirEdges(t *testing.T) {
 	p := params()
-	p.ContinentalPlates = 14
-	p.CratonCount = 6
-	p.DriftSteps = 150 // 300 Myr
 	pl := upstream(t, p)
-	g := grid.Get(p.TectonicLevel)
-
-	off := p
-	off.PlateReorg = 0
-	_, gathered := landmasses(g, runDrift(t, off, pl).Crust)
-
-	d := runDrift(t, p, pl)
-	pieces, largest := landmasses(g, d.Crust)
-	t.Logf("after %v Myr: %d landmasses, largest %.0f%% of the crust (%.0f%% without reorganising); stats %+v",
-		d.Stats.TotalMyr, pieces, 100*largest, 100*gathered, d.Stats)
-	if pieces < 4 || largest > 0.5 {
-		t.Fatalf("the continents gathered again: %d landmasses, the largest holding %.0f%% of the crust", pieces, 100*largest)
+	var prev []geo.Vec3
+	var prevAlive []bool
+	worstShare, steps := 0.0, 0
+	var ocean, cont []float64
+	trace = func(s *sim, myr float64) {
+		if prev != nil {
+			jumped, n := 0, 0
+			for i := range prev {
+				if !prevAlive[i] || !s.alive[i] || s.cells[i] == 0 {
+					continue
+				}
+				n++
+				if world.CmPerYr(s.omega[i].Sub(prev[i]).Len(), s.radiusKm) > 1.5 {
+					jumped++
+				}
+			}
+			if n > 0 {
+				worstShare = math.Max(worstShare, float64(jumped)/float64(n))
+				steps++
+			}
+		}
+		prev = append(prev[:0], s.omega...)
+		prevAlive = append(prevAlive[:0], s.alive...)
+		if myr >= 60 { // once the first trenches are established
+			for _, r := range snapshot(s) {
+				switch {
+				case r.share < 0.02:
+				case r.contShare < 0.1 && r.trenchSub >= 10:
+					ocean = append(ocean, r.speed)
+				case r.contShare > 0.5 && r.share >= 0.05: // a continent, not a sliver of one
+					cont = append(cont, r.speed)
+				}
+			}
+		}
 	}
-	if gathered < largest+0.15 {
-		t.Fatalf("without reorganising the largest landmass holds %.0f%%, with it %.0f%%: the test no longer shows the regathering", 100*gathered, 100*largest)
+	defer func() { trace = nil }()
+	runDrift(t, p, pl)
+	if steps == 0 || len(ocean) == 0 || len(cont) == 0 {
+		t.Fatalf("nothing to compare: %d steps, %d ocean plates with a trench, %d continental plates", steps, len(ocean), len(cont))
+	}
+	if worstShare > 0.5 {
+		t.Fatalf("in one step %.0f%% of the plates changed course by over 1.5 cm/yr: the plates were re-aimed together", 100*worstShare)
+	}
+	mean := func(v []float64) float64 {
+		s := 0.0
+		for _, x := range v {
+			s += x
+		}
+		return s / float64(len(v))
+	}
+	mo, mc := mean(ocean), mean(cont)
+	t.Logf("ocean plates with a trench average %.1f cm/yr, continental plates %.1f cm/yr", mo, mc)
+	if mo < 1.8*mc || mo < 3 || mo > p.SpeedMax || mc > 4 {
+		t.Fatalf("ocean plates with a trench average %.1f cm/yr, continental plates %.1f cm/yr", mo, mc)
 	}
 }
 
-// A plate reorganisation rifts the oversized plates in two; the new plates
-// get rows in the plate table, and every plate id on the map has a row.
-func TestReorganisationRiftsBigPlates(t *testing.T) {
-	p := params()
-	p.ContinentalPlates, p.OceanicPlates = 2, 2
-	p.DriftSteps = 60 // 120 Myr
-	p.PlateReorg = 40
-	pl := upstream(t, p)
-	d := runDrift(t, p, pl)
-	if d.Stats.Reorgs != 2 {
-		t.Fatalf("%d reorganisations in %v Myr, want 2", d.Stats.Reorgs, d.Stats.TotalMyr)
-	}
-	if d.Stats.PlateSplits == 0 || len(d.Table) != len(pl.Table)+d.Stats.PlateSplits {
-		t.Fatalf("%d splits, plate table %d rows from %d", d.Stats.PlateSplits, len(d.Table), len(pl.Table))
-	}
-	cells := make([]int, len(d.Table))
-	for i, id := range d.Plate {
-		if int(id) >= len(d.Table) {
-			t.Fatalf("cell %d is on plate %d, past the table's %d rows", i, id, len(d.Table))
-		}
-		cells[id]++
-	}
-	for id, row := range d.Table {
-		if row.ID != id || row.Cells != cells[id] || row.Alive != (cells[id] > 0) {
-			t.Fatalf("row %d: %+v, %d cells on the map", id, row, cells[id])
-		}
-	}
-	born := 0
-	for _, row := range d.Table[len(pl.Table):] {
-		if row.Alive {
-			born++
-		}
-	}
-	if born == 0 {
-		t.Fatal("no plate born in a rift survives")
-	}
-}
-
-// Two plates that touch only slow toward a common motion; they fuse only
-// once they have pressed together for sutureMyr.
+// Two plates that touch only hold each other back; they fuse only once they
+// have pressed together for sutureMyr.
 func TestBriefContactDoesNotSuture(t *testing.T) {
 	p := params()
 	pl := upstream(t, p)
 	s := newSim(pl, p, rng.ForStage(p.MasterSeed(), "drift", 0))
 	s.omega[1] = s.omega[0] // already moving together: only the contact time is missing
-	cell := int32(0)
+	press := func(dt float64) {
+		s.tf.CollTTL[0], s.tf.CollA[0], s.tf.CollB[0], s.crushed[0] = collideMyr, 0, 1, true
+		s.feedback(dt)
+	}
 	elapsed := 0.0
 	for dt := 1.0; elapsed < sutureMyr-2*dt; elapsed += dt {
-		s.pairs = []pairEvent{{a: 0, b: 1, count: 5, cell: cell}}
-		s.feedback(dt)
+		press(dt)
 		if !s.alive[0] || !s.alive[1] {
 			t.Fatalf("plates sutured after %v Myr of contact", elapsed+dt)
 		}
 	}
 	for k := 0; k < 4; k++ {
-		s.pairs = []pairEvent{{a: 0, b: 1, count: 5, cell: cell}}
-		s.feedback(1)
+		press(1)
 	}
 	if s.alive[0] && s.alive[1] {
 		t.Fatalf("plates still apart after %v Myr pressed together", elapsed+4)
+	}
+}
+
+// A pair of plates that parts again forgets its time in contact.
+func TestPartedPlatesForgetTheirContact(t *testing.T) {
+	p := params()
+	pl := upstream(t, p)
+	s := newSim(pl, p, rng.ForStage(p.MasterSeed(), "drift", 0))
+	s.omega[1] = s.omega[0]
+	for k := 0; k < 10; k++ {
+		s.tf.CollTTL[0], s.tf.CollA[0], s.tf.CollB[0], s.crushed[0] = collideMyr, 0, 1, true
+		s.feedback(1)
+	}
+	for k := 0; k < 40; k++ { // the front runs out, then the memory of it
+		s.feedback(1)
+	}
+	if len(s.contact) != 0 {
+		t.Fatalf("contact times left after the plates parted: %v", s.contact)
+	}
+	if !s.alive[0] || !s.alive[1] {
+		t.Fatal("plates that parted were sutured")
 	}
 }
 
@@ -355,7 +375,6 @@ func TestFramesCoverTheRun(t *testing.T) {
 func TestDriftIsDeterministic(t *testing.T) {
 	p := params()
 	p.DriftSteps = 30
-	p.PlateReorg = 20 // two reorganisations, with their rifts and random headings
 	pl := upstream(t, p)
 	sum := func() [32]byte {
 		h := sha256.New()
@@ -555,7 +574,8 @@ func TestNewOceanStretchesTheMargin(t *testing.T) {
 }
 
 // Continents are not bowls: the crust far from any ocean floor stands higher
-// than the crust at the margins.
+// than the crust at the margins. Mountain belts aside: a margin with a trench
+// along it carries a range, and says nothing about the crust under it.
 func TestInteriorsStandAboveMargins(t *testing.T) {
 	_, d := defaultRun(t)
 	g := grid.Get(d.Level)
@@ -582,7 +602,7 @@ func TestInteriorsStandAboveMargins(t *testing.T) {
 	median := func(lo, hi float64) (float32, int) {
 		var v []float32
 		for i := range dist {
-			if d.Crust[i] == world.Continental && dist[i] >= lo && dist[i] < hi {
+			if d.Crust[i] == world.Continental && d.Orogeny[i] == world.OroNone && dist[i] >= lo && dist[i] < hi {
 				v = append(v, d.Elevation[i])
 			}
 		}

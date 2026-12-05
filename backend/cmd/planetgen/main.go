@@ -6,6 +6,10 @@
 // With -atlas it also draws atlas pages (see the export package):
 //
 //	go run ./cmd/planetgen -seed terra -atlas parchment,hex -paper a2 -bbox -30,-10,40,50
+//
+// With -timeline it draws the drift as a strip of frames:
+//
+//	go run ./cmd/planetgen -seed terra -through drift -layers none -timeline 9
 package main
 
 import (
@@ -49,6 +53,7 @@ func main() {
 	orient := flag.String("orient", "auto", "the atlas pages' orientation: auto, landscape or portrait")
 	bbox := flag.String("bbox", "", "the atlas pages' window: west,south,east,north in degrees (default: the whole world)")
 	hexes := flag.Int("hexes", 40, "hex columns across a hex page")
+	timeline := flag.Int("timeline", 0, "also draw this many drift frames side by side, as drift_timeline.png")
 	flag.Parse()
 
 	p := pipeline.Defaults()
@@ -105,6 +110,9 @@ func main() {
 		case *world.Drift:
 			sea = o.SeaLevel
 			fmt.Printf("drift: %+v\n", o.Stats)
+			if *timeline > 0 {
+				writeTimeline(o, *timeline, *out)
+			}
 		case *world.SeaLevel:
 			sea = o.SeaLevel
 			fmt.Printf("sealevel: %.1f m, land %.2f%%\n", o.SeaLevel, 100*o.LandFrac)
