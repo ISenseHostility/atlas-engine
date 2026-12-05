@@ -267,8 +267,16 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 	edited := base
 	edited.Edits = `{"names":{"c1":"Monora"}}`
 	for stage, k := range pipe.Keys(edited) {
-		if changed := k0[stage] != k; changed != (stage == "countries" || stage == "trade" || stage == "history" || stage == "faiths" || stage == "chronicle") {
+		if changed := k0[stage] != k; changed != (stage == "countries" || stage == "trade1" || stage == "trade" || stage == "history" || stage == "faiths" || stage == "chronicle") {
 			t.Fatalf("stage %s: key changed = %v after a hand edit", stage, changed)
+		}
+	}
+	// What the page showed when a link was copied travels with the recipe and draws nothing again.
+	seen := base
+	seen.View = "Ltides_D12_T750_C3_P12.5x-33.25"
+	for stage, k := range pipe.Keys(seen) {
+		if k0[stage] != k {
+			t.Fatalf("stage %s: the view of a link changed its key", stage)
 		}
 	}
 	settings := 0
@@ -280,7 +288,7 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 		for _, v := range []float64{spec.Min, spec.Max} {
 			k1 := pipe.Keys(with(t, base, spec.Key, v))
 			for stage := range k0 {
-				if changed := k0[stage] != k1[stage]; changed != (stage == "countries" || stage == "trade" || stage == "history" || stage == "faiths" || stage == "chronicle") {
+				if changed := k0[stage] != k1[stage]; changed != (stage == "countries" || stage == "trade1" || stage == "trade" || stage == "history" || stage == "faiths" || stage == "chronicle") {
 					t.Fatalf("stage %s: key changed = %v after setting %s to %v", stage, changed, spec.Key, v)
 				}
 			}

@@ -36,6 +36,8 @@ const (
 	DistrictCastle   = "castle"
 	DistrictTemple   = "temple"
 	DistrictSuburb   = "suburb"
+	// DistrictQuarter is the quarter of a people who are not the town's own.
+	DistrictQuarter = "quarter"
 )
 
 // Point is a place on a plan, m east and south of its top left corner.
@@ -45,6 +47,8 @@ type Point [2]float64
 type PlanBlock struct {
 	District string  `json:"district"`
 	Points   []Point `json:"points"`
+	// Old marks a block of the old town: the streets the town was founded with.
+	Old bool `json:"old,omitempty"`
 }
 
 // PlanStreet is a main street inside the walls, or the road it becomes outside.
@@ -102,6 +106,18 @@ type Plan struct {
 	Places  []PlanPlace  `json:"places"`
 	// Districts counts the blocks of each district.
 	Districts map[string]int `json:"districts"`
+	// What the chronicle knows of the town; all zero without a history.
+	// FoundedYearsAgo is when it was founded and Ancient says it stood when
+	// the history begins. OldM is how far the old town reaches from the
+	// market, m, and OldBlocks how many blocks stand in it; 0 for a town
+	// that has not outgrown the streets it began with.
+	FoundedYearsAgo int     `json:"foundedYearsAgo,omitempty"`
+	Ancient         bool    `json:"ancient,omitempty"`
+	OldM            float64 `json:"oldM,omitempty"`
+	OldBlocks       int     `json:"oldBlocks,omitempty"`
+	// Quarter is the people who have a quarter of their own in the town, ""
+	// for none.
+	Quarter string `json:"quarter,omitempty"`
 	// Note says in a sentence or two what kind of town it is.
 	Note string `json:"note"`
 }
@@ -722,12 +738,63 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 			district[i] = DistrictHomes
 		}
 	}
+	// ---- the old town and the quarter of another people --------------------------
+	// The town began with fewer people on fewer streets: the blocks that far
+	// from the market are its old town.
+	old := make([]bool, len(blocks))
+	if t.province >= 0 && (t.Ancient || t.FoundedYearsAgo > 0) {
+		pl.FoundedYearsAgo, pl.Ancient = t.FoundedYearsAgo, t.Ancient
+		share := 1.0
+		if t.firstPeople > 0 && t.firstPeople < people {
+			share = t.firstPeople / people
+		}
+		oldR := R * clamp(math.Sqrt(share), 0.32, 1.5)
+		count := 0
+		for i, b := range blocks {
+			if old[i] = b.at.len() <= oldR; old[i] {
+				count++
+			}
+		}
+		if count > 0 && count < len(blocks) {
+			pl.OldM, pl.OldBlocks = math.Round(oldR), count
+		} else {
+			clear(old)
+		}
+	}
+	if qc, share := r.quarterOf(t); qc > 0 && len(blocks) >= 8 {
+		// Its own stream of numbers, so a town without one is laid out as before.
+		qr := rand.New(rand.NewPCG(uint64(rng.Derive(r.seed, "town-quarter")), uint64(placeID(lon, lat))))
+		dir := polar(2 * math.Pi * qr.Float64())
+		for try := 0; try < 12 && ((castle && dir.dot(keepDir) > 0.3) || (sea && dir.dot(seaN) > 0.4)); try++ {
+			dir = polar(2 * math.Pi * qr.Float64())
+		}
+		centre := dir.mul(math.Min(reach(town, dir), R) * 0.72)
+		order := make([]int, 0, len(blocks))
+		for i := range blocks {
+			if d := district[i]; d == DistrictHomes || d == DistrictPoor || d == DistrictCraft {
+				order = append(order, i)
+			}
+		}
+		sort.SliceStable(order, func(a, b int) bool {
+			return blocks[order[a]].at.sub(centre).len() < blocks[order[b]].at.sub(centre).len()
+		})
+		want := min(len(order), max(2, int(math.Round(share*float64(len(blocks))))))
+		if want >= 2 {
+			var mid vec
+			for _, i := range order[:want] {
+				district[i] = DistrictQuarter
+				mid = mid.add(blocks[i].at)
+			}
+			pl.Quarter = r.countries.Cultures[qc-1].Name
+			place("quarter", pl.Quarter+" Quarter", mid.mul(1/float64(want)))
+		}
+	}
 	for i, b := range blocks {
 		pts := make([]Point, len(b.poly))
 		for k, p := range b.poly {
 			pts[k] = out(p)
 		}
-		pl.Blocks = append(pl.Blocks, PlanBlock{District: district[i], Points: pts})
+		pl.Blocks = append(pl.Blocks, PlanBlock{District: district[i], Points: pts, Old: old[i]})
 		pl.Districts[district[i]]++
 	}
 	// Houses along the roads outside the gates of a town that has outgrown its walls.
@@ -888,6 +955,22 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 	if !whole {
 		pl.Note += " The plan shows the old town; the city has long since spread far beyond it."
 	}
+	switch {
+	case pl.Ancient && pl.OldM > 0:
+		pl.Note += fmt.Sprintf(" The streets around the market are its oldest: they stood when the chronicle begins, %s years ago.", thousands(float64(pl.FoundedYearsAgo)))
+	case pl.Ancient:
+		pl.Note += fmt.Sprintf(" It stood when the chronicle begins, %s years ago.", thousands(float64(pl.FoundedYearsAgo)))
+	case pl.FoundedYearsAgo > 0 && pl.OldM > 0:
+		pl.Note += fmt.Sprintf(" It was founded about %s years ago, and the streets around the market are the ones it began with.", thousands(float64(pl.FoundedYearsAgo)))
+	case pl.FoundedYearsAgo > 0:
+		pl.Note += fmt.Sprintf(" It was founded about %s years ago.", thousands(float64(pl.FoundedYearsAgo)))
+	}
+	if t.PeakPeople > 1.25*t.Population && t.PeakYearsAgo > 0 {
+		pl.Note += fmt.Sprintf(" It has seen better days: some %s people lived here %s years ago.", thousands(t.PeakPeople), thousands(float64(t.PeakYearsAgo)))
+	}
+	if pl.Quarter != "" {
+		pl.Note += fmt.Sprintf(" The %s keep a quarter of their own, with their own speech in its streets.", pl.Quarter)
+	}
 	return pl, true
 }
 
@@ -912,4 +995,54 @@ func joinAnd(parts []string) string {
 		return strings.Join(parts, "")
 	}
 	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+}
+
+// quarterOf is the people who keep a quarter of their own in a town: one
+// whose land begins within a short ride of it, or, in a capital, a port or
+// a town of some size, the largest other people of its country. It answers
+// with their culture, 0 for none, and the share of the town's blocks that
+// are theirs.
+func (r *Region) quarterOf(t Town) (int, float64) {
+	c, ch := r.countries, r.chronicle
+	if c == nil || ch == nil || t.culture < 1 || t.culture > len(c.Cultures) {
+		return 0, 0
+	}
+	if r.Culture != nil {
+		wd := r.Size
+		rad := max(3, min(30, int(math.Round(40/r.KmPerPixel))))
+		step := max(1, rad/10)
+		count := map[int]int{}
+		all := 0
+		for dy := -rad; dy <= rad; dy += step {
+			for dx := -rad; dx <= rad; dx += step {
+				x, y := int(t.X)+dx, int(t.Y)+dy
+				if x < 0 || y < 0 || x >= wd || y >= wd || dx*dx+dy*dy > rad*rad {
+					continue
+				}
+				if u := int(r.Culture[y*wd+x]); u >= 1 && u <= len(c.Cultures) {
+					all++
+					if u != t.culture {
+						count[u]++
+					}
+				}
+			}
+		}
+		best, most := 0, 0
+		for u, n := range count {
+			if n > most || (n == most && u < best) {
+				best, most = u, n
+			}
+		}
+		if all > 0 && float64(most) >= 0.12*float64(all) {
+			return best, clamp(0.6*float64(most)/float64(all), 0.08, 0.3)
+		}
+	}
+	if (t.Capital || t.Port || t.Population >= 5000) && t.country >= 1 && t.country <= len(ch.Tongues.Countries) {
+		for _, l := range ch.Tongues.Countries[t.country-1].Languages {
+			if l.Culture != t.culture && l.Culture >= 1 && l.Culture <= len(c.Cultures) && l.Pct >= 4 {
+				return l.Culture, clamp(l.Pct/100, 0.06, 0.25)
+			}
+		}
+	}
+	return 0, 0
 }

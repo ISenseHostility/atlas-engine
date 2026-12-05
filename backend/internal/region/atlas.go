@@ -268,6 +268,18 @@ func (r *Region) Atlas(o AtlasOptions) ([]byte, error) {
 		taken = append(taken, [4]float64{px - 0.5, py - 0.5, px + 0.5, py + 0.5})
 		beside(px, py, 1, 2.1, v.Name, fmt.Sprintf(` fill="%s" font-style="italic"`, pal.ink))
 	}
+	// Ruins: a broken ring, the largest lost towns first.
+	ruins := append([]Ruin(nil), r.Ruins...)
+	sort.SliceStable(ruins, func(a, c int) bool { return ruins[a].People > ruins[c].People })
+	for k, ru := range ruins {
+		if k >= 14 {
+			break
+		}
+		px, py := atlasX+ru.X*s, atlasY+ru.Y*s
+		fmt.Fprintf(&b, `<circle cx="%s" cy="%s" r="0.8" fill="%s" stroke="%s" stroke-width="0.3" stroke-dasharray="0.7 0.5"/>`+"\n", num(px), num(py), pal.halo, pal.ink)
+		taken = append(taken, [4]float64{px - 0.9, py - 0.9, px + 0.9, py + 0.9})
+		beside(px, py, 1.3, 2.1, ru.Name, fmt.Sprintf(` fill="%s" font-style="italic" fill-opacity=".8"`, pal.ink))
+	}
 	sights := append([]Sight(nil), r.Sights...)
 	sort.SliceStable(sights, func(a, c int) bool { return sights[a].Major && !sights[c].Major })
 	for k, st := range sights {
@@ -347,6 +359,9 @@ func (r *Region) Atlas(o AtlasOptions) ([]byte, error) {
 	}
 	if len(r.Villages) > 0 {
 		key(`<circle cx="%s" cy="%s" r="0.5" transform="translate(2.5 0)" fill="`+pal.halo+`" stroke="`+pal.ink+`" stroke-width="0.25"/>`, "Village")
+	}
+	if len(r.Ruins) > 0 {
+		key(`<circle cx="%s" cy="%s" r="0.8" transform="translate(2.5 0)" fill="`+pal.halo+`" stroke="`+pal.ink+`" stroke-width="0.3" stroke-dasharray="0.7 0.5"/>`, "Ruin")
 	}
 	b.WriteString("</svg>\n")
 	return []byte(b.String()), nil
@@ -442,6 +457,8 @@ type hexCell struct {
 	relief   float64
 	farm     bool
 	onRaster bool
+	// minority is the people at the hex's middle when they are not its country's own.
+	minority string
 }
 
 // hexSheet is a region's hex map: flat-topped hexes in columns from the
@@ -540,6 +557,7 @@ func (r *Region) hexSheet(hexKm float64) *hexSheet {
 				}
 				if k == 0 && r.Country != nil {
 					cl.country = r.Country[i]
+					cl.minority = r.minorityAt(i)
 				}
 			}
 			if seen == 0 {

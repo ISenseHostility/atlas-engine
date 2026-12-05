@@ -255,9 +255,10 @@ func TestDisastersFollowTheirSetting(t *testing.T) {
 		}
 	}
 	// Disasters are part of the history now: it is written again with them,
-	// and so is all that reads it; nothing before it is.
+	// and so is all that reads it, the trade of today among it; nothing
+	// before it is, and not the trade of open borders the history reads.
 	got := keysChanged(t, "disasters", 0.9)
-	if len(got) != 3 || !got["history"] || !got["faiths"] || !got["chronicle"] {
+	if len(got) != 4 || !got["history"] || !got["faiths"] || !got["chronicle"] || !got["trade"] {
 		t.Fatalf("disasters changed the keys of %v", got)
 	}
 }

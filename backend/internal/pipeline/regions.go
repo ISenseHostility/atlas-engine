@@ -153,3 +153,25 @@ func RegionsText(regions []SavedRegion) string {
 // CanonicalRegions puts the kept regions in their canonical form. Reading
 // it a second time changes nothing.
 func CanonicalRegions(text string) string { return RegionsText(ParseRegions(text)) }
+
+// MaxViewText is the longest view a recipe carries, in bytes.
+const MaxViewText = 120
+
+// CanonicalView keeps the view a shared link carries when it is one the app
+// could have written: a few words of letters, digits, ".", "-" and "_", such
+// as "Ltides_D12_T750_C3_P12.5x-33.25". Anything else is no view: "". The
+// server does not read what it says; the page does.
+func CanonicalView(text string) string {
+	text = strings.TrimSpace(text)
+	if len(text) > MaxViewText {
+		return ""
+	}
+	for _, c := range text {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
+		default:
+			return ""
+		}
+	}
+	return text
+}

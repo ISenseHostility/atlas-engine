@@ -67,6 +67,13 @@ type GazCountry struct {
 	CapitalMeaning string
 	// More are further lines, label and text, after the ones above.
 	More [][2]string
+	// Reigns is the list of all who ruled it, the first first, a line each:
+	// "Queen Ysa III the Conqueror, House of Velm, 420 to 398 years ago:
+	// conquered Senar". Nil for a country whose rulers are not told.
+	Reigns []string
+	// Tides is a line for each of its harbours: "Velm: 3.2 m from low water
+	// to high at springs, about 1.4 m at neaps".
+	Tides []string
 }
 
 // GazClimate is the year at a capital.
@@ -214,6 +221,18 @@ func GazetteerMarkdown(g Gazetteer) []byte {
 		for _, f := range c.facts() {
 			fmt.Fprintf(&b, "- **%s:** %s\n", f[0], f[1])
 		}
+		if len(c.Tides) > 0 {
+			b.WriteString("\n**Tides at its harbours**\n\n")
+			for _, line := range c.Tides {
+				fmt.Fprintf(&b, "- %s\n", line)
+			}
+		}
+		if len(c.Reigns) > 0 {
+			fmt.Fprintf(&b, "\n**Its rulers** (%d)\n\n", len(c.Reigns))
+			for k, line := range c.Reigns {
+				fmt.Fprintf(&b, "%d. %s\n", k+1, line)
+			}
+		}
 		if cl := c.Climate; cl != nil {
 			b.WriteString("\n| Month |")
 			for m := 1; m <= 12; m++ {
@@ -321,7 +340,11 @@ dl{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;margin:0;flex:1;min
 dt{font-weight:bold;color:#5a4630}dd{margin:0}
 .chart{font:10px sans-serif;fill:#555;flex:none;background:#fff;border:1px solid #e3dccd}
 .faiths li{margin-bottom:4px}
-@media print{body{background:#fff}main{padding:0}nav ol{columns:2}}
+h3{font-size:15px;margin:14px 0 4px;color:#5a4630}
+.tides{margin:0;padding-left:20px}
+.reigns{margin-top:12px}.reigns summary{cursor:pointer;font-weight:bold;color:#5a4630}
+.reigns ol{margin:6px 0 0;padding-left:28px;font-size:14px;break-inside:auto}
+@media print{body{background:#fff}main{padding:0}nav ol{columns:2}.reigns summary{list-style:none}}
 `
 
 // GazetteerHTML writes the book as one HTML page.
@@ -354,7 +377,27 @@ func GazetteerHTML(g Gazetteer) []byte {
 		if c.Climate != nil {
 			b.WriteString(climateSVG(c.Climate))
 		}
-		b.WriteString("</div></section>\n")
+		b.WriteString("</div>")
+		if len(c.Tides) > 0 {
+			b.WriteString("<h3>Tides at its harbours</h3><ul class=\"tides\">")
+			for _, line := range c.Tides {
+				if name, rest := splitLine(line); name != "" {
+					fmt.Fprintf(&b, "<li><b>%s</b>: %s</li>", e(name), e(rest))
+				} else {
+					fmt.Fprintf(&b, "<li>%s</li>", e(line))
+				}
+			}
+			b.WriteString("</ul>")
+		}
+		if len(c.Reigns) > 0 {
+			// The whole list is long: folded away on screen, open on paper.
+			fmt.Fprintf(&b, "<details class=\"reigns\"><summary>Its rulers (%d)</summary><ol>", len(c.Reigns))
+			for _, line := range c.Reigns {
+				fmt.Fprintf(&b, "<li>%s</li>", e(line))
+			}
+			b.WriteString("</ol></details>")
+		}
+		b.WriteString("</section>\n")
 	}
 	if len(g.Faiths) > 0 {
 		b.WriteString("<section><h2>Faiths</h2><ul class=\"faiths\">")
@@ -378,6 +421,7 @@ func GazetteerHTML(g Gazetteer) []byte {
 		}
 		b.WriteString("</ul></section>\n")
 	}
-	b.WriteString("</main></body></html>\n")
+	// The folded reign lists open for the printer.
+	b.WriteString("</main><script>addEventListener('beforeprint',function(){document.querySelectorAll('details').forEach(function(d){d.open=true})})</script></body></html>\n")
 	return []byte(b.String())
 }

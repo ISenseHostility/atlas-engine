@@ -14,6 +14,9 @@ import {
   serialiseSavedRegions,
   maxRegionKm,
   probeLines,
+  ruinLine,
+  ruinsByRank,
+  regionFound,
   RegionCamera,
   regionBiomes,
   regionFrame,
@@ -212,5 +215,43 @@ describe('regions kept with the recipe', () => {
     expect(hexKmFor(100)).toBe(5);
     expect(hexKmFor(3000)).toBe(100);
     expect(hexKmFor(600)).toBe(20);
+  });
+  it('ranks the ruins and says what each was', () => {
+    const ruins = [
+      { name: 'a', kind: 'seat', yearsAgo: 900 },
+      { name: 'b', kind: 'town', yearsAgo: 350, people: 4200 },
+      { name: 'c', kind: 'mine', yearsAgo: 0, people: 800 },
+      { name: 'd', kind: 'disaster', yearsAgo: 1200 },
+    ];
+    expect(ruinsByRank(ruins).map((r) => r.name)).toEqual(['b', 'c', 'a', 'd']);
+    expect(ruinLine(ruins[1])).toBe('Lost town · 4,200 people · left 350 years ago');
+    expect(ruinLine(ruins[2])).toBe('Mining town · 800 people · left within living memory');
+    expect(ruinLine(ruins[0])).toBe('Fallen court · left 900 years ago');
+    expect(ruinLine({ kind: 'other', yearsAgo: 50 })).toBe('Ruin · left 50 years ago');
+  });
+});
+
+describe('the names of a region', () => {
+  it('lists its towns, villages, sights, ruins and names, each with its place on the raster', () => {
+    const found = regionFound({
+      towns: [{ name: 'Velm', x: 100, y: 120, country: 'Sarnia', capital: true, port: true, population: 52000 }],
+      villages: [{ name: 'Wel Tarin', x: 310, y: 44, country: 'Sarnia', population: 640 }],
+      sights: [{ name: 'Thunder Falls', x: 12, y: 300, kind: 'waterfall', note: 'falls 80 m', fine: true }],
+      ruins: [{ name: 'Old Thi', x: 200, y: 210, kind: 'town', note: '', yearsAgo: 350, people: 4200 }],
+      labels: [
+        { name: 'Velm', x: 100, y: 110, kind: 'town' },
+        { name: 'Grey Hills', x: 400, y: 400, kind: 'range' },
+      ],
+    });
+    expect(found.map((f) => `${f.name}: ${f.detail}`)).toEqual([
+      'Velm: Capital of Sarnia · port · 52,000 people',
+      'Wel Tarin: Village in Sarnia · 640 people',
+      'Thunder Falls: Waterfall · falls 80 m · found on this raster',
+      'Old Thi: Lost town · 4,200 people · left 350 years ago',
+      'Grey Hills: Range',
+    ]);
+    expect(found[1].region).toEqual([310, 44]);
+    // An older server sends neither villages nor ruins.
+    expect(regionFound({ towns: [], sights: [], labels: [] })).toEqual([]);
   });
 });

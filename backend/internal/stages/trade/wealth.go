@@ -53,8 +53,9 @@ type hop struct {
 // world's head count, pair what each country sells each other of each good
 // ([from][to*goods+good], percent of the good's world output; nil for no
 // trade) and transit what passes through each country on its way elsewhere.
+// st is the diplomacy the goods travel under.
 func enrich(out *world.Trade, co *world.Countries, g *grid.Grid, supply [][]float64, people float64,
-	pair [][]float64, transit []float64, radiusKm float64) {
+	pair [][]float64, transit []float64, radiusKm float64, st *standing) {
 	n := len(co.Table)
 	goods := len(world.TradeGoods)
 	out.Level = co.Level
@@ -131,7 +132,7 @@ func enrich(out *world.Trade, co *world.Countries, g *grid.Grid, supply [][]floa
 			port[p.Site] = true
 		}
 	}
-	carried := townTraffic(co, g, pair, radiusKm, sites, cellOf)
+	carried := townTraffic(co, g, pair, radiusKm, sites, cellOf, st)
 	traffic := make([]float64, sites)
 	busiest := 0.0
 	for s := range sites {
@@ -227,7 +228,10 @@ func enrich(out *world.Trade, co *world.Countries, g *grid.Grid, supply [][]floa
 // what passes through every town: [site*goods+good], in percent of the
 // good's world output. The two capitals at the ends count endShare of it.
 // Where no way links two capitals the goods are counted at those two alone.
-func townTraffic(co *world.Countries, g *grid.Grid, pair [][]float64, radiusKm float64, sites int, cellOf func(int) int32) []float64 {
+// Under a diplomacy no road crosses a border that a quarrel has closed, and
+// a seller's goods keep off the land of its rivals: what it still sells a
+// rival is counted at the two capitals.
+func townTraffic(co *world.Countries, g *grid.Grid, pair [][]float64, radiusKm float64, sites int, cellOf func(int) int32, st *standing) []float64 {
 	n := len(co.Table)
 	goods := len(world.TradeGoods)
 	carried := make([]float64, sites*goods)
@@ -247,9 +251,25 @@ func townTraffic(co *world.Countries, g *grid.Grid, pair [][]float64, radiusKm f
 		}
 		return k
 	}
+	// The country a cell lies in, from 0; -1 for the sea and for no one's land.
+	landOf := func(cell int32) int {
+		if id := int(co.Country[cell]); id >= 1 && id <= n {
+			return id - 1
+		}
+		return -1
+	}
+	guarded := st != nil && st.any()
 	lay := func(paths [][]int32, sea bool) {
 		for _, path := range paths {
 			for k := 1; k < len(path); k++ {
+				// A road does not cross a border that is closed.
+				if guarded && !sea {
+					if a, b := landOf(path[k-1]), landOf(path[k]); a >= 0 && b >= 0 && a != b {
+						if _, shut := st.closedOver(a, b); shut {
+							continue
+						}
+					}
+				}
 				cost := geo.Dist(g.Pos[path[k-1]], g.Pos[path[k]]) * radiusKm
 				if sea {
 					cost *= seaFactor
@@ -272,6 +292,14 @@ func townTraffic(co *world.Countries, g *grid.Grid, pair [][]float64, radiusKm f
 	town := make([]int32, len(adj)) // the site standing on a node, -1 for none
 	for k := range town {
 		town[k] = -1
+	}
+	// The country each node lies in, to keep a seller's goods off its rivals' land.
+	var land []int
+	if guarded {
+		land = make([]int, len(adj))
+		for cell, k := range node {
+			land[k] = landOf(cell)
+		}
 	}
 	for s := sites - 1; s >= 0; s-- {
 		if k, ok := node[cellOf(s)]; ok {
@@ -306,6 +334,9 @@ func townTraffic(co *world.Countries, g *grid.Grid, pair [][]float64, radiusKm f
 					continue
 				}
 				for _, e := range adj[it.Idx] {
+					if land != nil && st.rivals(i, land[e.to]) {
+						continue
+					}
 					if d := it.Key + e.cost; d < dist[e.to] {
 						dist[e.to], prev[e.to] = d, it.Idx
 						heap.Push(pq.Item{Key: d, Idx: e.to})

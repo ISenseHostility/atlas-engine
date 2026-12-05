@@ -9,6 +9,7 @@ import (
 
 	"planet/internal/geo"
 	"planet/internal/grid"
+	"planet/internal/stages/climate"
 	"planet/internal/stages/countries"
 	"planet/internal/world"
 )
@@ -65,6 +66,9 @@ const (
 	MarkRiver = "river"
 )
 
+// MarkBorder is the mark of a border crossed: its name is the country entered.
+const MarkBorder = "border"
+
 // Mark is something the way passes: a town, its highest point, a river.
 type Mark struct {
 	Km      float64 `json:"km"`
@@ -80,6 +84,56 @@ type Month struct {
 	// Closed says part of the way is all but shut.
 	Note   string `json:"note,omitempty"`
 	Closed bool   `json:"closed,omitempty"`
+	// The afternoons and the nights along the way in this month, °C: DayC
+	// and NightC are the means over the whole way, HotC the warmest afternoon
+	// and ColdC the coldest night met anywhere on it. Only where the profile
+	// says Nights.
+	DayC   float64 `json:"dayC"`
+	NightC float64 `json:"nightC"`
+	HotC   float64 `json:"hotC"`
+	ColdC  float64 `json:"coldC"`
+}
+
+// Crossing is a border the way crosses: out of one country and into another,
+// on the road or by landing from a ship.
+type Crossing struct {
+	Km float64 `json:"km"`
+	// From and To are country ids; From is 0 for a traveller who came out of
+	// land no country holds.
+	From     int     `json:"from"`
+	To       int     `json:"to"`
+	FromName string  `json:"fromName,omitempty"`
+	ToName   string  `json:"toName"`
+	Lon      float64 `json:"lon"` // degrees
+	Lat      float64 `json:"lat"`
+	// Sea says the traveller lands there from a ship.
+	Sea bool `json:"sea,omitempty"`
+	// Relation is how the country the journey began in stands to the one
+	// entered: ally, friend, neutral, tense or rival; "" for home itself and
+	// where the chronicle knows of no dealings.
+	Relation string `json:"relation,omitempty"`
+	// Disputed says the two countries quarrel over land along this border.
+	Disputed bool `json:"disputed,omitempty"`
+}
+
+// Sailing is one sea leg of the way: where the ship is boarded and how long
+// the traveller has been on the way by then, so the hour of the sailing can
+// be set by the tide at the quay.
+type Sailing struct {
+	Km float64 `json:"km"`
+	// Site is the port town's number, -1 for a harbour of no listed port.
+	Site int     `json:"site"`
+	Port string  `json:"port"`
+	Lon  float64 `json:"lon"` // the harbour, degrees
+	Lat  float64 `json:"lat"`
+	// RangeM is the tide at the harbour at springs, from low water to high;
+	// 0 where the tides are not worked out.
+	RangeM float64 `json:"rangeM"`
+	SeaKm  float64 `json:"seaKm"`
+	// FairDays is the journey as far as the quay in fair weather, and Days
+	// the same in each month; nil where the climate has no months.
+	FairDays float64   `json:"fairDays"`
+	Days     []float64 `json:"days,omitempty"`
 }
 
 // Profile is a journey between two towns.
@@ -101,6 +155,15 @@ type Profile struct {
 	Months []Month `json:"months"`
 	Best   int     `json:"best"`
 	Worst  int     `json:"worst"`
+	// Nights says the months carry the afternoons and nights along the way.
+	Nights bool `json:"nights"`
+	// Home is the country the journey begins in, 0 for none. Borders are
+	// the borders crossed, in order, and Sailings the sea legs.
+	Home     int        `json:"home"`
+	Borders  []Crossing `json:"borders"`
+	Sailings []Sailing  `json:"sailings"`
+	// Avoided are the countries the way was told to keep out of.
+	Avoided []int `json:"avoided,omitempty"`
 }
 
 // World is what a journey is read from. Nature may be nil.
@@ -111,17 +174,28 @@ type World struct {
 	Biomes    *world.Biomes
 	Hydrology *world.Hydrology
 	Nature    *world.Nature
+	// Chronicle tells how the countries stand to each other; nil when it is
+	// not written.
+	Chronicle *world.Chronicle
 	// RiverM3s is the flow from which a river is one worth marking.
 	RiverM3s float64
+	// Avoid are the ids of countries the way keeps out of, as far as it can.
+	Avoid []int
 }
 
 // Between reads the journey from one town to another, given as sites.
 func Between(w World, from, to int) (Profile, error) {
 	co := w.Countries
-	p := Profile{Samples: []Sample{}, Marks: []Mark{}}
-	route, err := countries.FindRoute(co, from, to)
+	p := Profile{Samples: []Sample{}, Marks: []Mark{}, Borders: []Crossing{}, Sailings: []Sailing{}}
+	route, err := countries.FindRouteAvoiding(co, from, to, w.Avoid)
 	if err != nil {
 		return p, err
+	}
+	p.Home = countries.SiteCountry(co, from)
+	for _, id := range w.Avoid {
+		if id >= 1 && id <= len(co.Table) && id != p.Home && id != countries.SiteCountry(co, to) {
+			p.Avoided = append(p.Avoided, id)
+		}
 	}
 	if !route.Found || route.Km <= 0 {
 		return p, nil
@@ -152,8 +226,14 @@ func Between(w World, from, to int) (Profile, error) {
 		p.Samples = append(p.Samples, s)
 		cells = append(cells, cell)
 	}
+	// The sample each sea leg starts at, by its place among the sailings.
+	boards := map[int]int{}
 	for _, leg := range route.Legs {
 		onSea := leg.Mode == countries.ModeSea
+		if onSea && len(leg.Points) >= 2 {
+			boards[max(0, len(p.Samples)-1)] = len(p.Sailings)
+			p.Sailings = append(p.Sailings, w.sailing(g, leg))
+		}
 		for k := 1; k < len(leg.Points); k++ {
 			a := geo.FromLonLat(leg.Points[k-1][0]*deg, leg.Points[k-1][1]*deg)
 			b := geo.FromLonLat(leg.Points[k][0]*deg, leg.Points[k][1]*deg)
@@ -179,6 +259,10 @@ func Between(w World, from, to int) (Profile, error) {
 			p.Samples[i].Km = math.Round(p.Samples[i].Km*route.Km/last*10) / 10
 		}
 	}
+	for at, k := range boards {
+		p.Sailings[k].Km = p.Samples[at].Km
+	}
+	p.Borders = w.crossings(p, cells)
 
 	// Heights: the climbs and the top.
 	top := 0
@@ -230,6 +314,10 @@ func Between(w World, from, to int) (Profile, error) {
 			i = nearestSample(g.Pos[cell])
 		}
 		p.Marks = append(p.Marks, Mark{Km: p.Samples[i].Km, Kind: MarkTown, Name: name, HeightM: p.Samples[i].HeightM})
+	}
+	// The borders after the towns, so a town on a border is marked first.
+	for _, b := range p.Borders {
+		p.Marks = append(p.Marks, Mark{Km: b.Km, Kind: MarkBorder, Name: b.ToName, HeightM: p.Samples[nearestKm(p.Samples, b.Km)].HeightM})
 	}
 	if p.HighestM >= topFromM && top > 0 && top < len(p.Samples)-1 {
 		name, near := "", nameWithinKm
@@ -290,7 +378,15 @@ func Between(w World, from, to int) (Profile, error) {
 			p.Marks = append(p.Marks, Mark{Km: p.Samples[f.i].Km, Kind: MarkRiver, Name: name, HeightM: p.Samples[f.i].HeightM})
 		}
 	}
-	sort.SliceStable(p.Marks, func(a, b int) bool { return p.Marks[a].Km < p.Marks[b].Km })
+	// In order along the way. A border reached at the very end comes before
+	// the town the journey ends in, so the first and the last mark are towns.
+	sort.SliceStable(p.Marks, func(a, b int) bool {
+		ma, mb := p.Marks[a], p.Marks[b]
+		if ma.Km != mb.Km {
+			return ma.Km < mb.Km
+		}
+		return ma.Km > 0 && ma.Kind == MarkBorder && mb.Kind != MarkBorder
+	})
 
 	// The days: in fair weather, and month by month.
 	cl := w.Climate
@@ -303,7 +399,26 @@ func Between(w World, from, to int) (Profile, error) {
 	for m := range lost {
 		lost[m] = map[string]float64{}
 	}
+	// The afternoons and the nights: the month's mean and half its daily
+	// swing either side of it, weighed by the km.
+	p.Nights = seasons && len(cl.Swing) == len(cl.TempMonth[0])
+	var daySum, nightSum [months]float64
+	nightKm := 0.0
+	for m := 0; m < months && p.Nights; m++ {
+		p.Months[m].HotC, p.Months[m].ColdC = math.Inf(-1), math.Inf(1)
+	}
 	for i := 1; i < len(p.Samples); i++ {
+		// A ship is boarded here: how long the way to the quay has been.
+		if k, ok := boards[i-1]; ok {
+			s := &p.Sailings[k]
+			s.FairDays = math.Round(p.FairDays*100) / 100
+			if seasons {
+				s.Days = make([]float64, months)
+				for m := range s.Days {
+					s.Days[m] = math.Round(p.Months[m].Days*100) / 100
+				}
+			}
+		}
 		a, b := p.Samples[i-1], p.Samples[i]
 		km := b.Km - a.Km
 		if km <= 0 {
@@ -324,8 +439,19 @@ func Between(w World, from, to int) (Profile, error) {
 			continue
 		}
 		cell := cells[i]
+		var swing [months]float64
+		if p.Nights {
+			swing = climate.MonthSwing(cl, cell)
+			nightKm += km
+		}
 		for m := 0; m < months; m++ {
 			temp, rain := float64(cl.TempMonth[m][cell]), math.Max(0, float64(cl.PrecipMonth[m][cell]))
+			if p.Nights {
+				day, night := temp+swing[m]/2, temp-swing[m]/2
+				daySum[m] += km * day
+				nightSum[m] += km * night
+				p.Months[m].HotC, p.Months[m].ColdC = math.Max(p.Months[m].HotC, day), math.Min(p.Months[m].ColdC, night)
+			}
 			slow, cause, closed := 1.0, causeNil, false
 			if onSea {
 				switch {
@@ -378,6 +504,12 @@ func Between(w World, from, to int) (Profile, error) {
 			mo.Note = causeSnow
 		}
 		mo.Days = math.Round(mo.Days*10) / 10
+		if p.Nights && nightKm > 0 {
+			mo.DayC, mo.NightC = math.Round(daySum[m]/nightKm*10)/10, math.Round(nightSum[m]/nightKm*10)/10
+			mo.HotC, mo.ColdC = math.Round(mo.HotC*10)/10, math.Round(mo.ColdC*10)/10
+		} else {
+			mo.HotC, mo.ColdC = 0, 0
+		}
 		if mo.Days < p.Months[p.Best].Days {
 			p.Best = m
 		}
@@ -387,4 +519,116 @@ func Between(w World, from, to int) (Profile, error) {
 	}
 	p.ClimbM, p.DropM = math.Round(p.ClimbM), math.Round(p.DropM)
 	return p, nil
+}
+
+// nearestKm is the sample nearest a distance along the way.
+func nearestKm(samples []Sample, km float64) int {
+	i := sort.Search(len(samples), func(k int) bool { return samples[k].Km >= km })
+	if i >= len(samples) {
+		return len(samples) - 1
+	}
+	if i > 0 && km-samples[i-1].Km < samples[i].Km-km {
+		return i - 1
+	}
+	return i
+}
+
+// sailing reads where a sea leg begins: the port whose harbour it leaves
+// from, and how far the tide moves there.
+func (w World) sailing(g *grid.Grid, leg countries.Leg) Sailing {
+	co := w.Countries
+	deg := math.Pi / 180
+	start := geo.FromLonLat(leg.Points[0][0]*deg, leg.Points[0][1]*deg)
+	s := Sailing{Site: -1, SeaKm: leg.Km, Lon: math.Round(leg.Points[0][0]*1000) / 1000, Lat: math.Round(leg.Points[0][1]*1000) / 1000}
+	// The harbour the lane starts at: the nearest one, within a few cells.
+	near := 3 * g.Spacing
+	cell := int32(-1)
+	for _, port := range co.Ports {
+		if d := geo.Dist(g.Pos[port.Cell], start); d < near {
+			near, cell = d, port.Cell
+			s.Site, s.Lon, s.Lat = port.Site, math.Round(port.Lon*1000)/1000, math.Round(port.Lat*1000)/1000
+		}
+	}
+	switch n := len(co.Table); {
+	case s.Site >= 0 && s.Site < n:
+		s.Port = co.Table[s.Site].CapitalName
+	case s.Site >= n && s.Site < n+len(co.Cities):
+		s.Port = co.Cities[s.Site-n].Name
+	}
+	if w.Nature != nil && cell >= 0 && int(cell) < len(w.Nature.Tide) {
+		s.RangeM = math.Round(float64(w.Nature.Tide[cell])*10) / 10
+	}
+	return s
+}
+
+// crossings finds the borders along the way: wherever the traveller stands
+// in another country than the last one stood in. A border the road runs
+// along is crossed once, not at every cell that falls on its far side, so a
+// country counts from two samples in a row, and land no country holds is no
+// border.
+func (w World) crossings(p Profile, cells []int32) []Crossing {
+	co := w.Countries
+	out := []Crossing{}
+	if len(co.Country) == 0 {
+		return out
+	}
+	// Where the sample stands: a country id, or 0 at sea and on land no country holds.
+	at := func(i int) int {
+		if p.Samples[i].Sea || int(cells[i]) >= len(co.Country) {
+			return 0
+		}
+		if id := int(co.Country[cells[i]]); id >= 1 && id <= len(co.Table) {
+			return id
+		}
+		return 0
+	}
+	name := func(id int) string {
+		if id >= 1 && id <= len(co.Table) {
+			return co.Table[id-1].Name
+		}
+		return ""
+	}
+	relation := map[[2]int]string{}
+	disputed := map[[2]int]bool{}
+	if ch := w.Chronicle; ch != nil {
+		for _, r := range ch.Diplomacy.Relations {
+			relation[[2]int{r.A, r.B}] = r.Kind
+		}
+		for _, d := range ch.Diplomacy.Disputes {
+			disputed[[2]int{min(d.Holder, d.Claimant), max(d.Holder, d.Claimant)}] = true
+		}
+	}
+	last, sailed := p.Home, false
+	n := len(p.Samples)
+	for i := 0; i < n; i++ {
+		if p.Samples[i].Sea {
+			sailed = true
+			continue
+		}
+		id := at(i)
+		if id == 0 || id == last {
+			if id == last {
+				sailed = false
+			}
+			continue
+		}
+		// It holds: the next sample on land is in it too, or the way ends here.
+		next := i + 1
+		for next < n && !p.Samples[next].Sea && at(next) == 0 {
+			next++
+		}
+		if next < n && !p.Samples[next].Sea && at(next) != id {
+			continue
+		}
+		c := Crossing{Km: p.Samples[i].Km, From: last, To: id, FromName: name(last), ToName: name(id), Lon: p.Samples[i].Lon, Lat: p.Samples[i].Lat, Sea: sailed}
+		if id != p.Home && p.Home > 0 {
+			c.Relation = relation[[2]int{min(p.Home, id), max(p.Home, id)}]
+		}
+		if last > 0 {
+			c.Disputed = disputed[[2]int{min(last, id), max(last, id)}]
+		}
+		out = append(out, c)
+		last, sailed = id, false
+	}
+	return out
 }

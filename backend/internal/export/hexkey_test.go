@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"planet/internal/world"
 )
 
 // The key to the hex map names the hexes the page numbers, and what stands in them.
@@ -78,5 +80,54 @@ func TestHexKeyMatchesTheHexMap(t *testing.T) {
 	}
 	if _, err := HexKey(nil, AtlasOptions{}); err != ErrNoWorld {
 		t.Errorf("no world: %v", err)
+	}
+}
+
+// The key names the ruin of a hex and the people of it who are not its country's own.
+func TestHexKeyRuinsAndMinorities(t *testing.T) {
+	aw := atlasWorld()
+	co := aw.Countries
+	// Land1 speaks Vethan; on Land3 a second people live, who are not its own.
+	co.Cultures = append(co.Cultures, world.CultureInfo{ID: 2, Name: "Orrish"})
+	co.Table[2].Culture = 1
+	co.Culture = make([]uint8, len(co.Country))
+	for i, c := range co.Country {
+		switch c {
+		case 1:
+			co.Culture[i] = 1
+		case 3:
+			co.Culture[i] = 2
+		}
+	}
+	aw.MinorityAt = MinorityAt(co)
+	// Two ruins on one spot, the larger second; one out at sea is still a ruin of its hex.
+	aw.Ruins = []HexNote{{Name: "Small Hold", Lon: 20, Lat: -80, People: 50}, {Name: "Great Hold", Lon: 20, Lat: -80, People: 900}, {Name: "Drowned Hall", Lon: 0, Lat: 0}}
+	rows, err := HexKey(aw, AtlasOptions{Paper: "a3", Hexes: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruins := map[string]int{}
+	minorities := map[string]int{}
+	for _, h := range rows {
+		if h.Ruin != "" {
+			ruins[h.Ruin]++
+		}
+		if h.Minority != "" {
+			minorities[h.Country+": "+h.Minority]++
+		}
+	}
+	if len(ruins) != 2 || ruins["Great Hold and 1 more"] != 1 || ruins["Drowned Hall"] != 1 {
+		t.Errorf("ruins of the key: %v", ruins)
+	}
+	if len(minorities) != 1 || minorities["Land3: Orrish"] == 0 {
+		t.Errorf("minorities of the key: %v", minorities)
+	}
+	// A world without its ruins or its cultures leaves the columns empty.
+	aw.Ruins, aw.MinorityAt = nil, MinorityAt(&world.Countries{})
+	plain, _ := HexKey(aw, AtlasOptions{Paper: "a3", Hexes: 40})
+	for _, h := range plain {
+		if h.Ruin != "" || h.Minority != "" {
+			t.Fatalf("hex %+v of a world without them", h)
+		}
 	}
 }

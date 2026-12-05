@@ -3,7 +3,8 @@
 // touching the page: where its square lies on the planet, how big it may be,
 // what its readout says, and how its view pans and zooms.
 
-import type { BiomeDef } from './api/client';
+import type { BiomeDef, RegionData } from './api/client';
+import type { Found } from './search';
 
 const RAD = Math.PI / 180;
 
@@ -331,4 +332,58 @@ export const savedRegionText = (r: SavedRegion): string => `${r.name || latLonTe
 export function hexKmFor(sizeKm: number): number {
   const nice = [1, 2, 3, 5, 6, 10, 12, 15, 20, 24, 25, 30, 40, 50, 60, 100, 120, 150, 200, 250, 300];
   return nice.find((km) => sizeKm / km <= 32) ?? nice[nice.length - 1];
+}
+
+/** A ruin of a region, as far as its rank and its line need it. */
+interface RuinLike {
+  kind: string;
+  yearsAgo: number;
+  people?: number;
+}
+
+/** What a ruin was, in a word or two. */
+const RUIN_KINDS: Record<string, string> = { town: 'Lost town', mine: 'Mining town', seat: 'Fallen court', disaster: 'Left after a disaster' };
+
+/** The ruins with the most to show first: the towns that held the most people, then the courts, then the rest; the older first among equals. */
+export function ruinsByRank<T extends RuinLike>(ruins: T[]): T[] {
+  const rank = (r: RuinLike) => (r.people ?? 0) + (r.kind === 'seat' ? 0.5 : 0);
+  return [...ruins].sort((a, b) => rank(b) - rank(a) || b.yearsAgo - a.yearsAgo);
+}
+
+/** One line about a ruin: "Lost town · 4,200 people · left 350 years ago". */
+export function ruinLine(r: RuinLike): string {
+  const parts = [RUIN_KINDS[r.kind] ?? 'Ruin'];
+  if (r.people) parts.push(`${whole(r.people)} people`);
+  parts.push(r.yearsAgo > 0 ? `left ${whole(r.yearsAgo)} years ago` : 'left within living memory');
+  return parts.join(' · ');
+}
+
+const REGION_SIGHTS: Record<string, string> = { peak: 'Summit', volcano: 'Volcano', waterfall: 'Waterfall', canyon: 'Gorge', strait: 'Strait', pass: 'Mountain pass', delta: 'River delta', lake: 'Lake', island: 'Island' };
+
+/**
+ * Every name of an open region, for Find: its towns and villages, its sights
+ * (the finer ones only this raster finds among them), its ruins and the
+ * names written across it. Each carries where it lies on the raster.
+ */
+export function regionFound(data: Pick<RegionData, 'towns' | 'villages' | 'sights' | 'ruins' | 'labels'>): Found[] {
+  const out: Found[] = [];
+  const at = (p: { x: number; y: number }): Pick<Found, 'lon' | 'lat' | 'span' | 'region'> => ({ lon: 0, lat: 0, span: 0, region: [p.x, p.y] });
+  for (const t of data.towns) {
+    const what = t.capital ? `Capital${t.country ? ` of ${t.country}` : ''}` : `Town${t.country ? ` in ${t.country}` : ''}`;
+    out.push({ name: t.name, detail: `${what}${t.port ? ' · port' : ''} · ${whole(t.population)} people`, ...at(t), rank: t.capital ? 0 : 1, size: t.population });
+  }
+  for (const v of data.villages ?? []) {
+    out.push({ name: v.name, detail: `Village${v.country ? ` in ${v.country}` : ''} · ${whole(v.population)} people`, ...at(v), rank: 3, size: v.population });
+  }
+  for (const s of data.sights) {
+    out.push({ name: s.name, detail: `${REGION_SIGHTS[s.kind] ?? 'Sight'} · ${s.note}${s.fine ? ' · found on this raster' : ''}`, ...at(s), rank: 2, size: s.major ? 1 : 0 });
+  }
+  for (const r of data.ruins ?? []) out.push({ name: r.name, detail: ruinLine(r), ...at(r), rank: 2, size: r.people ?? 0 });
+  const seen = new Set(out.map((f) => f.name));
+  for (const l of data.labels) {
+    if (seen.has(l.name)) continue;
+    seen.add(l.name);
+    out.push({ name: l.name, detail: l.kind ? l.kind[0].toUpperCase() + l.kind.slice(1) : 'Place', ...at(l), rank: 1, size: 0 });
+  }
+  return out;
 }

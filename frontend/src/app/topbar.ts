@@ -59,10 +59,17 @@ export function setupTopBar(app: App): void {
     app.run.queuePlan();
   });
   el('copy-link').addEventListener('click', async () => {
+    // The link says what is on screen now: the layer, the clock, the card and the pin.
+    app.link.capture();
     history.replaceState(null, '', recipeURL(location.pathname, params, defaults));
+    const shows = app.link.describe();
     try {
       await navigator.clipboard.writeText(location.href);
-      setStatus('Link copied. It carries the seed and every setting, and where it is pasted it shows a picture of the planet.', 'info', 7);
+      setStatus(
+        `Link copied. It carries the seed and every setting${shows ? `, and opens on what you see: ${shows}` : ''}. Where it is pasted it shows a picture of the planet.`,
+        'info',
+        shows ? 10 : 7,
+      );
     } catch {
       setStatus('Could not copy the link. It is in the address bar.', 'info', 8);
     }

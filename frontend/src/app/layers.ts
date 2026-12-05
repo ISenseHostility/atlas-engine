@@ -1,6 +1,7 @@
 import { api } from '../api/client';
 import { countriesLegend, countryColor, cultureColor, formatPeople, toHex } from '../countries';
 import { diplomacyLegend, diplomacyPalette } from '../diplomacy';
+import { eraDiplomacyLegend, eraDiplomacyPalette, eraTonguesLegend, eraTonguesPalette, unsplitThen } from '../erastate';
 import { faithColor, faithLayer, faithLegend, faithStep } from '../faiths';
 import { eraFlags, eraLegend, eraPalette, presentPalette } from '../history';
 import { MONTH_RAIN_SCALE, monthLayer, monthRainLabels } from '../months';
@@ -211,6 +212,16 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       const chronicle = manifest('chronicle');
       const data = chronicle?.chronicle?.diplomacy;
       const rows = manifest('countries')?.countries;
+      if (history && era !== null && eraURL && !scrubbing) {
+        // An era of the past: its states, coloured by the wars and the unions the history tells of them, or as seen from the state on the card.
+        mode = Mode.category;
+        catURL = eraURL;
+        const picked = app.places.card.polity;
+        palette = new Map([...eraDiplomacyPalette(history, era, picked)].map(([id, rgb]) => [id, [...rgb, 255] as RGBA]));
+        const key = eraDiplomacyLegend(history, era, picked, yearsAgo(history.eras[era].yearsAgo));
+        drawLegend = () => legend.swatches(key.title, key.items);
+        break;
+      }
       if (!data || !rows || !chronicle.layers.some((l) => l.name === 'diplomacy') || scrubbing || era !== null) {
         missing = scrubbing ? frameOnly : era !== null ? 'Diplomacy is that of today: move the timeline to the present to see it.' : 'Diplomacy appears once the chronicle is written.';
         break;
@@ -228,6 +239,22 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       const chronicle = manifest('chronicle');
       const data = chronicle?.chronicle?.tongues;
       const cultures = manifest('countries')?.cultures;
+      if (history && era !== null && cultures?.length && !scrubbing) {
+        // An era of the past: each people in the colour of the tongue it spoke then, so languages that had not yet branched off run together.
+        mode = Mode.category;
+        catURL = layerURL('countries', 'culture');
+        const years = history.eras[era].yearsAgo;
+        palette = new Map([...eraTonguesPalette(cultures, years)].map(([id, rgb]) => [id, [...rgb, 255] as RGBA]));
+        glyphs = new Map([...eraTonguesPalette(cultures, years).keys()].map((id) => [id, cyclePattern(id)]));
+        const unsplit = unsplitThen(cultures, years);
+        const title = `Languages · ${yearsAgo(years)} · ${unsplit ? `${unsplit} of today’s had not yet branched off` : 'the same languages as today'} · on the land their speakers hold today`;
+        drawLegend = () =>
+          legend.swatches(
+            title,
+            eraTonguesLegend(history, era, cultures).map((item) => ({ ...item, pattern: keyGlyph(cyclePattern(item.id)) })),
+          );
+        break;
+      }
       if (!chronicle || !data?.dialects.length || !cultures || !chronicle.layers.some((l) => l.name === 'dialect') || scrubbing || era !== null) {
         missing = scrubbing ? frameOnly : era !== null ? 'The languages are those of today: move the timeline to the present to see them.' : 'Languages and dialects appear once the chronicle is written.';
         break;
@@ -294,13 +321,13 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       break;
     }
     case 'wealth': {
-      const trade = manifest('trade');
+      const trade = app.tradeNow();
       if (!trade?.trade || !trade.layers.some((l) => l.name === 'wealth') || scrubbing) {
         missing = scrubbing ? frameOnly : 'Wealth appears once the trade has been worked out.';
         break;
       }
       mode = Mode.wealth;
-      dataURL = layerURL('trade', 'wealth');
+      dataURL = layerURL(app.tradeStage(), 'wealth');
       dataInfo = { min: 0, max: 600, log: false };
       uniforms.uRange.value.set(WEALTH_RANGE[0], WEALTH_RANGE[1]);
       const data = trade.trade;

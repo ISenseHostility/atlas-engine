@@ -23,7 +23,7 @@ export class Finder {
     const glass = h('span');
     glass.innerHTML = ICONS.search;
     this.input.type = 'text';
-    this.input.placeholder = 'Find a country, town, river, sea…';
+    this.input.placeholder = 'Find a country, town, river, ruler…';
     this.input.autocomplete = 'off';
     this.input.spellcheck = false;
     this.input.setAttribute('autocapitalize', 'off');

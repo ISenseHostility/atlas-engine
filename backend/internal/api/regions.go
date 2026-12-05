@@ -163,7 +163,12 @@ func summary(id string, r *region.Region) map[string]any {
 		"radiusKm": r.RadiusKm, "worldKm": r.WorldKm, "corners": r.Corners(), "layers": region.Layers,
 		"biomes": r.BiomeTable, "stats": r.Stats, "countries": r.Country != nil,
 		"rivers": r.Rivers, "towns": r.Towns, "roads": r.Roads, "lanes": r.Lanes, "sights": r.Sights, "labels": r.Labels,
-		"villages": r.Villages, "tracks": r.Tracks, "bridges": r.Bridges,
+		"villages": r.Villages, "tracks": r.Tracks, "bridges": r.Bridges, "ruins": r.Ruins,
+		// history says the region was cut from a world whose history is written.
+		"history": r.HasHistory(),
+	}
+	if r.Ruins == nil {
+		m["ruins"] = []region.Ruin{}
 	}
 	if r.Villages == nil {
 		m["villages"] = []region.Village{}

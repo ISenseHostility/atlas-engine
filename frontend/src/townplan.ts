@@ -14,9 +14,32 @@ export const DISTRICTS: { id: string; name: string; color: string }[] = [
   { id: 'castle', name: 'Castle', color: '#85858f' },
   { id: 'temple', name: 'Temple', color: '#e2cd7c' },
   { id: 'suburb', name: 'Outside the walls', color: '#d3bf9c' },
+  { id: 'quarter', name: 'Quarter of another people', color: '#7fae9a' },
 ];
 
 const COLOR = new Map(DISTRICTS.map((d) => [d.id, d.color]));
+/** The ground of the old town, under its blocks. */
+const OLD_GROUND = '#d9cba3';
+
+/** A colour darkened: each channel times k. */
+function darker(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (shift: number) =>
+    Math.round(((n >> shift) & 255) * k)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
+
+/** "1,200" */
+const count = (v: number): string => Math.round(v).toLocaleString('en-US');
+
+/** When a town was founded, as the chronicle has it; "" when it does not say. */
+export function planFounded(plan: Pick<TownPlan, 'foundedYearsAgo' | 'ancient'>): string {
+  const years = plan.foundedYearsAgo ?? 0;
+  if (plan.ancient) return years > 0 ? `older than the chronicle, ${count(years)} years` : 'older than the chronicle';
+  return years > 0 ? `founded ${count(years)} years ago` : '';
+}
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const num = (v: number): string => String(Math.round(v * 10) / 10);
@@ -24,7 +47,14 @@ const path = (pts: [number, number][], close = false): string => (pts.length ? `
 
 /** The key of a plan: the districts it has, in the order of the table, with how many blocks each. */
 export function planKey(plan: TownPlan): { id: string; name: string; color: string; blocks: number }[] {
-  return DISTRICTS.filter((d) => plan.districts[d.id] > 0).map((d) => ({ ...d, blocks: plan.districts[d.id] }));
+  const key = DISTRICTS.filter((d) => plan.districts[d.id] > 0).map((d) => ({
+    ...d,
+    name: d.id === 'quarter' && plan.quarter ? `${plan.quarter} quarter` : d.name,
+    blocks: plan.districts[d.id],
+  }));
+  // The old town is no district: its blocks are counted with theirs, and marked on the ground under them.
+  if (plan.oldBlocks) key.push({ id: 'old', name: 'Old town', color: OLD_GROUND, blocks: plan.oldBlocks });
+  return key;
 }
 
 /** A round length for the scale bar, about a fifth of the plan: 50, 100, 200, 500 m… */
@@ -46,6 +76,8 @@ export function planHeading(plan: TownPlan): string {
   parts.push(`${Math.round(plan.population).toLocaleString('en-US')} people`);
   if (plan.country) parts.push(plan.country);
   if (plan.wealth > 0) parts.push(`wealth ${Math.round(plan.wealth)}`);
+  const founded = planFounded(plan);
+  if (founded) parts.push(founded);
   return parts.join(' · ');
 }
 
@@ -59,9 +91,18 @@ export function townPlanSVG(plan: TownPlan): string {
   out.push(`<rect width="${num(s)}" height="${num(s)}" fill="#e8dec2"/>`);
   // The roads that leave the town.
   for (const st of plan.streets) if (st.outside) out.push(`<path d="${path(st.points)}" fill="none" stroke="#c4ae7f" stroke-width="${num(3 * u)}" stroke-linecap="round"/>`);
-  // The blocks, roofs coloured by their district.
+  // The old town: the ground the town was founded on, a shade darker, inside a dotted line.
+  if (plan.oldM && plan.oldBlocks) {
+    out.push(
+      `<circle cx="${num(plan.market[0])}" cy="${num(plan.market[1])}" r="${num(plan.oldM)}" fill="${OLD_GROUND}" stroke="#8a7648" stroke-width="${num(0.7 * u)}" stroke-dasharray="${num(0.8 * u)} ${num(2.2 * u)}" stroke-linecap="round" data-old-town=""/>`,
+    );
+  }
+  // The blocks, roofs coloured by their district; those of the old town weathered darker.
   for (const b of plan.blocks) {
-    out.push(`<path d="${path(b.points, true)}" fill="${COLOR.get(b.district) ?? '#c9a67c'}" stroke="#5c4a36" stroke-width="${num(0.45 * u)}" stroke-linejoin="round" data-district="${esc(b.district)}"/>`);
+    const roof = COLOR.get(b.district) ?? '#c9a67c';
+    out.push(
+      `<path d="${path(b.points, true)}" fill="${b.old ? darker(roof, 0.86) : roof}" stroke="${b.old ? '#3d3024' : '#5c4a36'}" stroke-width="${num((b.old ? 0.7 : 0.45) * u)}" stroke-linejoin="round" data-district="${esc(b.district)}"${b.old ? ' data-old=""' : ''}/>`,
+    );
   }
   for (const st of plan.streets) if (!st.outside) out.push(`<path d="${path(st.points)}" fill="none" stroke="#f4ecd4" stroke-width="${num(2.2 * u)}" stroke-linecap="round"/>`);
   out.push(`<circle cx="${num(plan.market[0])}" cy="${num(plan.market[1])}" r="${num(plan.marketM)}" fill="#f4ecd4" stroke="#b79f6e" stroke-width="${num(0.6 * u)}" stroke-dasharray="${num(2 * u)} ${num(1.5 * u)}"/>`);
@@ -88,7 +129,7 @@ export function townPlanSVG(plan: TownPlan): string {
   // The names.
   const font = 9 * u;
   for (const p of plan.places) {
-    const big = p.kind === 'market' || p.kind === 'keep' || p.kind === 'harbour';
+    const big = p.kind === 'market' || p.kind === 'keep' || p.kind === 'harbour' || p.kind === 'quarter';
     if (p.kind === 'gate') out.push(`<rect x="${num(p.x - 2.2 * u)}" y="${num(p.y - 2.2 * u)}" width="${num(4.4 * u)}" height="${num(4.4 * u)}" fill="#f4ecd4" stroke="#2f2822" stroke-width="${num(0.6 * u)}"/>`);
     out.push(
       `<text x="${num(p.x)}" y="${num(p.y - (p.kind === 'gate' ? 4 * u : p.kind === 'market' ? -0.35 * font : 0))}" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="${num(big ? font * 1.15 : font)}"${

@@ -22,8 +22,9 @@ import (
 	"planet/internal/stages/trade"
 )
 
-// Final is the last stage of a full generation.
-const Final = "chronicle"
+// Final is the last stage of a full generation: the trade as the diplomacy
+// of the chronicle lets it run.
+const Final = "trade"
 
 // New returns the pipeline in run order.
 func New() *pipeline.Pipeline {
@@ -42,9 +43,12 @@ func New() *pipeline.Pipeline {
 		resources.Stage{},
 		countries.Stage{},
 		nature.Stage{},
-		trade.Stage{},
+		// The trade of open borders: the history and the diplomacy read it.
+		trade.Stage{First: true},
 		history.Stage{},
 		faiths.Stage{},
 		chronicle.Stage{},
+		// And the trade of today, which reads the diplomacy back.
+		trade.Stage{},
 	)
 }

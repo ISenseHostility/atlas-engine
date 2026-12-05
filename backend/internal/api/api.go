@@ -37,9 +37,9 @@ import (
 	"planet/internal/stages/biomes"
 	"planet/internal/stages/climate"
 	"planet/internal/stages/countries"
-	"planet/internal/travel"
 	"planet/internal/stages/habitability"
 	"planet/internal/stages/sealevel"
+	"planet/internal/travel"
 	"planet/internal/world"
 )
 
@@ -542,13 +542,36 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "from and to must be town numbers")
 		return
 	}
-	found, err := countries.FindRoute(c, from, to)
+	avoid, ok := avoidList(w, r)
+	if !ok {
+		return
+	}
+	found, err := countries.FindRouteAvoiding(c, from, to, avoid)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	w.Header().Set("Cache-Control", immutable)
 	writeJSON(w, found)
+}
+
+// avoidList reads the countries a way is to keep out of: avoid=3,17, by id.
+// Nothing for no such argument.
+func avoidList(w http.ResponseWriter, r *http.Request) ([]int, bool) {
+	text := r.URL.Query().Get("avoid")
+	if text == "" {
+		return nil, true
+	}
+	var ids []int
+	for _, part := range strings.Split(text, ",") {
+		id, err := strconv.Atoi(strings.TrimSpace(part))
+		if err != nil || id < 1 || id > world.MaxCountries || len(ids) >= world.MaxCountries {
+			writeErr(w, http.StatusBadRequest, "avoid must be country ids with commas between them")
+			return nil, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, true
 }
 
 // profile answers a journey between two towns: the heights along the way,
@@ -579,7 +602,13 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}
-	tw := travel.World{Countries: c, RiverM3s: e.Params.RiverThreshold}
+	avoid, ok := avoidList(w, r)
+	if !ok {
+		return
+	}
+	tw := travel.World{Countries: c, RiverM3s: e.Params.RiverThreshold, Avoid: avoid}
+	// How the countries stand to each other, where the chronicle is written.
+	tw.Chronicle, _ = get("chronicle").(*world.Chronicle)
 	tw.Erosion, _ = get("erosion").(*world.Erosion)
 	tw.Climate, _ = get("climate").(*world.Climate)
 	tw.Biomes, _ = get("biomes").(*world.Biomes)
@@ -828,6 +857,26 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	aw := export.NewAtlasWorld(p.Seed, er, hy, bi, co)
+	// A thematic page is coloured by the chronicle or the climate of the same world.
+	switch o.Style {
+	case export.StyleDiplomacy, export.StyleLanguages:
+		ch, _ := need("chronicle").(*world.Chronicle)
+		if o.Style == export.StyleDiplomacy {
+			aw.Theme = export.DiplomacyTheme(co, ch)
+		} else {
+			aw.Theme = export.LanguagesTheme(co, ch)
+		}
+		if aw.Theme == nil {
+			writeErr(w, http.StatusConflict, "this page is drawn from the chronicle, which this world does not have: generate it through to the end, then print")
+			return
+		}
+	case export.StyleSwing:
+		cl, _ := need("climate").(*world.Climate)
+		if aw.Theme = export.SwingTheme(cl); aw.Theme == nil {
+			writeErr(w, http.StatusConflict, "this climate does not know the daily swing")
+			return
+		}
+	}
 	if o.Flags {
 		lands := heraldry.CountryLands(co, bi)
 		aw.Flags = make([]string, len(co.Table))

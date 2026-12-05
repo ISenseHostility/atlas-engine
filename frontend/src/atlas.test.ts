@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atlasFileName, atlasURL, describeBounds, hexKeyURL, pageSizeMm, pixelSize, visibleBounds, type AtlasOptions } from './atlas';
+import { atlasFileName, atlasURL, describeBounds, hexKeyURL, isThematic, pageSizeMm, pixelSize, visibleBounds, type AtlasOptions } from './atlas';
 
 const RAD = Math.PI / 180;
 
@@ -74,6 +74,14 @@ describe('atlas options', () => {
     expect(plain.searchParams.has('bbox')).toBe(false);
     expect(plain.searchParams.has('hexes')).toBe(false);
     expect(plain.searchParams.has('title')).toBe(false);
+  });
+
+  it('asks for the thematic pages by their style', () => {
+    const swing = new URL(atlasURL('k1', { ...o, style: 'swing' }), 'http://x');
+    expect(swing.searchParams.get('style')).toBe('swing');
+    expect(swing.searchParams.has('hexes')).toBe(false);
+    expect((['parchment', 'ink', 'hex', 'diplomacy', 'languages', 'swing'] as const).filter(isThematic)).toEqual(['diplomacy', 'languages', 'swing']);
+    expect(atlasFileName('vesper', { ...o, style: 'languages' }, 'svg')).toBe('vesper-languages-a2.svg');
   });
 
   it('asks for the key to the same hexes as the page', () => {

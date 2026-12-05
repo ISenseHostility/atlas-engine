@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CityRow, CountryRow, CultureRow, DepositRow, FeatureRow, SightRow } from './api/client';
-import { buildIndex, fold, matchScore, scaleFor, search } from './search';
+import type { CityRow, CountryRow, CultureRow, DepositRow, FeatureRow, HistoryData, SightRow } from './api/client';
+import { buildIndex, fold, historyFound, matchScore, scaleFor, search } from './search';
 
 const country = (id: number, name: string, capital: string, extra: Partial<CountryRow> = {}): CountryRow => ({
   id,
@@ -144,5 +144,49 @@ describe('the scale a found place is shown at', () => {
     expect(scaleFor(0, 800, 600)).toBe(14);
     expect(scaleFor(30, 800, 600)).toBeCloseTo(10);
     expect(scaleFor(0.5, 800, 600)).toBe(40);
+  });
+});
+
+describe('what the history adds to the names', () => {
+  const country = (id: number, name: string): CountryRow => ({ id, name, capital: `${name} Town`, lon: id * 10, lat: 5, labelLon: id * 10 + 1, labelLat: 6, areaKm2: 1000, habitability: 0.5, color: 0, population: 1000 * id, capitalPopulation: 100, culture: 1 });
+  const st = (id: number, polity: number, capital: number, ruler: string) => ({ id, polity, capital, labelLon: 0, labelLat: 0, areaKm2: 1, people: 1, provinces: 1, ruler });
+  const history: HistoryData = {
+    stepYears: 50,
+    provinces: [
+      { name: 'Ostra Town', lon: 10, lat: 5, country: 1, culture: 1, areaKm2: 1, people: 1, settled: 0 },
+      { name: 'Kor Hold', lon: 12, lat: 25, country: 1, culture: 1, areaKm2: 1, people: 1, settled: 0 },
+    ],
+    polities: [
+      { id: 1, name: 'Ostra', culture: 1, color: 0, country: 1, from: 2, to: 2, ruler: 'Queen Ysa III', house: 'House of Ost', reigns: 4 },
+      { id: 2, name: 'Velm', culture: 1, color: 1, country: 2, from: 2, to: 2, ruler: 'King Tarn', house: 'House of Ost' },
+      { id: 3, name: 'Empire of Kor', culture: 1, color: 2, country: 0, from: 0, to: 1, ruler: 'Emperor Kor II' },
+    ],
+    eras: [
+      { yearsAgo: 100, states: [st(1, 3, 1, 'Emperor Kor I')], events: null },
+      { yearsAgo: 50, states: [st(1, 3, 1, 'Emperor Kor II'), st(2, 1, 0, 'Queen Ysa III')], events: null },
+      { yearsAgo: 0, states: [st(1, 1, 0, 'Queen Ysa III'), st(2, 2, 0, 'King Tarn')], events: null },
+    ],
+    lost: [{ name: 'Old Mine', lon: 11, lat: 24, province: 1, from: 0, to: 1, peak: 2400, cause: 'mine', what: 'silver' }],
+  };
+  const found = historyFound(history, [country(1, 'Ostra'), country(2, 'Velm')]);
+  const of = (name: string) => found.filter((f) => f.name === name);
+
+  it('finds who rules today and the house they are of', () => {
+    expect(of('Queen Ysa III')).toEqual([{ name: 'Queen Ysa III', detail: 'Ruler of Ostra · House of Ost', lon: 10, lat: 5, span: 0, country: 1, rank: 5, size: 1000 }]);
+    expect(of('House of Ost')).toMatchObject([{ detail: 'Ruling house of Ostra, Velm', country: 1 }]);
+  });
+  it('finds the rulers of the past, with the era to turn the timeline to', () => {
+    expect(of('Emperor Kor I')).toMatchObject([{ detail: 'Ruled Empire of Kor · 100 years ago', era: 0, polity: 3, lon: 12, lat: 25 }]);
+    // The last ruler of a state that is gone is told of in the era it last stood.
+    expect(of('Emperor Kor II')).toMatchObject([{ detail: 'Ruled Empire of Kor · 50 years ago', era: 1, polity: 3 }]);
+  });
+  it('finds the towns that are gone', () => {
+    expect(of('Old Mine')).toMatchObject([{ detail: 'Lost town · stood 100 to 50 years ago · 2,400 people at its height · its silver ran out', era: 1, lon: 11, lat: 24 }]);
+  });
+  it('ranks a ruler of today before one of the past, and has nothing without a history', () => {
+    expect(search(found, 'emperor').map((f) => f.name)).toEqual(['Emperor Kor II', 'Emperor Kor I']);
+    expect(search([...found, { ...of('Emperor Kor I')[0], name: 'Queen Ysa I' }], 'queen ysa')[0].detail).toBe('Ruler of Ostra · House of Ost');
+    expect(historyFound(undefined)).toEqual([]);
+    expect(historyFound({ ...history, lost: undefined, polities: history.polities.map(({ ruler: _r, house: _h, ...p }) => p), eras: history.eras.map((e) => ({ ...e, states: e.states.map(({ ruler: _r, ...s }) => s) })) }, [country(1, 'Ostra')])).toEqual([]);
   });
 });

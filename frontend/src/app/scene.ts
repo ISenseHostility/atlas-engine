@@ -152,8 +152,9 @@ export function createScene(app: App): Scene {
     } else {
       laneOverlay.clear();
     }
-    const trade = world.manifests.get('trade');
-    if (view.trade && finished && !past && trade?.trade && trade.goods) tradeOverlay.build(trade.trade.links, trade.goods, proj, resolution);
+    const trade = app.tradeNow();
+    // The routes, and across them the roads a quarrel over land has closed.
+    if (view.trade && finished && !past && trade?.trade && trade.goods) tradeOverlay.build(trade.trade.links, trade.goods, proj, resolution, trade.trade.closed ?? []);
     else tradeOverlay.clear();
     const moves = view.layer === 'culture' && finished && !past && political?.cultures ? migrations(political.cultures) : [];
     if (moves.length) migrationOverlay.build(moves.map((m) => ({ from: m.from, to: m.to, color: toHex(cultureColor(m.culture)) })), proj, resolution);

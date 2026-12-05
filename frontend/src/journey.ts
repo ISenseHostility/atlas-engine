@@ -1,8 +1,12 @@
 // A journey between two towns: the heights along the way as a picture, and
 // how long it takes in each month. Free of rendering, so it can be tested.
 
-import type { JourneyProfile } from './api/client';
+import type { BorderCrossing, Calendar, JourneyProfile } from './api/client';
+import { clockText } from './daytime';
+import { RELATION_COLOR } from './diplomacy';
+import { toHex } from './countries';
 import { formatKm } from './measure';
+import { nextHighWater } from './moons';
 import { formatWhole } from './ui/probe';
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
@@ -95,6 +99,13 @@ export function profileSVG(p: JourneyProfile, width = 260, height = 96): string 
     const px = x(m.km);
     if (m.kind === 'river') {
       parts.push(`<line x1="${f(px)}" x2="${f(px)}" y1="${f(y(m.h))}" y2="${f(y(0))}" stroke="#5aa9e6" stroke-width="1.2"><title>${esc(m.name ? `The ${m.name}` : 'A river')} · ${formatKm(m.km)}</title></line>`);
+    } else if (m.kind === 'border') {
+      // A border crossed: a dashed line the whole height, in the colour of how the two countries stand.
+      const b = (p.borders ?? []).find((c) => c.km === m.km && c.toName === m.name);
+      const colour = b?.relation ? toHex(RELATION_COLOR[b.relation]) : '#b9b4a6';
+      parts.push(
+        `<line data-border="${esc(b?.relation ?? '')}" x1="${f(px)}" x2="${f(px)}" y1="${f(top)}" y2="${f(y(0))}" stroke="${colour}" stroke-width="1" stroke-dasharray="2 2"><title>${esc(b ? borderText(b) : `Into ${m.name}`)} · ${formatKm(m.km)}</title></line>`,
+      );
     } else if (m.kind === 'top') {
       parts.push(`<path d="M${f(px - 3)},${f(y(m.h) - 2)} L${f(px)},${f(y(m.h) - 7)} L${f(px + 3)},${f(y(m.h) - 2)} Z" fill="#f3a73b"><title>${esc(m.name || 'The highest point')} · ${formatWhole(m.h)} m</title></path>`);
     } else {
@@ -127,7 +138,8 @@ export function seasonSVG(p: JourneyProfile, width = 260, height = 64): string {
     const bar = (hgt * m.days) / most;
     const colour = m.note ? (HINDRANCE_COLOR[m.note] ?? '#95a2b4') : '#7fbf7a';
     const why = m.note ? ` · ${HINDRANCE[m.note] ?? m.note}${m.closed ? ', all but shut' : ''}` : '';
-    parts.push(`<rect x="${f(left + i * col + col * 0.16)}" y="${f(top + hgt - bar)}" width="${f(col * 0.68)}" height="${f(bar)}" fill="${colour}"${m.closed ? ' fill-opacity="0.55"' : ''}><title>${esc(`Month ${i + 1}: ${daysText(m.days)}${why}`)}</title></rect>`);
+    const air = p.nights && m.dayC !== undefined && m.nightC !== undefined ? ` · ${degrees(m.dayC)} by day, ${degrees(m.nightC)} at night` : '';
+    parts.push(`<rect x="${f(left + i * col + col * 0.16)}" y="${f(top + hgt - bar)}" width="${f(col * 0.68)}" height="${f(bar)}" fill="${colour}"${m.closed ? ' fill-opacity="0.55"' : ''}><title>${esc(`Month ${i + 1}: ${daysText(m.days)}${why}${air}`)}</title></rect>`);
   });
   const text = (px: number, py: number, s: string, anchor: string) =>
     `<text x="${f(px)}" y="${f(py)}" font-size="8" fill="#95a2b4" text-anchor="${anchor}" font-family="Inter Variable, system-ui, sans-serif">${esc(s)}</text>`;
@@ -135,4 +147,125 @@ export function seasonSVG(p: JourneyProfile, width = 260, height = 64): string {
   for (const i of [0, 3, 6, 9]) parts.push(text(left + (i + 0.5) * col, height - 3, String(i + 1), 'middle'));
   parts.push('</svg>');
   return parts.join('');
+}
+
+// ---- the journey on the clock ---------------------------------------------------
+
+const degrees = (v: number): string => `${Math.round(v) < 0 ? '−' : ''}${Math.abs(Math.round(v))} °C`;
+
+/** The month of the year a day of the clock falls in, 0 to 11: the clock's first day is the northern spring equinox. */
+export function monthOfDay(calendar: Pick<Calendar, 'yearDays'> | undefined, day: number): number {
+  const year = calendar && calendar.yearDays > 0 ? calendar.yearDays : 360;
+  const into = (((day % year) + year) % year) / year;
+  return Math.min(11, Math.floor(into * 12));
+}
+
+/** When a traveller sets out: the clock, the month, and the sky the tides follow. */
+export interface JourneyNow {
+  /** The moons the tides follow; without it no sailing waits for the water. */
+  calendar?: Calendar;
+  /** The clock, in days at longitude 0. */
+  time: number;
+  /** The month the traveller sets out in, 0 to 11. */
+  month: number;
+  /** The hours of the planet's day. */
+  dayHours: number;
+}
+
+/** A sea leg as the clock has it: when the traveller reaches the quay and when the ship sails. Times are days at longitude 0. */
+export interface SailingPlan {
+  port: string;
+  reach: number;
+  sail: number;
+  /** The harbour's own day, from 0, and the hour of it as a share of the day, when the ship sails. */
+  day: number;
+  local: number;
+  /** The water the ship sails on, metres above the lowest low water; null where the tide is not waited for. */
+  highM: number | null;
+}
+
+/** The least tide a ship waits for, metres at springs: below it the water hardly moves. */
+const TIDE_WORTH_WAITING = 0.15;
+
+/**
+ * Every sea leg of a journey begun now: the ship leaves on the first high
+ * water after the traveller reaches the quay, and the wait at one harbour
+ * makes the traveller later at the next.
+ */
+export function sailingPlans(p: JourneyProfile, now: JourneyNow): SailingPlan[] {
+  let waited = 0;
+  return (p.sailings ?? []).map((s) => {
+    const reach = now.time + (s.days?.[now.month] ?? s.fairDays) + waited;
+    const high = now.calendar && s.rangeM >= TIDE_WORTH_WAITING ? nextHighWater(now.calendar, { site: s.site, lon: s.lon, rangeM: s.rangeM }, reach) : null;
+    const sail = high ? high.time : reach;
+    waited += sail - reach;
+    // The harbour's own clock: east of longitude 0 it runs ahead.
+    const own = sail + s.lon / 360;
+    return { port: s.port, reach, sail, day: Math.floor(own), local: own - Math.floor(own), highM: high ? high.m : null };
+  });
+}
+
+const hoursText = (days: number, dayHours: number): string => {
+  const hours = Math.round(days * (dayHours > 0 ? dayHours : 24));
+  return hours < 1 ? 'under an hour' : `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+};
+
+/** "into Venis, a rival · the border is disputed": one border crossed, in words. */
+export function borderText(b: BorderCrossing): string {
+  const words: Record<string, string> = { ally: 'an ally', friend: 'on good terms', neutral: 'neutral', tense: 'tense', rival: 'a rival' };
+  const how = words[b.relation ?? ''] ?? '';
+  return `${b.sea ? 'Lands in' : 'Into'} ${b.toName}${how ? `, ${how}` : ''}${b.disputed ? ' · the border is disputed' : ''}`;
+}
+
+/** The borders a traveller might rather go round: into a rival's land or a tense neighbour's, or over a disputed border; each country once. */
+export function uneasyBorders(p: JourneyProfile): BorderCrossing[] {
+  const last = p.borders?.length ? p.borders[p.borders.length - 1].to : 0;
+  const seen = new Set<number>();
+  return (p.borders ?? []).filter((b) => {
+    if (!(b.relation === 'rival' || b.relation === 'tense' || b.disputed)) return false;
+    // Home and the country the journey ends in cannot be gone round.
+    if (b.to === p.home || b.to === last || seen.has(b.to)) return false;
+    seen.add(b.to);
+    return true;
+  });
+}
+
+/**
+ * The ruler's rows for a journey begun now: how long it takes in this month
+ * with the waits for the tide, the afternoons and nights on the way, every
+ * sailing, and the borders crossed. countryName names a country by id.
+ */
+export function nowRows(p: JourneyProfile, now: JourneyNow, countryName: (id: number) => string = () => ''): [string, string, string][] {
+  const rows: [string, string, string][] = [];
+  const plans = sailingPlans(p, now);
+  const month = p.months?.length === 12 ? p.months[now.month] : null;
+  const waited = plans.reduce((sum, s) => sum + (s.sail - s.reach), 0);
+  if (month) {
+    const wait = waited * now.dayHours >= 1 ? ` · ${hoursText(waited, now.dayHours)} of it waiting for the tide` : '';
+    rows.push(['Setting out now', daysText(month.days + waited), `${monthWords(now.month)}${wait}`]);
+    if (p.nights && month.dayC !== undefined && month.nightC !== undefined) {
+      const ends = [month.coldC !== undefined ? `coldest night ${degrees(month.coldC)}` : '', month.hotC !== undefined ? `warmest afternoon ${degrees(month.hotC)}` : ''].filter(Boolean).join(' · ');
+      rows.push(['On the way', `${degrees(month.dayC)} by day, ${degrees(month.nightC)} at night`, ends]);
+    }
+  }
+  plans.forEach((s) => {
+    const when = `day ${s.day + 1} at ${clockText(s.local, now.dayHours)}`;
+    const wait = s.sail - s.reach;
+    const note =
+      s.highM === null
+        ? now.calendar
+          ? 'as soon as the ship is loaded: the water hardly moves here'
+          : 'as soon as the ship is loaded'
+        : `on the high water, ${s.highM.toFixed(1)} m · ${hoursText(wait, now.dayHours)} after reaching the quay · the harbour’s own clock`;
+    rows.push([s.port ? `Sails from ${s.port}` : 'Puts to sea', when, note]);
+  });
+  const borders = p.borders ?? [];
+  if (borders.length) {
+    const uneasy = borders.filter((b) => b.relation === 'rival' || b.relation === 'tense' || b.disputed).length;
+    const value = `${borders.length} crossed${uneasy ? `, ${uneasy} uneasy` : ''}`;
+    rows.push([borders.length === 1 ? 'Border' : 'Borders', value, borders.map(borderText).join(' · ')]);
+  }
+  const kept = (p.avoided ?? []).map(countryName).filter(Boolean);
+  if (kept.length) rows.push(['Keeping out of', kept.join(', '), 'the way goes round']);
+  return rows;
 }

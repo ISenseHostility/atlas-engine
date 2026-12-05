@@ -65,6 +65,18 @@ describe('the chronicle', () => {
     expect(chronicleLabels(undefined, true, true)).toEqual([]);
     const found = chronicleFound(data, [{ name: 'the Rite' } as never]);
     expect(found.map((f) => f.detail)).toEqual(['Ruin · The first Thi.', 'Holy city of the Rite · Where the Rite was first preached.', 'Holy place of the Rite · The holy mountain of the Rite.']);
+    // A dialect is found in the country that speaks it; the standard speech is the language itself.
+    const tongues = {
+      countries: [],
+      minorities: [],
+      dialects: [
+        { id: 1, culture: 1, country: 1, name: 'Sarnian', speakers: 9000, standard: true, words: [], note: '' },
+        { id: 2, culture: 1, country: 2, name: 'Hill Sarnian', speakers: 4200, words: [{ means: 'river', standard: 'vel', local: 'wel' }], note: '' },
+      ],
+    };
+    const homes = [{ id: 2, name: 'Aban', labelLon: 30, labelLat: 12 }] as never;
+    const spoken = chronicleFound({ ...data, ruins: [], holy: [], tongues } as never, [], homes, [{ id: 1, name: 'Sarnian' }] as never);
+    expect(spoken).toEqual([{ name: 'Hill Sarnian', detail: 'Dialect of Sarnian · spoken in Aban by 4,200 · “wel” for river', lon: 30, lat: 12, span: 0, country: 2, rank: 5, size: 4200 }]);
   });
   it('names the months of a people', () => {
     expect(monthsOf(data, 1)?.names).toHaveLength(2);

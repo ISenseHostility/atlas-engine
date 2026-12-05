@@ -76,7 +76,40 @@ func siteCell(out *world.Countries, site int) int32 {
 // the roads and the sea lanes. A lane begins and ends at a harbour, and a
 // spur of road links each harbour to its town.
 func FindRoute(out *world.Countries, from, to int) (Route, error) {
+	return FindRouteAvoiding(out, from, to, nil)
+}
+
+// SiteCountry is the country a site lies in, 0 for none or for no such site.
+func SiteCountry(out *world.Countries, site int) int {
+	n := len(out.Table)
+	switch {
+	case site >= 0 && site < n:
+		return out.Table[site].ID
+	case site >= n && site < n+len(out.Cities):
+		return out.Cities[site-n].Country
+	}
+	return 0
+}
+
+// FindRouteAvoiding is FindRoute for a traveller who keeps out of some
+// countries: no step of the way is on the land of a country in avoid, by
+// id. The countries the two towns lie in are never avoided. With nothing to
+// avoid it is FindRoute.
+func FindRouteAvoiding(out *world.Countries, from, to int, avoid []int) (Route, error) {
 	a, b := siteCell(out, from), siteCell(out, to)
+	var shut map[uint8]bool
+	for _, id := range avoid {
+		if id < 1 || id >= int(world.CountryUnclaimed) || id == SiteCountry(out, from) || id == SiteCountry(out, to) {
+			continue
+		}
+		if shut == nil {
+			shut = map[uint8]bool{}
+		}
+		shut[uint8(id)] = true
+	}
+	closed := func(c int32) bool {
+		return shut != nil && int(c) < len(out.Country) && shut[out.Country[c]]
+	}
 	if a < 0 || b < 0 {
 		return Route{}, fmt.Errorf("there are %d towns; %d and %d are not both among them", Sites(out), from, to)
 	}
@@ -129,6 +162,9 @@ func FindRoute(out *world.Countries, from, to int) (Route, error) {
 			break
 		}
 		for _, e := range net[it.Idx] {
+			if closed(e.to) {
+				continue
+			}
 			d := it.Key + e.km
 			if old, seen := dist[e.to]; !seen || d < old {
 				dist[e.to], prev[e.to] = d, step{it.Idx, e.km, e.sea}

@@ -13,6 +13,7 @@ import { relicNear, townPastLine, townPastNear } from '../chronicle';
 import { localTime, localTimeText } from '../daytime';
 import { skyText } from '../moons';
 import { diplomacyReadout } from '../diplomacy';
+import { eraDiplomacyReadout, eraTongueReadout } from '../erastate';
 import { noteNear } from '../notes';
 import { formatWhole, Probe } from '../ui/probe';
 import type { App } from './app';
@@ -195,8 +196,12 @@ export function createProbe(app: App): ProbeReadout {
     const past = era !== null ? historyNow() : undefined;
     if (state.probeData.country && height >= 0 && past) {
       // The layer read is that of the era: its states, and their seats.
-      const text = eraReadout(past, era!, sampleCategory(state.probeData.country, lon, lat));
+      const stateId = sampleCategory(state.probeData.country, lon, lat);
+      const text = eraReadout(past, era!, stateId);
       if (text) rows.push(['State', text]);
+      // On the Diplomacy layer: how the state stood then, or how it stood to the one on the card.
+      const stood = view.layer === 'diplomacy' ? eraDiplomacyReadout(past, era!, stateId, app.places.card.polity) : null;
+      if (stood) rows.push(['Diplomacy', stood]);
       // The seat or the town of the time, at its size then.
       const place = placeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, eraRows(past, era!), eraTowns(past, era!));
       if (place) rows.push(place.includes(' · capital of ') ? ['Seat', place.replace(/ · capital of /, ' · seat of ')] : ['Town', place]);
@@ -210,7 +215,11 @@ export function createProbe(app: App): ProbeReadout {
       const townPast = place ? townPastNear(world.manifests.get('chronicle')?.chronicle, (lon * 180) / Math.PI, (lat * 180) / Math.PI) : null;
       if (townPast) rows.push(['Past', townPastLine(townPast)]);
     }
-    if (state.probeData.culture && height >= 0) {
+    if (state.probeData.culture && height >= 0 && view.layer === 'languages' && past) {
+      // The tongue the people of this land spoke in the era shown.
+      const line = eraTongueReadout(world.manifests.get('countries')?.cultures ?? [], sampleCategory(state.probeData.culture, lon, lat), past.eras[era!].yearsAgo);
+      if (line) rows.push(['Language', line]);
+    } else if (state.probeData.culture && height >= 0) {
       const id = sampleCategory(state.probeData.culture, lon, lat);
       const culture = world.manifests.get('countries')?.cultures?.find((c) => c.id === id);
       rows.push(['Culture', culture ? `${culture.name} · ${formatPeople(culture.speakers)} speakers` : 'none']);
@@ -248,7 +257,7 @@ export function createProbe(app: App): ProbeReadout {
       if (range >= 0.15) rows.push(['Tide', `${tideText(range)} from low water to high`]);
     }
     if (state.probeData.wealth && height >= 0) {
-      const trade = world.manifests.get('trade');
+      const trade = app.tradeNow();
       const index = sampleScalar(state.probeData.wealth, lon, lat);
       if (index >= 1) rows.push(['Wealth', `${wealthText(index)} · the world’s mean is 100`]);
       const town = townTradeNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, trade?.trade?.towns, trade?.goods ?? []);

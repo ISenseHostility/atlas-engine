@@ -309,20 +309,52 @@ func (r *Region) placeWorld(w World) {
 		}
 		return math.Round(w.Trade.Towns[site].Wealth)
 	}
+	// What the chronicle tells of a town, by the cell it stands on.
+	province := map[int32]int{}
+	if w.History != nil {
+		for k, p := range w.History.Provinces {
+			province[p.Town] = k
+		}
+	}
+	past := func(t *Town, cell int32) {
+		t.province = -1
+		k, ok := province[cell]
+		if !ok || w.Chronicle == nil || k >= len(w.Chronicle.Towns) {
+			return
+		}
+		tp := w.Chronicle.Towns[k]
+		t.province = k
+		t.culture = w.History.Provinces[k].Culture
+		t.FoundedYearsAgo, t.Ancient, t.Past = tp.FoundedYearsAgo, tp.Ancient, tp.Text
+		if tp.PeakYearsAgo > 0 && tp.PeakPeople > tp.People {
+			t.PeakPeople, t.PeakYearsAgo = math.Round(tp.PeakPeople), tp.PeakYearsAgo
+		}
+		for _, era := range w.History.Eras {
+			if k < len(era.Towns) && era.Towns[k] > 0 {
+				t.firstPeople = era.Towns[k]
+				break
+			}
+		}
+	}
 	nameOf := map[int]string{}
 	for k, row := range c.Table {
 		nameOf[row.ID] = row.Name
 		if x, y, ok := r.PixelDeg(row.CapitalLon, row.CapitalLat); ok && r.Inside(x, y) {
-			r.Towns = append(r.Towns, Town{Name: row.CapitalName, Country: row.Name, Capital: true, Port: row.CapitalPort,
-				Population: row.CapitalPopulation, X: x, Y: y, Wealth: wealth(k)})
+			t := Town{Name: row.CapitalName, Country: row.Name, Capital: true, Port: row.CapitalPort,
+				Population: row.CapitalPopulation, X: x, Y: y, Wealth: wealth(k), Site: k, country: row.ID}
+			past(&t, row.Capital)
+			r.Towns = append(r.Towns, t)
 		}
 	}
 	for k, city := range c.Cities {
 		if x, y, ok := r.PixelDeg(city.Lon, city.Lat); ok && r.Inside(x, y) {
-			r.Towns = append(r.Towns, Town{Name: city.Name, Country: nameOf[city.Country], Port: city.Port,
-				Population: city.Population, X: x, Y: y, Wealth: wealth(len(c.Table) + k)})
+			t := Town{Name: city.Name, Country: nameOf[city.Country], Port: city.Port,
+				Population: city.Population, X: x, Y: y, Wealth: wealth(len(c.Table) + k), Site: len(c.Table) + k, country: city.Country}
+			past(&t, city.Cell)
+			r.Towns = append(r.Towns, t)
 		}
 	}
+	r.placeRuins(w)
 	r.Roads = r.lines(c.Roads)
 	r.Lanes = r.lines(c.Lanes)
 	for _, s := range c.Sights {
@@ -397,4 +429,57 @@ func (r *Region) lines(in []world.Road) []Line {
 		}
 	}
 	return out
+}
+
+// placeRuins lays the ruins of the chronicle on the region: the lost towns,
+// the courts of fallen states and what the disasters left. One the finer
+// raster puts under water moves to the dry ground beside it, or is left out.
+func (r *Region) placeRuins(w World) {
+	if w.Chronicle == nil {
+		return
+	}
+	wd := r.Size
+	dry := func(x, y int) bool {
+		return x >= 0 && y >= 0 && x < wd && y < wd && r.Ocean[y*wd+x] == 0 && r.Lake[y*wd+x] == 0
+	}
+	for _, ru := range w.Chronicle.Ruins {
+		x, y, ok := r.PixelDeg(ru.Lon, ru.Lat)
+		if !ok || !r.Inside(x, y) {
+			continue
+		}
+		if xi, yi := int(x), int(y); !dry(xi, yi) {
+			best, bx, by := math.Inf(1), -1, -1
+			for dy := -4; dy <= 4; dy++ {
+				for dx := -4; dx <= 4; dx++ {
+					if d := math.Hypot(float64(dx), float64(dy)); d < best && dry(xi+dx, yi+dy) {
+						best, bx, by = d, xi+dx, yi+dy
+					}
+				}
+			}
+			if bx < 0 {
+				continue
+			}
+			x, y = float64(bx)+0.5, float64(by)+0.5
+		}
+		r.Ruins = append(r.Ruins, Ruin{Kind: ru.Kind, Name: ru.Name, Note: ru.Note, YearsAgo: ru.YearsAgo, People: math.Round(ru.People), X: x, Y: y})
+	}
+	r.Stats.Ruins = len(r.Ruins)
+}
+
+// minorityAt is the people of a pixel when they are not the people of its
+// country: the name of their culture, "" for the country's own, for water
+// and for land no country holds.
+func (r *Region) minorityAt(i int) string {
+	c := r.countries
+	if c == nil || r.Country == nil || r.Culture == nil {
+		return ""
+	}
+	id, u := int(r.Country[i]), int(r.Culture[i])
+	if id < 1 || id > len(c.Table) || u < 1 || u > len(c.Cultures) || c.Table[id-1].ID != id {
+		return ""
+	}
+	if own := c.Table[id-1].Culture; own == 0 || own == u {
+		return ""
+	}
+	return c.Cultures[u-1].Name
 }

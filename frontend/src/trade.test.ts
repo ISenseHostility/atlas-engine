@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tradeWidth } from './overlays/trade';
-import { goodsText, hubs, ordinal, townTradeNear, tradeRows, wealthLegend, wealthRow, wealthText } from './trade';
+import { barredRow, barredSummary, goodsText, hubs, ordinal, townTradeNear, tradeRows, wealthLegend, wealthRow, wealthText } from './trade';
 
 const goods = [
   { key: 'grain', name: 'Grain', color: '#e3b448' },
@@ -77,5 +77,43 @@ describe('wealth', () => {
     const name = (id: number) => ['', 'Vel', 'Orsa', 'Tamin'][id];
     expect(wealthLegend({ countries, towns }, name)).toEqual(['Richest: Vel (240)', 'Poorest: Orsa (60)', 'Ringed: the 2 market hubs · Nonost, Kinod']);
     expect(wealthLegend({ countries: [] }, name)).toEqual([]);
+    // The key says what the diplomacy does to the trade, or that it has not been read yet.
+    expect(wealthLegend({ countries: [], diplomatic: true, stats: { rivalries: 2, closedRoads: 1, detourPct: 6.3 } }, name)).toEqual(['Diplomacy: 2 pairs of rivals trade little · 1 road is closed · 6% of the goods go round']);
+    expect(wealthLegend({ countries: [], diplomatic: false, stats: {} }, name)).toEqual(['With every border open: the trade of today follows the chronicle']);
+    expect(wealthLegend({ countries: [], diplomatic: true, stats: { rivalries: 0, closedRoads: 0 } }, name)).toEqual([]);
+  });
+});
+
+describe('trade under diplomacy', () => {
+  const name = (id: number) => ({ 1: 'Vel', 2: 'Orsa', 3: 'Thi', 4: 'Senar' })[id] ?? '';
+  const base = { exports: [], imports: [], partners: [], balance: 0 };
+  const closed = [
+    { ends: [1, 2] as [number, number], points: [], over: 'Old Ford' },
+    { ends: [1, 4] as [number, number], points: [], over: '' },
+    { ends: [2, 3] as [number, number], points: [], over: 'the Ash Mines' },
+  ];
+
+  it('names the rivals a country trades little with and the roads that are closed', () => {
+    expect(barredRow({ id: 1, ...base, shunned: [2, 3] }, closed, name)).toEqual([
+      ['Trade barred', 'Little with Orsa and Thi', 'its rivals: its goods go round their land · the roads to Orsa (over Old Ford) and Senar are closed'],
+    ]);
+    expect(barredRow({ id: 3, ...base, shunned: [1] }, [], name)).toEqual([['Trade barred', 'Little with Vel', 'its rival: its goods go round their land']]);
+    // A road can be closed between two that are not rivals.
+    expect(barredRow({ id: 3, ...base }, closed, name)).toEqual([['Trade barred', 'The road to Orsa is closed', 'a quarrel over the Ash Mines']]);
+    expect(barredRow({ id: 4, ...base }, closed, name)).toEqual([['Trade barred', 'The road to Vel is closed', '']]);
+  });
+
+  it('says nothing where no one stands in the way', () => {
+    expect(barredRow({ id: 3, ...base }, [closed[0]], name)).toEqual([]);
+    expect(barredRow({ id: 3, ...base, shunned: [] }, undefined, name)).toEqual([]);
+    expect(barredRow(undefined, closed, name)).toEqual([]);
+    // A rival the world no longer names is left out.
+    expect(barredRow({ id: 3, ...base, shunned: [9] }, [], name)).toEqual([]);
+  });
+
+  it('sums the world up in a line', () => {
+    expect(barredSummary({ diplomatic: true, stats: { rivalries: 1, closedRoads: 3, detourPct: 0 } })).toBe('1 pair of rivals trades little · 3 roads are closed');
+    expect(barredSummary({ diplomatic: false, stats: { rivalries: 1 } })).toBe('');
+    expect(barredSummary(undefined)).toBe('');
   });
 });

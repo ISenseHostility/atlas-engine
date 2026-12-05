@@ -124,3 +124,139 @@ func TestJourneysBetweenTowns(t *testing.T) {
 		t.Fatalf("a journey without a climate: %+v, %v", p, err)
 	}
 }
+
+// A journey knows the borders it crosses, the harbours it sails from and the
+// nights along the way; told to keep out of a country it goes round it, or
+// says it could not.
+func TestJourneysCrossBordersAndSail(t *testing.T) {
+	w := worldOf(t)
+	all := stagetest.Run(t, stagetest.Small(), "chronicle")
+	w.Chronicle = all["chronicle"].(*world.Chronicle)
+	co := w.Countries
+	n := countries.Sites(co)
+	borders, sailings, related, tides, rounds := 0, 0, 0, 0, 0
+	for from := 0; from < min(n, 40); from++ {
+		to := (from*7 + 11) % n
+		p, err := travel.Between(w, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !p.Found {
+			continue
+		}
+		if p.Home != countries.SiteCountry(co, from) {
+			t.Fatalf("%d to %d: home %d, the town lies in %d", from, to, p.Home, countries.SiteCountry(co, from))
+		}
+		// Borders: in order, each out of the country the last one led into, and never into the same one.
+		last := p.Home
+		marks := 0
+		for _, m := range p.Marks {
+			if m.Kind == travel.MarkBorder {
+				marks++
+			}
+		}
+		if marks != len(p.Borders) {
+			t.Fatalf("%d to %d: %d borders, %d marked", from, to, len(p.Borders), marks)
+		}
+		for i, b := range p.Borders {
+			if b.From != last || b.To == b.From || b.To < 1 || b.To > len(co.Table) || b.ToName != co.Table[b.To-1].Name || b.Km < 0 || b.Km > p.Km+0.5 {
+				t.Fatalf("%d to %d: border %d is %+v after %d", from, to, i, b, last)
+			}
+			if i > 0 && b.Km < p.Borders[i-1].Km {
+				t.Fatalf("%d to %d: borders out of order", from, to)
+			}
+			if b.To == p.Home && b.Relation != "" {
+				t.Fatalf("%d to %d: home has a relation to itself: %+v", from, to, b)
+			}
+			if b.Relation != "" {
+				related++
+			}
+			last = b.To
+			borders++
+		}
+		if dest := countries.SiteCountry(co, to); dest != 0 && last != dest && len(p.Borders) > 0 {
+			// The way may end a cell short of the far country on the samples; it must at least have left home when the two differ.
+			if dest != p.Home && last == p.Home {
+				t.Errorf("%d to %d: ends in country %d but no border leads out of %d", from, to, dest, p.Home)
+			}
+		}
+		// Sailings: one for every stretch of sea, each from a harbour, later ones later.
+		legs := 0
+		for i, s := range p.Samples {
+			if s.Sea && (i == 0 || !p.Samples[i-1].Sea) {
+				legs++
+			}
+		}
+		if (len(p.Sailings) > 0) != (p.SeaKm > 0) || len(p.Sailings) > legs+1 {
+			t.Fatalf("%d to %d: %d sailings for %d stretches of sea, %v km", from, to, len(p.Sailings), legs, p.SeaKm)
+		}
+		for i, s := range p.Sailings {
+			if s.Km < 0 || s.Km > p.Km || s.SeaKm <= 0 || s.FairDays < 0 || s.FairDays > p.FairDays+0.01 || len(s.Days) != 12 || s.RangeM < 0 || s.RangeM > world.TideMax {
+				t.Fatalf("%d to %d: sailing %d is %+v of a journey of %v days", from, to, i, s, p.FairDays)
+			}
+			if i > 0 && (s.Km <= p.Sailings[i-1].Km || s.FairDays <= p.Sailings[i-1].FairDays) {
+				t.Fatalf("%d to %d: sailing %d does not follow the one before", from, to, i)
+			}
+			for m, d := range s.Days {
+				if d < s.FairDays-0.02 || d > p.Months[m].Days+0.06 {
+					t.Fatalf("%d to %d: sailing %d in month %d after %v days; fair %v, the whole way %v", from, to, i, m, d, s.FairDays, p.Months[m].Days)
+				}
+			}
+			if s.Site >= 0 && s.Port == "" {
+				t.Fatalf("%d to %d: the port of sailing %d has no name", from, to, i)
+			}
+			if s.RangeM > 0 {
+				tides++
+			}
+			sailings++
+		}
+		// The nights: colder than the afternoons, the extremes outside the means.
+		if !p.Nights {
+			t.Fatalf("%d to %d: no nights", from, to)
+		}
+		for m, mo := range p.Months {
+			if mo.NightC > mo.DayC || mo.ColdC > mo.NightC+0.06 || mo.HotC < mo.DayC-0.06 || mo.HotC > 70 || mo.ColdC < -90 {
+				t.Fatalf("%d to %d: month %d: afternoons %v, nights %v, hottest %v, coldest %v", from, to, m, mo.DayC, mo.NightC, mo.HotC, mo.ColdC)
+			}
+		}
+		// Round the first country crossed that is neither end's own.
+		for _, b := range p.Borders {
+			if b.To == p.Home || b.To == countries.SiteCountry(co, to) {
+				continue
+			}
+			round := w
+			round.Avoid = []int{b.To}
+			q, err := travel.Between(round, from, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(q.Avoided) != 1 || q.Avoided[0] != b.To {
+				t.Fatalf("%d to %d: avoided %v, asked for %d", from, to, q.Avoided, b.To)
+			}
+			if q.Found {
+				rounds++
+				if q.Km < p.Km-1 {
+					t.Fatalf("%d to %d: the way round %s is %v km, shorter than the straight way's %v", from, to, b.ToName, q.Km, p.Km)
+				}
+				for _, c := range q.Borders {
+					if c.To == b.To {
+						t.Fatalf("%d to %d: the way round %s still crosses into it at %v km", from, to, b.ToName, c.Km)
+					}
+				}
+			}
+			break
+		}
+	}
+	if borders == 0 || sailings == 0 || related == 0 || tides == 0 || rounds == 0 {
+		t.Fatalf("%d borders (%d with a relation), %d sailings (%d with a tide), %d ways round", borders, related, sailings, tides, rounds)
+	}
+	t.Logf("%d borders (%d with a relation), %d sailings (%d with a tide), %d ways round", borders, related, sailings, tides, rounds)
+	// The ends' own countries are never avoided.
+	p, _ := travel.Between(w, 0, 11%n)
+	own := w
+	own.Avoid = []int{countries.SiteCountry(co, 0), countries.SiteCountry(co, 11%n), 0, 999}
+	q, err := travel.Between(own, 0, 11%n)
+	if err != nil || q.Found != p.Found || q.Km != p.Km || len(q.Avoided) != 0 {
+		t.Fatalf("avoiding the ends' own countries changed the way: %v km for %v, avoided %v, %v", q.Km, p.Km, q.Avoided, err)
+	}
+}

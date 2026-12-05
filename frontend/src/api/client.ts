@@ -160,7 +160,7 @@ export interface JourneyProfile {
   seaKm: number;
   /** Points along the way; h is metres above the sea, 0 at sea. */
   samples: { km: number; h: number; biome: number; sea?: boolean; lon: number; lat: number }[];
-  /** Towns ("town"), the highest point ("top") and rivers ("river"), in order. */
+  /** Towns ("town"), the highest point ("top"), rivers ("river") and borders crossed ("border", named for the country entered), in order. */
   marks: { km: number; kind: string; name: string; h: number }[];
   climbM: number;
   dropM: number;
@@ -168,9 +168,66 @@ export interface JourneyProfile {
   /** With nothing in the way but the hills. */
   fairDays: number;
   /** Twelve, the first the month after the northern spring equinox; null where the climate has no months. */
-  months: { days: number; note?: string; closed?: boolean }[] | null;
+  months: JourneyMonth[] | null;
   best: number;
   worst: number;
+  /** Whether the months carry the afternoons and the nights along the way. Missing on an older server, as is all below. */
+  nights?: boolean;
+  /** The country the journey begins in, 0 for none. */
+  home?: number;
+  /** The borders crossed, in order. */
+  borders?: BorderCrossing[];
+  /** The sea legs, in order. */
+  sailings?: Sailing[];
+  /** The countries the way was told to keep out of. */
+  avoided?: number[];
+}
+
+/** One month of a journey: how long it takes, and how warm the afternoons and how cold the nights are along the way, °C. */
+export interface JourneyMonth {
+  days: number;
+  note?: string;
+  closed?: boolean;
+  /** The means over the whole way. */
+  dayC?: number;
+  nightC?: number;
+  /** The warmest afternoon and the coldest night met anywhere on it. */
+  hotC?: number;
+  coldC?: number;
+}
+
+/** A border a journey crosses. */
+export interface BorderCrossing {
+  km: number;
+  /** Country ids; from is 0 for land no country holds. */
+  from: number;
+  to: number;
+  fromName?: string;
+  toName: string;
+  lon: number;
+  lat: number;
+  /** The traveller lands there from a ship. */
+  sea?: boolean;
+  /** How the country the journey began in stands to the one entered; missing for home and for no dealings. */
+  relation?: RelationKind;
+  /** The two countries quarrel over land along this border. */
+  disputed?: boolean;
+}
+
+/** One sea leg of a journey: where the ship is boarded, and how long the way to the quay is. */
+export interface Sailing {
+  km: number;
+  /** The port town's number, -1 for a harbour of no listed port. */
+  site: number;
+  port: string;
+  lon: number;
+  lat: number;
+  /** The tide at the harbour at springs, metres from low water to high. */
+  rangeM: number;
+  seaKm: number;
+  /** The journey as far as the quay: in fair weather, and in each month. */
+  fairDays: number;
+  days?: number[];
 }
 
 /** A people with a language of its own; several countries may share one. */
@@ -547,6 +604,18 @@ export interface CountryTrade {
   wealth?: number;
   /** What crosses it on its way between two others, in percent of each good's world output, summed. */
   transit?: number;
+  /** Its rivals, by id: it trades little with them and its goods do not cross their land. Only in the trade read from the diplomacy. */
+  shunned?: number[];
+  /** The neighbours the road to which a quarrel over land has closed, by id. */
+  closed?: number[];
+}
+
+/** The road between two neighbours' capitals that a quarrel over land has closed. */
+export interface ClosedRoad {
+  ends: [number, number];
+  points: [number, number][];
+  /** What they quarrel over: a town on the disputed land, or a deposit. */
+  over: string;
 }
 
 /** What the trade means to one town. Towns come by site: the capitals in table order, then the cities. */
@@ -568,11 +637,17 @@ export interface TownTrade {
 }
 
 export interface TradeData {
-  flows: { from: number; to: number; good: string; amount: number }[];
+  /** round: the goods take a longer way than the shortest, round a rival's land or a closed road. */
+  flows: { from: number; to: number; good: string; amount: number; round?: boolean }[];
   links: TradeLink[];
   countries: CountryTrade[];
   /** Missing on an older server. */
   towns?: TownTrade[];
+  /** Whether this trade was worked out with the diplomacy of today; false for the first pass, of open borders. Missing on an older server. */
+  diplomatic?: boolean;
+  /** The roads closed by a quarrel over land. */
+  closed?: ClosedRoad[];
+  stats?: { rivalries?: number; closedRoads?: number; detourPct?: number; seaPct?: number };
 }
 
 /** One moon: how long it takes to go round, in the planet's own days and in hours; how heavy it is beside the first; its tide beside that of Earth's Moon. */
@@ -742,6 +817,8 @@ export interface EraRow {
   yearsAgo: number;
   states: EraState[];
   events: HistoryEvent[] | null;
+  /** The polity holding each province in this era, 0 for none. Missing on an older server. */
+  owner?: number[];
   /** The people in each province's town in this era, 0 for a town not yet founded. Missing on an older server. */
   towns?: number[];
   /** Everyone living under a state in this era. */
@@ -852,10 +929,19 @@ export interface TownPlan {
   market: [number, number];
   marketM: number;
   streets: { points: [number, number][]; outside?: boolean }[];
-  blocks: { district: string; points: [number, number][] }[];
+  /** old marks a block of the old town: the streets the town was founded with. */
+  blocks: { district: string; points: [number, number][]; old?: boolean }[];
   places: { kind: string; name: string; x: number; y: number }[];
   districts: Record<string, number>;
   note: string;
+  /** What the chronicle knows of the town: when it was founded, and whether it stood when the history begins. Missing without a history. */
+  foundedYearsAgo?: number;
+  ancient?: boolean;
+  /** How far the old town reaches from the market, m, and how many blocks stand in it. Missing for a town that has not outgrown its first streets. */
+  oldM?: number;
+  oldBlocks?: number;
+  /** The people who keep a quarter of their own in the town. */
+  quarter?: string;
 }
 
 /** A thing placed on a region's raster: x, y in its pixels. */
@@ -882,7 +968,25 @@ export interface RegionData {
   countries: boolean;
   /** Every vertex: x, y and the discharge in m³/s. */
   rivers: { points: [number, number, number][] }[];
-  towns: (RegionPlace & { country?: string; capital?: boolean; port?: boolean; population: number; wealth?: number })[];
+  towns: (RegionPlace & {
+    country?: string;
+    capital?: boolean;
+    port?: boolean;
+    population: number;
+    wealth?: number;
+    /** The town's number as the route finder counts them. Missing on an older server. */
+    site?: number;
+    /** What the chronicle knows of it; missing without a history. */
+    foundedYearsAgo?: number;
+    ancient?: boolean;
+    peakPeople?: number;
+    peakYearsAgo?: number;
+    past?: string;
+  })[];
+  /** True when the region was cut from a world whose history is written. */
+  history?: boolean;
+  /** The places the history left empty: lost towns ("town", "mine"), the courts of fallen states ("seat"), what a disaster left ("disaster"). */
+  ruins?: (RegionPlace & { kind: string; note: string; yearsAgo: number; people?: number })[];
   roads: [number, number][][];
   lanes: [number, number][][];
   sights: (RegionPlace & { kind: string; note: string; fine?: boolean; major?: boolean })[];
@@ -895,6 +999,7 @@ export interface RegionData {
     villages?: number;
     farmKm2?: number;
     bridges?: number;
+    ruins?: number;
     landPct: number;
     worldLandPct: number;
     highest: number;
@@ -973,9 +1078,12 @@ export const api = {
   reigns: (key: string, polity: number) => fetch(`/api/stages/${key}/reigns?polity=${polity}`).then((r) => unwrap<{ polity: number; name: string; reigns: Reign[] }>(r)),
   /** The flag of a country (countries stage key) or of a state of the history (history stage key), as SVG. */
   flagURL: (key: string, id: number, width = 120) => `/api/stages/${key}/flags/${id}.svg?w=${width}`,
-  route: (key: string, from: number, to: number) => fetch(`/api/stages/${key}/route?from=${from}&to=${to}`).then((r) => unwrap<Route>(r)),
+  /** avoid: the ids of countries the way keeps out of. */
+  route: (key: string, from: number, to: number, avoid: number[] = []) =>
+    fetch(`/api/stages/${key}/route?from=${from}&to=${to}${avoid.length ? `&avoid=${avoid.join(',')}` : ''}`).then((r) => unwrap<Route>(r)),
   /** The journey between two towns: heights, marks and days by month. Missing on an older server. */
-  profile: (key: string, from: number, to: number) => fetch(`/api/stages/${key}/profile?from=${from}&to=${to}`).then((r) => unwrap<JourneyProfile>(r)),
+  profile: (key: string, from: number, to: number, avoid: number[] = []) =>
+    fetch(`/api/stages/${key}/profile?from=${from}&to=${to}${avoid.length ? `&avoid=${avoid.join(',')}` : ''}`).then((r) => unwrap<JourneyProfile>(r)),
   heightmapURL: (key: string, size: number) => `/api/export/heightmap?key=${key}&size=${size}`,
   vectorURL: (key: string, format: 'svg' | 'geojson') => `/api/export/vector?key=${key}&format=${format}`,
   /** The world as a book of its countries. */

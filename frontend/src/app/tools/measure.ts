@@ -1,5 +1,6 @@
 import { api } from '../../api/client';
-import { nearestTown } from '../../measure';
+import { monthOfDay } from '../../journey';
+import { nearestTown, type Town } from '../../measure';
 import { Ruler } from '../../ui/ruler';
 import type { App } from '../app';
 import { el } from '../dom';
@@ -24,11 +25,54 @@ export function createMeasuring(app: App): Measuring {
       measure.ends = [];
       measure.road = null;
       measure.journey = null;
+      measure.avoid = [];
       paintRuler();
     },
     close: () => setMeasuring(false),
     goTo: (town) => app.places.showPlace(town.lon, town.lat, town.name, 0, false),
+    avoid: (countries) => {
+      if (measure.ends.length !== 2) return;
+      measure.avoid = countries;
+      measure.journey = null;
+      findWay(measure.ends);
+      paintRuler();
+    },
   });
+
+  /** The moment a journey begins: the clock's day and hour, and the month, which is the one on the scrubber or else the one the clock's day falls in. */
+  function journeyNow() {
+    const calendar = manifest('nature')?.calendar;
+    return { calendar, time: app.scene.timeNow(), month: app.monthNow() ?? monthOfDay(calendar, Math.round(app.view.clockDay)), dayHours: Number(app.params.dayLength) || 24 };
+  }
+
+  /** Asks the server for the way between two towns, and then for the journey along it. */
+  function findWay(pair: Town[]): void {
+    const avoid = measure.avoid;
+    const current = () => measure.ends === pair && measure.avoid === avoid;
+    measure.road = 'loading';
+    api.route(world.keys.countries, pair[0].site, pair[1].site, avoid).then(
+      (route) => {
+        if (!current()) return; // other towns were picked meanwhile
+        measure.road = route;
+        paintRuler();
+        // The heights along the way and the days by month follow; an older server has neither.
+        if (route.found)
+          api.profile(world.keys.countries, pair[0].site, pair[1].site, avoid).then(
+            (journey) => {
+              if (!current() || !journey.found) return;
+              measure.journey = journey;
+              paintRuler();
+            },
+            () => undefined,
+          );
+      },
+      () => {
+        if (!current()) return;
+        measure.road = 'failed';
+        paintRuler();
+      },
+    );
+  }
 
   function paintRuler(): void {
     if (!measure.on) {
@@ -37,7 +81,12 @@ export function createMeasuring(app: App): Measuring {
       const list = app.places.towns();
       const road = measure.road;
       const via = road && typeof road === 'object' && road.found ? road.via.map((site) => list[site]?.name ?? '').filter((name) => name !== '') : [];
-      ruler.show(measure.ends, road, via, radiusKm(), measure.journey);
+      const table = manifest('countries')?.countries ?? [];
+      ruler.show(measure.ends, road, via, radiusKm(), measure.journey, {
+        journey: journeyNow(),
+        avoid: measure.avoid,
+        countryName: (id) => table.find((c) => c.id === id)?.name ?? '',
+      });
     }
     app.scene.queueOverlays();
   }
@@ -62,6 +111,7 @@ export function createMeasuring(app: App): Measuring {
     measure.ends = [];
     measure.road = null;
     measure.journey = null;
+    measure.avoid = [];
     measureButton.setAttribute('aria-pressed', String(on));
     stageEl.toggleAttribute('data-measure', on);
     if (on) {
@@ -85,35 +135,11 @@ export function createMeasuring(app: App): Measuring {
       measure.ends = [];
       measure.road = null;
       measure.journey = null;
+      measure.avoid = [];
     }
     if (measure.ends[0]?.site === town.site) return;
     measure.ends.push(town);
-    if (measure.ends.length === 2) {
-      const pair = measure.ends;
-      measure.road = 'loading';
-      api.route(world.keys.countries, pair[0].site, pair[1].site).then(
-        (route) => {
-          if (measure.ends !== pair) return; // other towns were picked meanwhile
-          measure.road = route;
-          paintRuler();
-          // The heights along the way and the days by month follow; an older server has neither.
-          if (route.found)
-            api.profile(world.keys.countries, pair[0].site, pair[1].site).then(
-              (journey) => {
-                if (measure.ends !== pair || !journey.found) return;
-                measure.journey = journey;
-                paintRuler();
-              },
-              () => undefined,
-            );
-        },
-        () => {
-          if (measure.ends !== pair) return;
-          measure.road = 'failed';
-          paintRuler();
-        },
-      );
-    }
+    if (measure.ends.length === 2) findWay(measure.ends);
     paintRuler();
   }
 

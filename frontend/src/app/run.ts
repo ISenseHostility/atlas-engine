@@ -107,7 +107,11 @@ export function createRun(app: App): Run {
 
     const toRun = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) !== 'ready');
     // A link that names a region opens it once the world it is cut from is all there.
-    if (!state.job && !state.starting && toRun.length === 0) app.tools.openLinkedRegion();
+    if (!state.job && !state.starting && toRun.length === 0) {
+      app.tools.openLinkedRegion();
+      // And one that names a card, an era or a pinned spot shows them.
+      app.link.openLinked();
+    }
     const changed = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) === 'changed');
     const failed = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) === 'failed');
     el('generate-count').textContent = state.job || toRun.length === 0 ? '' : countStages(toRun.length);

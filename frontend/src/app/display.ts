@@ -4,6 +4,7 @@ import { SWING_MAX } from '../climatechart';
 import { bordersVisible } from '../countries';
 import { faithLayer, faithStep } from '../faiths';
 import { eraAt, eraLayer } from '../history';
+import { stateOf } from '../erastate';
 import { lampFactor } from '../daytime';
 import { lightsTexture } from '../lights';
 import { monthLayer, MONTHS, monthSeason } from '../months';
@@ -32,7 +33,7 @@ export function createDisplay(app: App): Display {
   /** The lamplight of this world's night side, drawn once per world, and again when its trade is known: the better off a country, the brighter it burns. */
   function lamplight(political: Manifest, people: Layer, owner: Layer | null): THREE.Texture {
     const withRoads = state.roads?.key === political.key;
-    const trade = owner ? manifest('trade') : undefined;
+    const trade = owner ? app.tradeNow() : undefined;
     const key = `${political.key}/${trade?.trade ? trade.key : ''}`;
     if (lamps?.key !== key || lamps.roads !== withRoads) {
       lamps?.texture.dispose();
@@ -143,12 +144,14 @@ export function createDisplay(app: App): Display {
       const borders = bordersVisible(view.borders, view.layer, !!political?.countries, scrubbing);
       // The same layer outlines the country whose card is open. In an era of the past the borders are the era's.
       const outlined = app.places.card.country !== null && !scrubbing && !eraURL && !!political?.countries;
-      const borderURL = borders || outlined ? (eraURL ?? layerURL('countries', 'country')) : null;
+      // In an era of the past the state on the card is outlined from the era's own layer.
+      const pickedState = history && era !== null && eraURL && app.places.card.polity !== null ? stateOf(history, era, app.places.card.polity) : undefined;
+      const borderURL = borders || outlined || pickedState ? (eraURL ?? layerURL('countries', 'country')) : null;
       // The night side is lit from where the people live, which is where they live today.
       const lit = view.night && !scrubbing && !eraURL && !!political?.layers.some((l) => l.name === 'population');
       const peopleURL = lit ? api.layerURL(world.keys.countries, 'population', 2048) : null;
       // Whose land each lamp stands on, so a rich country can burn brighter than a poor one.
-      const ownerURL = lit && manifest('trade')?.trade ? api.layerURL(world.keys.countries, 'country', 2048) : null;
+      const ownerURL = lit && app.tradeNow()?.trade ? api.layerURL(world.keys.countries, 'country', 2048) : null;
       // Clouds: the rain of the month picked (or the year's), and the wind of its half-year.
       const cloudy = view.clouds && !!climate && !scrubbing;
       const cloudMonth = month;
@@ -197,7 +200,7 @@ export function createDisplay(app: App): Display {
       uniforms.uLandOnly.value = landOnly ? 1 : 0;
       if (border) uniforms.uBorder.value = border.texture;
       uniforms.uBorders.value = border && borders ? 1 : 0;
-      uniforms.uSelected.value = border && outlined ? app.places.card.country : -1;
+      uniforms.uSelected.value = border && outlined ? app.places.card.country : border && pickedState ? pickedState.id : -1;
       uniforms.uLights.value = people && political ? lamplight(political, people, owner) : noLights;
       state.cloudsReady = !!cloudRain;
       if (cloudRain) {
@@ -325,12 +328,13 @@ export function createDisplay(app: App): Display {
         }
         if (era !== null) want('country', 'history', eraLayer(era), { min: 0, max: 255 });
         else if (manifest('countries')?.countries) want('country', 'countries', 'country', { min: 0, max: 255 });
-        if (view.layer === 'culture' && manifest('countries')?.cultures?.length) want('culture', 'countries', 'culture', { min: 0, max: 255 });
+        // The peoples are read out on their own layer, and on the Languages layer in an era of the past, which is drawn from them.
+        if ((view.layer === 'culture' || (view.layer === 'languages' && era !== null)) && manifest('countries')?.cultures?.length) want('culture', 'countries', 'culture', { min: 0, max: 255 });
         if (view.layer === 'population' && manifest('countries')?.layers.some((l) => l.name === 'population')) {
           want('people', 'countries', 'population', { min: 0, max: 4, log: true });
         }
         if ((view.layer === 'tides' || view.layer === 'ecosystems') && manifest('nature')?.layers.some((l) => l.name === 'tide')) want('tide', 'nature', 'tide', { min: 0, max: 16 });
-        if (view.layer === 'wealth' && manifest('trade')?.layers.some((l) => l.name === 'wealth')) want('wealth', 'trade', 'wealth', { min: 0, max: 600 });
+        if (view.layer === 'wealth' && app.tradeNow()?.layers.some((l) => l.name === 'wealth')) want('wealth', app.tradeStage(), 'wealth', { min: 0, max: 600 });
         if (tectonic) want('plate', tectonic, 'plate', { min: 0, max: 255 });
       }
       app.probe.queueProbe();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TownPlan } from './api/client';
-import { metres, planHeading, planKey, planScale, townNear, townPlanSVG } from './townplan';
+import { metres, planFounded, planHeading, planKey, planScale, townNear, townPlanSVG } from './townplan';
 
 const PLAN: TownPlan = {
   name: 'Arv & Sons',
@@ -152,5 +152,35 @@ describe('town plans', () => {
     expect(townNear(towns, 13, 10, 5)).toBe(1);
     expect(townNear(towns, 11, 10, 5)).toBe(0);
     expect(townNear(towns, 100, 100, 5)).toBe(-1);
+  });
+
+  it('marks the old town and the quarter of another people', () => {
+    const storied: TownPlan = {
+      ...PLAN,
+      blocks: [{ ...PLAN.blocks[0], old: true }, PLAN.blocks[1], { ...PLAN.blocks[2], district: 'quarter' }, PLAN.blocks[3]],
+      districts: { merchant: 1, harbour: 1, homes: 1, quarter: 1 },
+      foundedYearsAgo: 1250,
+      oldM: 180,
+      oldBlocks: 1,
+      quarter: 'Velan',
+    };
+    const svg = townPlanSVG(storied);
+    expect(svg.match(/data-old=""/g)).toHaveLength(1);
+    expect(svg).toContain('data-old-town=""');
+    expect(svg).toContain('r="180"');
+    // The old town lies under the blocks.
+    expect(svg.indexOf('data-old-town')).toBeLessThan(svg.indexOf('data-district'));
+    expect(planKey(storied).map((d) => [d.name, d.blocks])).toEqual([
+      ['Merchants', 1],
+      ['Houses', 1],
+      ['Harbour quarter', 1],
+      ['Velan quarter', 1],
+      ['Old town', 1],
+    ]);
+    expect(planHeading(storied)).toBe('Capital · port · 23,400 people · Ostra · wealth 131 · founded 1,250 years ago');
+    expect(planFounded({ foundedYearsAgo: 2000, ancient: true })).toBe('older than the chronicle, 2,000 years');
+    expect(planFounded({})).toBe('');
+    // A plan from a world without a history draws none of it.
+    expect(townPlanSVG(PLAN)).not.toContain('data-old');
   });
 });

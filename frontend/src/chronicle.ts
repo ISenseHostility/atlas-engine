@@ -3,8 +3,8 @@
 // places and the pilgrims' ways, and each people's names for the months.
 // Free of rendering, so it can be tested.
 
-import type { ChronicleData, CultureMonths, Disaster, FaithRow, HolyPlace, Lineage, Ruin, TownPast } from './api/client';
-import type { MapLabel } from './countries';
+import type { ChronicleData, CountryRow, CultureMonths, CultureRow, Disaster, FaithRow, HolyPlace, Lineage, Ruin, TownPast } from './api/client';
+import { formatPeople, type MapLabel } from './countries';
 import type { Found } from './search';
 import { MINORITY_MARK } from './tongues';
 import { formatWhole } from './ui/probe';
@@ -126,10 +126,19 @@ export function chronicleLabels(data: ChronicleData | undefined, withRuins: bool
 }
 
 /** The ruins and the holy places as things the search finds. */
-export function chronicleFound(data: ChronicleData | undefined, faiths: FaithRow[] = []): Found[] {
+export function chronicleFound(data: ChronicleData | undefined, faiths: FaithRow[] = [], countries: CountryRow[] = [], cultures: CultureRow[] = []): Found[] {
   if (!data) return [];
   const out: Found[] = data.ruins.map((r: Ruin) => ({ name: r.name, detail: `Ruin · ${r.note}`, lon: r.lon, lat: r.lat, span: 0, rank: 6, size: r.yearsAgo }));
   for (const m of data.tongues?.minorities ?? []) out.push({ name: m.name, detail: `Minority region · ${m.note}`, lon: m.lon, lat: m.lat, span: 0, rank: 6, size: m.people });
+  // A dialect is found in the country that speaks it, whose card tells its words.
+  for (const d of data.tongues?.dialects ?? []) {
+    const home = countries.find((c) => c.id === d.country);
+    if (!home || d.standard) continue;
+    const language = cultures.find((c) => c.id === d.culture)?.name;
+    const word = d.words[0];
+    const says = word ? ` · “${word.local}” for ${word.means}` : '';
+    out.push({ name: d.name, detail: `Dialect${language ? ` of ${language}` : ''} · spoken in ${home.name} by ${formatPeople(d.speakers)}${says}`, lon: home.labelLon, lat: home.labelLat, span: 0, country: home.id, rank: 5, size: d.speakers });
+  }
   for (const p of data.holy as HolyPlace[]) {
     const faith = faiths[p.faith - 1]?.name;
     out.push({ name: p.name, detail: `Holy ${p.kind === 'city' ? 'city' : 'place'}${faith ? ` of ${faith}` : ''} · ${p.note}`, lon: p.lon, lat: p.lat, span: 0, rank: 6, size: 0 });

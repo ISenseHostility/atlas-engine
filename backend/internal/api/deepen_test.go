@@ -228,7 +228,8 @@ func TestDeeperHistoryIsServed(t *testing.T) {
 			t.Fatalf("%s: %d %s %s", at, r.StatusCode, r.Header.Get("Content-Type"), r.Header.Get("Content-Disposition"))
 		}
 		table, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
-		if err != nil || len(table) < 100 || table[0][0] != "hex" || !slices.Contains(table[0], "terrain") || !slices.Contains(table[0], "settlement") {
+		if err != nil || len(table) < 100 || table[0][0] != "hex" || !slices.Contains(table[0], "terrain") || !slices.Contains(table[0], "settlement") ||
+			!slices.Contains(table[0], "ruin") || !slices.Contains(table[0], "minority") {
 			t.Fatalf("%s: %d rows, %v", at, len(table), err)
 		}
 		var key struct {
@@ -241,7 +242,8 @@ func TestDeeperHistoryIsServed(t *testing.T) {
 		}
 		resp, err = http.Get(ts.URL + at + sep + "format=json")
 		getJSON(t, resp, err, &key)
-		if len(key.Hexes) != len(table)-1 || key.Hexes[0].Hex != table[1][0] || key.Hexes[0].Terrain == "" || key.Hexes[0].Sights == nil || len(key.Columns) == 0 {
+		if len(key.Hexes) != len(table)-1 || key.Hexes[0].Hex != table[1][0] || key.Hexes[0].Terrain == "" || key.Hexes[0].Sights == nil || len(key.Columns) == 0 ||
+			key.Columns["ruin"] == "" || key.Columns["minority"] == "" {
 			t.Fatalf("%s as JSON: %d hexes for %d rows", at, len(key.Hexes), len(table)-1)
 		}
 		if r, _ := get(t, ts.URL+at+sep+"format=xml"); r.StatusCode != 400 {

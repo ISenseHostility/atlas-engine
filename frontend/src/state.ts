@@ -55,6 +55,7 @@ export function applyPreset(preset: PresetValues, current: ParamValues, defaults
     if (key in defaults && typeof value === typeof defaults[key]) next[key] = value;
   }
   if ('seed' in current) next.seed = current.seed;
+  if ('view' in current && 'view' in defaults) next.view = current.view;
   return next;
 }
 
@@ -62,7 +63,8 @@ export function applyPreset(preset: PresetValues, current: ParamValues, defaults
 export function presetOf(presets: PresetValues[], current: ParamValues, defaults: ParamValues): string | null {
   for (const preset of presets) {
     const want = applyPreset(preset, current, defaults);
-    if (Object.keys(defaults).every((key) => current[key] === want[key])) return preset.id;
+    // What the page shows is no setting of the world: a view in the link leaves the preset as it is.
+    if (Object.keys(defaults).every((key) => key === 'view' || current[key] === want[key])) return preset.id;
   }
   return null;
 }

@@ -8,8 +8,9 @@ import (
 	"planet/internal/world"
 )
 
-// Stages are the stages a region is cut from. Countries is optional.
-var Stages = []string{"erosion", "climate", "hydrology", "biomes", "countries", "trade"}
+// Stages are the stages a region is cut from. Countries and what follows
+// them are optional.
+var Stages = []string{"erosion", "climate", "hydrology", "biomes", "countries", "trade", "history", "chronicle"}
 
 // Assemble gathers the finished world of a recipe. get returns a stage's
 // output, or nil when it cannot.
@@ -30,6 +31,12 @@ func Assemble(p pipeline.Params, get func(stage string) pipeline.Output) (World,
 	w.Countries, _ = get("countries").(*world.Countries)
 	if w.Countries != nil {
 		w.Trade, _ = get("trade").(*world.Trade)
+		// The chronicle reads the history: one without the other tells nothing.
+		w.History, _ = get("history").(*world.History)
+		w.Chronicle, _ = get("chronicle").(*world.Chronicle)
+		if w.History == nil || w.Chronicle == nil || len(w.Chronicle.Towns) != len(w.History.Provinces) {
+			w.History, w.Chronicle = nil, nil
+		}
 	}
 	return w, nil
 }

@@ -10,6 +10,7 @@ import (
 	"planet/internal/geo"
 	"planet/internal/grid"
 	"planet/internal/pipeline"
+	"planet/internal/stages/countries"
 	"planet/internal/world"
 )
 
@@ -82,6 +83,9 @@ func calendarSection(co *world.Countries, na *world.Nature, ch *world.Chronicle)
 			ports = append(ports, fmt.Sprintf("%s (%s m)", t.Name, trimNum(t.RangeM)))
 		}
 		s.Lines = append(s.Lines, "Highest tides in harbour: "+strings.Join(ports, ", "))
+		if rhythm := tideRhythm(c); rhythm != "" {
+			s.Lines = append(s.Lines, "The rhythm of the tides: "+rhythm+" Each country's harbours are listed with it.")
+		}
 	}
 	return s
 }
@@ -250,4 +254,205 @@ func notesSection(notes []pipeline.Note, co *world.Countries) export.GazSection 
 		s.Lines = append(s.Lines, line)
 	}
 	return s
+}
+
+// reignLines is the reign list of country k (from 0), a line for each
+// ruler, the first first: who, of what house, when, and what happened in the
+// reign. Nil where the history names no rulers.
+func reignLines(hi *world.History, k int) []string {
+	if hi == nil || k >= len(hi.Reigns) {
+		return nil
+	}
+	var out []string
+	for _, r := range hi.Reigns[k] {
+		line := r.Styled()
+		if r.Epithet != "" {
+			line += " " + r.Epithet
+		}
+		if r.House != "" {
+			line += ", " + r.House
+		}
+		if r.ToYearsAgo <= 0 {
+			line += fmt.Sprintf(", since %s years ago", export.Whole(float64(r.FromYearsAgo)))
+		} else {
+			line += fmt.Sprintf(", %s to %s years ago", export.Whole(float64(r.FromYearsAgo)), export.Whole(float64(r.ToYearsAgo)))
+		}
+		if len(r.Deeds) > 0 {
+			line += ": " + strings.Join(r.Deeds, "; ")
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// maxTideLines is how many harbours of one country get a line of their own.
+const maxTideLines = 12
+
+// neapShare is how much of a harbour's spring range is left at neaps: what
+// the strongest of the bodies that raise the tide pulls, less what all the
+// others pull against it. 1 where only one body pulls, and the tide is the
+// same every day.
+func neapShare(c world.Calendar) float64 {
+	if c.Tide <= 0 {
+		return 1
+	}
+	moons, most := 0.0, 0.0
+	for _, m := range c.Moons {
+		moons += max(0, m.Tide)
+		most = max(most, m.Tide)
+	}
+	most = max(most, c.Tide-moons) // the star's own pull
+	return max(0, 2*most/c.Tide-1)
+}
+
+// tideLines is a line for each harbour of a country, by id: how far the
+// water moves there at springs and at neaps. The capital's harbour first,
+// then where it moves most.
+func tideLines(co *world.Countries, na *world.Nature, ch *world.Chronicle, id int) []string {
+	if ch == nil || na == nil {
+		return nil
+	}
+	var own []world.PortTide
+	for _, t := range ch.Tides {
+		if countries.SiteCountry(co, t.Site) == id && t.RangeM >= 0.1 {
+			own = append(own, t)
+		}
+	}
+	// The chronicle lists them by range; the capital comes before the rest.
+	sort.SliceStable(own, func(a, b int) bool { return own[a].Site < len(co.Table) && own[b].Site >= len(co.Table) })
+	neap := neapShare(na.Calendar)
+	var out []string
+	for k, t := range own {
+		if k == maxTideLines {
+			out = append(out, fmt.Sprintf("and %d more harbours where the water moves less", len(own)-k))
+			break
+		}
+		line := fmt.Sprintf("%s: %s m from low water to high", t.Name, trimNum(t.RangeM))
+		switch {
+		case neap >= 0.97:
+			line += ", the same every day"
+		case t.RangeM*neap < 0.05:
+			line += " at springs, and hardly any at neaps"
+		default:
+			line += fmt.Sprintf(" at springs, about %s m at neaps", trimNum(t.RangeM*neap))
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// tideRhythm says how often the water comes in: twice in the day of the
+// body that pulls hardest, and at its highest when the moons and the star
+// pull together. "" where no tide is worked out.
+func tideRhythm(c world.Calendar) string {
+	if c.Tide <= 0 || c.DayHours <= 0 {
+		return ""
+	}
+	moons, lead := 0.0, -1
+	for k, m := range c.Moons {
+		moons += max(0, m.Tide)
+		if lead < 0 || m.Tide > c.Moons[lead].Tide {
+			lead = k
+		}
+	}
+	clock := func(hours float64) string {
+		whole := math.Floor(hours)
+		minutes := math.Round((hours - whole) * 60)
+		if minutes >= 60 {
+			whole, minutes = whole+1, 0
+		}
+		return fmt.Sprintf("%.0f h %02.0f min", whole, minutes)
+	}
+	if lead < 0 || c.Moons[lead].Tide <= c.Tide-moons || c.Moons[lead].Days <= 1 {
+		return fmt.Sprintf("High water comes every %s, with the star, at the same hours day after day.", clock(c.DayHours/2))
+	}
+	m := c.Moons[lead]
+	// The moon is back overhead a little later each day: it has moved on in its own round.
+	every := c.DayHours / 2 / (1 - 1/m.Days)
+	return fmt.Sprintf("High water comes every %s, following the moon that pulls hardest, so each tide is later than the last; the spring tides come every %s days, when that moon is new or full, and the neaps between them.",
+		clock(every), trimNum(m.Days/2))
+}
+
+// ordinalWord is "first", "2nd", "23rd", "112th".
+func ordinalWord(n int) string {
+	if n == 1 {
+		return "first"
+	}
+	end := "th"
+	if n%100 < 11 || n%100 > 13 {
+		switch n % 10 {
+		case 1:
+			end = "st"
+		case 2:
+			end = "nd"
+		case 3:
+			end = "rd"
+		}
+	}
+	return fmt.Sprintf("%d%s", n, end)
+}
+
+// countOf is "1 pair", "3 pairs".
+func countOf(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// listOf joins names as a sentence does: "A", "A and B", "A, B and C".
+func listOf(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// barredText says what the diplomacy costs one country's trade: the rivals
+// it trades little with, whose land its goods go round, and the neighbours
+// the road to which a quarrel over land has closed. "" where nothing is in
+// the way, and for a trade worked out before the diplomacy.
+func barredText(tr *world.Trade, t world.CountryTrade, name func(int) string) string {
+	if tr == nil || !tr.Diplomatic {
+		return ""
+	}
+	var parts []string
+	var rivals []string
+	for _, id := range t.Shunned {
+		if s := name(id); s != "" {
+			rivals = append(rivals, s)
+		}
+	}
+	if len(rivals) > 0 {
+		parts = append(parts, fmt.Sprintf("trades little with its %s %s, and its goods go round their land",
+			map[bool]string{true: "rival", false: "rivals"}[len(rivals) == 1], listOf(rivals)))
+	}
+	var roads []string
+	for _, c := range tr.Closed {
+		other := 0
+		switch t.ID {
+		case c.Ends[0]:
+			other = c.Ends[1]
+		case c.Ends[1]:
+			other = c.Ends[0]
+		}
+		if s := name(other); other != 0 && s != "" {
+			if c.Over != "" {
+				s += " (over " + c.Over + ")"
+			}
+			roads = append(roads, s)
+		}
+	}
+	if len(roads) > 0 {
+		parts = append(parts, fmt.Sprintf("the %s to %s %s closed",
+			map[bool]string{true: "road", false: "roads"}[len(roads) == 1], listOf(roads), map[bool]string{true: "is", false: "are"}[len(roads) == 1]))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	line := strings.Join(parts, "; ")
+	return strings.ToUpper(line[:1]) + line[1:]
 }

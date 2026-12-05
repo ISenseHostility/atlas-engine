@@ -1,6 +1,7 @@
 import { api, type RegionData } from '../api/client';
-import { hexKmFor, kmText, latLonText, probeLines, RegionCamera, regionBiomes, riverWidth, scaleBar, whole, type RegionProbe } from '../region';
-import { townNear } from '../townplan';
+import { hexKmFor, kmText, latLonText, probeLines, RegionCamera, regionBiomes, regionFound, riverWidth, ruinLine, ruinsByRank, scaleBar, whole, type RegionProbe } from '../region';
+import type { Found } from '../search';
+import { planFounded, townNear } from '../townplan';
 import { h } from './controls';
 import { createTownPlanDialog, type TownPlanDialog } from './townplandialog';
 import { ICONS } from './icons';
@@ -33,7 +34,7 @@ const SWITCHES: { id: Switch; name: string; title: string }[] = [
   { id: 'borders', name: 'Borders', title: 'Country borders and names' },
   { id: 'towns', name: 'Towns', title: 'Towns and villages, roads, tracks, bridges and sea lanes' },
   { id: 'fields', name: 'Fields', title: 'The farmland around the towns and villages' },
-  { id: 'sights', name: 'Sights', title: 'Peaks, falls, gorges, lakes and islands' },
+  { id: 'sights', name: 'Sights', title: 'Peaks, falls, gorges, lakes and islands, and the ruins the history left' },
   { id: 'names', name: 'Names', title: 'Names of seas, rivers, ranges and lands' },
 ];
 
@@ -67,6 +68,9 @@ export class RegionView {
   private scale: HTMLElement;
   private loading: HTMLElement;
   private queued = false;
+  /** What Find last found here, ringed until the next find or the next region. */
+  private spot: { x: number; y: number; name: string } | null = null;
+  private found: { id: string; list: Found[] } | null = null;
   private dpr = 1;
   private pointers = new Map<number, { x: number; y: number; moved: boolean }>();
   private pinch: { dist: number; mid: [number, number] } | null = null;
@@ -150,7 +154,7 @@ export class RegionView {
       b.append(h('span', '', `Hex key ${format.toUpperCase()}`));
       const about = format === 'csv' ? 'Save the hex key as a table for a spreadsheet' : 'Save the hex key as JSON for a tool';
       b.setAttribute('aria-label', about);
-      b.title = `${about}: a row for every numbered hex, with its terrain, river, road, settlement and sights`;
+      b.title = `${about}: a row for every numbered hex, with its terrain, river, road, settlement, sights, ruin and minority people`;
       b.hidden = true;
       b.addEventListener('click', () => this.data && this.actions.download(api.regionHexKeyURL(this.data.id, format)));
       return b;
@@ -208,6 +212,7 @@ export class RegionView {
 
   open(data: RegionData): void {
     this.data = data;
+    this.spot = null;
     this.images.clear();
     this.probes.clear();
     this.probeAt = '';
@@ -325,8 +330,53 @@ export class RegionView {
     requestAnimationFrame(() => {
       this.queued = false;
       this.draw(this.ctx, this.cam, this.dpr);
+      this.drawSpot(this.ctx, this.cam);
       this.paintScale();
     });
+  }
+
+  /** Every name of the open region, for Find; none while no region is open. */
+  names(): Found[] {
+    if (!this.data || !this.isOpen) return [];
+    if (this.found?.id !== this.data.id) this.found = { id: this.data.id, list: regionFound(this.data) };
+    return this.found.list;
+  }
+
+  /** Turns the view to a spot of the raster and rings it, as Find does for what it found. */
+  showSpot(x: number, y: number, name: string): void {
+    const data = this.data;
+    if (!data) return;
+    this.spot = { x, y, name };
+    // Close enough that the villages around it are named too.
+    this.cam.scale = Math.max(this.cam.scale, Math.min(24, this.cam.fitScale() * 4));
+    this.cam.cx = Math.max(0, Math.min(data.size, x));
+    this.cam.cy = Math.max(0, Math.min(data.size, y));
+    // A village or a sight is only drawn with its switch on.
+    this.queue();
+    this.canvas.focus({ preventScroll: true });
+  }
+
+  /** The ring and the name of what Find last found. On the screen only: a saved picture goes without. */
+  private drawSpot(ctx: CanvasRenderingContext2D, cam: RegionCamera): void {
+    if (!this.spot) return;
+    const [x, y] = cam.toScreen(this.spot.x, this.spot.y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, 11, 0, 2 * Math.PI);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(16, 19, 26, 0.8)';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#f3a73b';
+    ctx.stroke();
+    ctx.font = '600 12.5px Inter Variable, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(16, 19, 26, 0.85)';
+    ctx.strokeText(this.spot.name, x, y - 17);
+    ctx.fillStyle = '#f3a73b';
+    ctx.fillText(this.spot.name, x, y - 17);
+    ctx.restore();
   }
 
   /** Draws the region as cam sees it onto ctx, whose canvas is cam's size times ratio. */
@@ -484,6 +534,22 @@ export class RegionView {
       });
     }
     if (this.on.sights) {
+      // Ruins: a broken ring. The largest lost towns from furthest out, the rest as the view closes in.
+      ruinsByRank(data.ruins ?? []).forEach((r, k) => {
+        if (k >= 3 * zoomed * zoomed) return;
+        const [x, y] = cam.toScreen(r.x, r.y);
+        if (!onScreen(x, y)) return;
+        if (!label(r.name, x + 8, y + 4, 'italic 500 11px Inter Variable, system-ui, sans-serif', '#d9cfc0')) return;
+        ctx.beginPath();
+        ctx.arc(x, y, 3.6, 0, 2 * Math.PI);
+        ctx.fillStyle = 'rgba(16, 19, 26, 0.75)';
+        ctx.fill();
+        ctx.setLineDash([2.6, 2]);
+        ctx.strokeStyle = '#d9cfc0';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      });
       // The world's own sights first, then what only this raster finds; the first of each kind from furthest out.
       const sights = [...data.sights].sort((a, b) => Number(!!b.major) - Number(!!a.major) || Number(!!a.fine) - Number(!!b.fine));
       for (const s of sights) {
@@ -603,10 +669,28 @@ export class RegionView {
         b.type = 'button';
         b.title = `The street plan of ${t.name}`;
         b.addEventListener('click', () => this.openPlan(n));
-        li.append(b, h('small', '', `${t.capital ? 'Capital · ' : ''}${t.port ? 'port · ' : ''}${whole(t.population)} people`));
+        const founded = planFounded(t);
+        li.append(b, h('small', '', `${t.capital ? 'Capital · ' : ''}${t.port ? 'port · ' : ''}${whole(t.population)} people${founded ? ` · ${founded}` : ''}`));
+        if (t.past) li.title = t.past;
         list.append(li);
       }
       parts.push(list);
+    }
+
+    // What the history left here: the towns that are gone, the courts of fallen states.
+    const ruins = ruinsByRank(data.ruins ?? []);
+    if (ruins.length) {
+      parts.push(h('h3', '', `Ruins · ${ruins.length}`));
+      const list = h('ul', 'region-sights');
+      for (const r of ruins.slice(0, 16)) {
+        const li = h('li', '');
+        li.append(goTo(r.name, r.x, r.y), h('small', '', ruinLine(r)));
+        li.title = r.note;
+        list.append(li);
+      }
+      parts.push(list);
+    } else if (data.history === false && data.countries) {
+      parts.push(h('p', 'region-hint', 'Run the world through its chronicle to see its ruins here, and the old town in each street plan.'));
     }
 
     const fine = data.sights.filter((s) => s.fine);
@@ -644,6 +728,25 @@ export class RegionView {
     const [x, y] = this.cam.toRaster(sx, sy);
     const [x1] = this.cam.toRaster(sx + 12, sy);
     return townNear(data.towns, x, y, Math.abs(x1 - x));
+  }
+
+  /** The ruin of the region under a point of the screen, null for none. */
+  private ruinAt(sx: number, sy: number): NonNullable<RegionData['ruins']>[number] | null {
+    const data = this.data;
+    if (!data?.ruins?.length || !this.on.sights) return null;
+    const [x, y] = this.cam.toRaster(sx, sy);
+    const [x1] = this.cam.toRaster(sx + 10, sy);
+    const k = townNear(data.ruins, x, y, Math.abs(x1 - x));
+    return k < 0 ? null : data.ruins[k];
+  }
+
+  /** Says what a ruin was, where the ground's readout stands. */
+  private paintRuin(r: NonNullable<RegionData['ruins']>[number]): void {
+    window.clearTimeout(this.probeTimer);
+    this.probeAbort?.abort();
+    this.probeAt = '';
+    this.readout.replaceChildren(h('strong', '', `${r.name} · ${ruinLine(r)}`), h('span', '', r.note));
+    this.readout.hidden = false;
   }
 
   /** Fetches and shows the street plan of town n. */
@@ -702,8 +805,11 @@ export class RegionView {
       const p = this.pointers.get(e.pointerId);
       if (!p) {
         if (e.pointerType === 'mouse') {
-          this.queueProbe(x, y);
-          c.style.cursor = this.townAt(x, y) >= 0 ? 'pointer' : '';
+          const town = this.townAt(x, y) >= 0;
+          const ruin = town ? null : this.ruinAt(x, y);
+          if (ruin) this.paintRuin(ruin);
+          else this.queueProbe(x, y);
+          c.style.cursor = town ? 'pointer' : ruin ? 'help' : '';
         }
         return;
       }
@@ -737,7 +843,9 @@ export class RegionView {
       // A tap on a town opens its street plan; elsewhere it reads the ground: under a finger there is no hover.
       if (p && !p.moved && e.type === 'pointerup') {
         const town = this.townAt(p.x, p.y);
+        const ruin = town >= 0 ? null : this.ruinAt(p.x, p.y);
         if (town >= 0) this.openPlan(town);
+        else if (ruin) this.paintRuin(ruin);
         else this.queueProbe(p.x, p.y, 0);
       }
     };

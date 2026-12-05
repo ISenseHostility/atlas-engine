@@ -105,3 +105,24 @@ func dailySwing(g *grid.Grid, radiusKm float64, t Terrain, out *world.Climate) [
 	})
 	return swing
 }
+
+// MonthSwing shares a cell's daily swing out among the twelve months by how
+// dry each is: a dry month swings more than a wet one, and the twelve average
+// to the year's. All zero for a climate without months or without a swing.
+func MonthSwing(c *world.Climate, cell int32) [12]float64 {
+	var swing [12]float64
+	if len(c.PrecipMonth) != 12 || int(cell) >= len(c.Swing) || cell < 0 {
+		return swing
+	}
+	year := float64(c.Swing[cell])
+	var damp [12]float64
+	mean := 0.0
+	for m := range damp {
+		damp[m] = SwingMoisture(float64(c.PrecipMonth[m][cell]))
+		mean += damp[m] / 12
+	}
+	for m := range swing {
+		swing[m] = year * damp[m] / mean
+	}
+	return swing
+}

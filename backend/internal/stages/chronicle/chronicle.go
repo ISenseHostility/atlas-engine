@@ -33,12 +33,12 @@ func (Stage) Name() string { return "chronicle" }
 // Version also seeds the stage's random stream: bumping it rewrites every
 // chronicle.
 func (Stage) Version() int        { return 2 }
-func (Stage) Deps() []string      { return []string{"countries", "nature", "trade", "history", "faiths"} }
+func (Stage) Deps() []string      { return []string{"countries", "nature", "trade1", "history", "faiths"} }
 func (Stage) ParamKeys() []string { return nil }
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
-	out := Write(in.Get("countries").(*world.Countries), in.Get("nature").(*world.Nature), in.Get("trade").(*world.Trade),
+	out := Write(in.Get("countries").(*world.Countries), in.Get("nature").(*world.Nature), in.Get("trade1").(*world.Trade),
 		in.Get("history").(*world.History), in.Get("faiths").(*world.Faiths), r)
 	if err := ctx.Err(); err != nil {
 		return nil, err

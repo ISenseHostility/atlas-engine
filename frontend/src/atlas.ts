@@ -1,7 +1,13 @@
 // Atlas print: the options of a printed page, the part of the world on
 // screen, and turning the server's SVG page into a PNG at a given dpi.
 
-export type AtlasStyle = 'parchment' | 'ink' | 'hex';
+export type AtlasStyle = 'parchment' | 'ink' | 'hex' | 'diplomacy' | 'languages' | 'swing';
+
+/** The looks that colour the land by something the world knows of it, not by its terrain. */
+export const THEMATIC_STYLES: readonly AtlasStyle[] = ['diplomacy', 'languages', 'swing'];
+
+/** Whether a look is drawn from the chronicle or the climate rather than the terrain. */
+export const isThematic = (style: AtlasStyle): boolean => THEMATIC_STYLES.includes(style);
 export type Paper = 'a4' | 'a3' | 'a2' | 'a1' | 'a0' | 'letter' | 'tabloid' | 'poster';
 export type Orientation = 'auto' | 'landscape' | 'portrait';
 /** svg, or the dpi of a PNG. */
