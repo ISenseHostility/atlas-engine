@@ -1,6 +1,6 @@
 // What the card says of a country's trade. Free of rendering, so it can be tested.
 
-import type { CountryTrade, TownTrade, TradeGood } from './api/client';
+import type { ClosedRoad, CountryTrade, TownTrade, TradeData, TradeGood } from './api/client';
 
 const pct = (v: number) => (v >= 10 ? v.toFixed(0) : v.toFixed(1));
 
@@ -25,6 +25,44 @@ export function tradeRows(t: CountryTrade | undefined, goods: TradeGood[], count
   rows.push(['Imports', goodsText(t.imports, goods) || 'Nothing to speak of', '']);
   if (partners.length) rows.push(['Trades most with', partners.join(', '), t.balance >= 0 ? 'Sells more than it buys' : 'Buys more than it sells']);
   return rows;
+}
+
+const listOf = (names: string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * The card's row on what the diplomacy costs a country's trade: the rivals
+ * it trades little with, and the roads a quarrel over land has closed.
+ * Nothing where no one stands in its way, and for a trade worked out before
+ * the diplomacy.
+ */
+export function barredRow(t: CountryTrade | undefined, closed: ClosedRoad[] | undefined, countryName: (id: number) => string): [string, string, string][] {
+  if (!t) return [];
+  const rivals = (t.shunned ?? []).map(countryName).filter(Boolean);
+  const roads = (closed ?? [])
+    .filter((c) => c.ends.includes(t.id))
+    .map((c) => ({ name: countryName(c.ends[0] === t.id ? c.ends[1] : c.ends[0]), over: c.over }))
+    .filter((c) => c.name);
+  if (!rivals.length && !roads.length) return [];
+  const value = rivals.length ? `Little with ${listOf(rivals)}` : `The road to ${listOf(roads.map((r) => r.name))} is closed`;
+  const notes: string[] = [];
+  if (rivals.length) notes.push(`${rivals.length === 1 ? 'its rival' : 'its rivals'}: its goods go round their land`);
+  if (roads.length) {
+    const told = roads.map((r) => (r.over ? `${r.name} (over ${r.over})` : r.name));
+    if (rivals.length) notes.push(`the ${roads.length === 1 ? 'road' : 'roads'} to ${listOf(told)} ${roads.length === 1 ? 'is' : 'are'} closed`);
+    else if (roads.some((r) => r.over)) notes.push(`a quarrel over ${listOf([...new Set(roads.map((r) => r.over).filter(Boolean))])}`);
+  }
+  return [['Trade barred', value, notes.join(' · ')]];
+}
+
+/** What the diplomacy does to the world's trade, in a line for the key of the routes; '' when it does nothing or was not read. */
+export function barredSummary(trade: Pick<TradeData, 'diplomatic' | 'stats'> | undefined): string {
+  const s = trade?.stats;
+  if (!trade?.diplomatic || !s || (!s.rivalries && !s.closedRoads)) return '';
+  const parts: string[] = [];
+  if (s.rivalries) parts.push(`${s.rivalries} ${s.rivalries === 1 ? 'pair of rivals trades' : 'pairs of rivals trade'} little`);
+  if (s.closedRoads) parts.push(`${s.closedRoads} ${s.closedRoads === 1 ? 'road is' : 'roads are'} closed`);
+  if (s.detourPct) parts.push(`${Math.round(s.detourPct)}% of the goods go round`);
+  return parts.join(' · ');
 }
 
 /** The ends of the Wealth layer's scale: a quarter of the world's mean, and four times it. */
@@ -83,7 +121,7 @@ export function townTradeNear(lonDeg: number, latDeg: number, towns: TownTrade[]
 }
 
 /** The Wealth layer's key: the richest and the poorest country, and the hubs by name. */
-export function wealthLegend(trade: { countries: CountryTrade[]; towns?: TownTrade[] }, countryName: (id: number) => string): string[] {
+export function wealthLegend(trade: Pick<TradeData, 'countries' | 'towns' | 'diplomatic' | 'stats'>, countryName: (id: number) => string): string[] {
   const ranked = trade.countries.filter((c) => c.wealth).sort((a, b) => b.wealth! - a.wealth!);
   const lines: string[] = [];
   if (ranked.length) {
@@ -97,5 +135,9 @@ export function wealthLegend(trade: { countries: CountryTrade[]; towns?: TownTra
     const shown = named.slice(0, 5).map((t) => t.name);
     lines.push(`Ringed: the ${named.length} market hubs · ${shown.join(', ')}${named.length > shown.length ? '…' : ''}`);
   }
+  // What the diplomacy does to the trade the wealth comes from; with the Trade switch on the closed roads are drawn broken, in red.
+  const barred = barredSummary(trade);
+  if (barred) lines.push(`Diplomacy: ${barred}`);
+  else if (trade.diplomatic === false) lines.push('With every border open: the trade of today follows the chronicle');
   return lines;
 }

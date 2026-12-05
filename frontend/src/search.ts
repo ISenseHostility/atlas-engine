@@ -2,7 +2,7 @@
 // stage's manifest; this builds one list of them and ranks it against what
 // was typed. Free of rendering, so it can be tested.
 
-import type { CityRow, CountryRow, CultureRow, DepositRow, FeatureRow, PlaceKind, PortRow, SightKind, SightRow } from './api/client';
+import type { CityRow, CountryRow, CultureRow, DepositRow, FeatureRow, HistoryData, PlaceKind, PortRow, SightKind, SightRow } from './api/client';
 import { featureExtent, formatPeople, withPortFlags } from './countries';
 import { kmPerDegree } from './measure';
 import { andMeaning } from './peoples';
@@ -20,6 +20,11 @@ export interface Found {
   span: number;
   /** For a country: its id, so its card can open. */
   country?: number;
+  /** For something of the past: the era the history's timeline turns to, and the state of that era whose card opens. */
+  era?: number;
+  polity?: number;
+  /** For something of the open region: where it lies on the region's raster, in its pixels. */
+  region?: [number, number];
   /** Lower comes first among equally good matches: countries before rivers before towns. */
   rank: number;
   /** Breaks ties within a rank: people, km² or metres, larger first. */
@@ -50,7 +55,64 @@ export const SIGHT_WORD: Record<SightKind, string> = {
 };
 
 /** Where each kind stands among equally good matches. */
-const RANK = { country: 0, continent: 1, ocean: 1, sea: 2, range: 2, desert: 2, river: 2, lake: 3, island: 3, capital: 4, culture: 5, sight: 6, deposit: 7, city: 8, peak: 9 };
+const RANK = { country: 0, continent: 1, ocean: 1, sea: 2, range: 2, desert: 2, river: 2, lake: 3, island: 3, capital: 4, culture: 5, ruler: 5, house: 5, sight: 6, deposit: 7, city: 8, lost: 8, peak: 9, pastRuler: 10 };
+
+const LOST_CAUSE: Record<string, string> = { dwindled: 'it dwindled away', war: 'lost in a war', disaster: 'left after a disaster', mine: 'its mine ran out' };
+
+/**
+ * What the history adds to the names: who rules each country today and the
+ * house they are of, who ruled the states of the past, and the towns that
+ * are gone. A ruler or a town of the past carries the era to turn the
+ * timeline to. Nothing from a server that names no rulers and loses no towns.
+ */
+export function historyFound(history: HistoryData | undefined, countries: CountryRow[] = []): Found[] {
+  if (!history) return [];
+  const out: Found[] = [];
+  const byId = new Map(countries.map((c) => [c.id, c]));
+  const years = (era: number) => formatWhole(history.eras[era]?.yearsAgo ?? 0);
+  const houses = new Map<string, { names: string[]; home: CountryRow }>();
+  for (const p of history.polities) {
+    const home = p.country > 0 ? byId.get(p.country) : undefined;
+    if (!home || !p.ruler) continue;
+    out.push({ name: p.ruler, detail: `Ruler of ${home.name}${p.house ? ` · ${p.house}` : ''}`, lon: home.lon, lat: home.lat, span: 0, country: home.id, rank: RANK.ruler, size: home.population });
+    if (p.house) {
+      const house = houses.get(p.house) ?? { names: [], home };
+      house.names.push(home.name);
+      houses.set(p.house, house);
+    }
+  }
+  for (const [name, house] of houses) {
+    out.push({ name, detail: `Ruling house of ${house.names.slice(0, 3).join(', ')}`, lon: house.home.lon, lat: house.home.lat, span: 0, country: house.home.id, rank: RANK.house, size: house.home.population });
+  }
+  // The rulers of the past: each once for each state, with the eras they are told of.
+  const told = new Map<string, { polity: number; ruler: string; first: number; last: number; capital: number }>();
+  const present = history.eras.length - 1;
+  history.eras.forEach((row, era) => {
+    if (era >= present) return;
+    for (const s of row.states) {
+      // Who rules a country today is listed as its ruler already.
+      const p = history.polities[s.polity - 1];
+      if (!s.ruler || (p && byId.has(p.country) && s.ruler === p.ruler)) continue;
+      const key = `${s.polity}/${s.ruler}`;
+      const seen = told.get(key);
+      if (seen) seen.last = era;
+      else told.set(key, { polity: s.polity, ruler: s.ruler, first: era, last: era, capital: s.capital });
+    }
+  });
+  for (const t of told.values()) {
+    const state = history.polities[t.polity - 1];
+    const seat = history.provinces[t.capital];
+    if (!state || !seat) continue;
+    const when = t.first === t.last ? `${years(t.last)} years ago` : `${years(t.first)} to ${years(t.last)} years ago`;
+    out.push({ name: t.ruler, detail: `Ruled ${state.name} · ${when}`, lon: seat.lon, lat: seat.lat, span: 0, era: t.last, polity: t.polity, rank: RANK.pastRuler, size: t.last });
+  }
+  for (const t of history.lost ?? []) {
+    const what = t.cause === 'mine' && t.what ? `its ${t.what} ran out` : (LOST_CAUSE[t.cause] ?? '');
+    const detail = ['Lost town', `stood ${years(t.from)} to ${years(t.to)} years ago`, `${formatPeople(t.peak)} people at its height`, what].filter(Boolean).join(' · ');
+    out.push({ name: t.name, detail, lon: t.lon, lat: t.lat, span: 0, era: t.to, rank: RANK.lost, size: t.peak });
+  }
+  return out;
+}
 
 export interface Named {
   /** The planet's radius in km; Earth's when left out. It turns km into degrees of arc. */

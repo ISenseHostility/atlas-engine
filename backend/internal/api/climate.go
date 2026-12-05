@@ -60,15 +60,9 @@ func ChartAt(c *world.Climate, lonDeg, latDeg float64) (ClimateChart, int32, boo
 	if int(cell) < len(c.Swing) {
 		// The year's swing, shared out among the months by how dry each is.
 		year := float64(c.Swing[cell])
-		var damp [12]float64
-		mean := 0.0
-		for m := range damp {
-			damp[m] = climate.SwingMoisture(float64(c.PrecipMonth[m][cell]))
-			mean += damp[m] / 12
-		}
-		var swing [12]float64
+		swing := climate.MonthSwing(c, cell)
 		for m := range swing {
-			swing[m] = math.Round(year*damp[m]/mean*10) / 10
+			swing[m] = math.Round(swing[m]*10) / 10
 		}
 		out.Swing, out.SwingMean = &swing, math.Round(year*10)/10
 	}

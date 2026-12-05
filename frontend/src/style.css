@@ -2648,6 +2648,11 @@ input[type='range']::-moz-range-thumb {
   margin-top: 13px;
 }
 
+/* The ways round an uneasy neighbour, under the ruler's rows. */
+.ruler-round {
+  margin: 10px 0 0;
+}
+
 /* The notes tool: a title, a few lines, a mark, and the list of every note. */
 #notes-tool .note-title,
 #notes-tool .note-text {
@@ -2886,7 +2891,8 @@ input[type='range']::-moz-range-thumb {
   position: absolute;
   top: 12px;
   left: 50%;
-  z-index: 12;
+  /* Above an open region, whose own names it then looks through. */
+  z-index: 16;
   width: min(430px, calc(100% - 20px));
   padding: 6px;
   background: var(--raised);
@@ -3365,6 +3371,13 @@ input[type='range']::-moz-range-thumb {
   transform: translateY(-50%);
 }
 
+.region-hint {
+  margin: 12px 0 0;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
 .region-loading {
   position: absolute;
   left: 50%;
@@ -3621,6 +3634,22 @@ input[type='range']::-moz-range-thumb {
     conic-gradient(from 30deg at 50% 50%, #97c082 0 60deg, #d2c08e 60deg 120deg, #8fbcd6 120deg 240deg, #f0dda4 240deg 300deg, #ab9a86 300deg),
     #8fbcd6;
   background-size: 22px 19px;
+}
+
+/* The thematic looks: flat colours on plain paper. */
+[data-look='diplomacy'] .atlas-swatch {
+  background:
+    radial-gradient(ellipse 16% 22% at 62% 52%, #f0d63c 0 99%, transparent 100%),
+    linear-gradient(100deg, #c9603f 0 34%, #3f7fc9 34% 66%, #b0aca0 66%),
+    #fbfaf6;
+}
+
+[data-look='languages'] .atlas-swatch {
+  background: linear-gradient(100deg, #4e79a7 0 22%, #8fabc8 22% 40%, #f28e2b 40% 62%, #f7b877 62% 78%, #59a14f 78%);
+}
+
+[data-look='swing'] .atlas-swatch {
+  background: linear-gradient(90deg, #fff6d2, #fde49b, #fbcb68, #f5a646, #e97d31, #d05423, #9c2f1b);
 }
 
 .atlas-area {

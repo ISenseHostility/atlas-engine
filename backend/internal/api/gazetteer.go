@@ -41,8 +41,9 @@ func (s *Server) exportGazetteer(w http.ResponseWriter, r *http.Request) {
 	fa, _ := need("faiths").(*world.Faiths)
 	na, _ := need("nature").(*world.Nature)
 	ch, _ := need("chronicle").(*world.Chronicle)
-	g := gazetteer(p.Seed, p.MasterSeed(), co, bi, er, cl, tr, fa, na, ch)
-	if hi, _ := need("history").(*world.History); hi != nil {
+	hi, _ := need("history").(*world.History)
+	g := gazetteer(p.Seed, p.MasterSeed(), co, bi, er, cl, tr, fa, na, ch, hi)
+	if hi != nil {
 		if s := housesSection(hi, co); len(s.Lines) > 0 {
 			g.Sections = append(g.Sections, s)
 		}
@@ -67,7 +68,7 @@ func pctText(v float64) string {
 // gazetteer gathers the book from a world's outputs; any but the countries,
 // biomes and terrain may be nil.
 func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes, er *world.Erosion,
-	cl *world.Climate, tr *world.Trade, fa *world.Faiths, na *world.Nature, ch *world.Chronicle) export.Gazetteer {
+	cl *world.Climate, tr *world.Trade, fa *world.Faiths, na *world.Nature, ch *world.Chronicle, hi *world.History) export.Gazetteer {
 	title := seed
 	if title == "" {
 		title = "An unnamed world"
@@ -86,6 +87,10 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 	}
 	if tr != nil {
 		g.Summary = append(g.Summary, fmt.Sprintf("%d trade routes, %s of the goods carried by sea", tr.Stats.Links, pctText(tr.Stats.SeaPct)))
+		if tr.Diplomatic && (tr.Stats.Rivalries > 0 || tr.Stats.ClosedRoads > 0) {
+			g.Summary = append(g.Summary, fmt.Sprintf("%s of rivals trade little with each other, %s closed by a quarrel over land, and %s of the goods go a longer way round because of it",
+				countOf(tr.Stats.Rivalries, "pair", "pairs"), countOf(tr.Stats.ClosedRoads, "road is", "roads are"), pctText(tr.Stats.DetourPct)))
+		}
 	}
 
 	name := func(id int) string {
@@ -220,6 +225,10 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 					e.Partners = append(e.Partners, s)
 				}
 			}
+			// What the diplomacy costs its trade: the rivals it deals little with, and the roads a quarrel has closed.
+			if line := barredText(tr, t, name); line != "" {
+				e.More = append(e.More, [2]string{"Trade barred", line})
+			}
 		}
 		if fa != nil && k < len(fa.Countries) {
 			cf := fa.Countries[k]
@@ -241,6 +250,12 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 		if ch != nil && k < len(ch.Diplomacy.Countries) && ch.Diplomacy.Countries[k].Text != "" {
 			e.More = append(e.More, [2]string{"Diplomacy", ch.Diplomacy.Countries[k].Text})
 		}
+		// Everyone who ruled it, and how the water runs in each of its harbours.
+		e.Reigns = reignLines(hi, k)
+		if n := len(e.Reigns); n > 0 {
+			e.More = append(e.More, [2]string{"Ruler", hi.Reigns[k][n-1].Styled() + fmt.Sprintf(", the %s to rule it", ordinalWord(n))})
+		}
+		e.Tides = tideLines(co, na, ch, c.ID)
 		if risk != nil {
 			for h, d := range world.HazardTable {
 				if v := risk[k][h]; v >= 5 {

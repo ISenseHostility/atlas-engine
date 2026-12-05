@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTheOpenRegionIsKeptClean(t *testing.T) {
 	for text, want := range map[string]string{
@@ -73,5 +76,30 @@ func TestRegionsDrawNothingAgain(t *testing.T) {
 	}
 	if seen != 2 {
 		t.Fatalf("%d region settings listed", seen)
+	}
+}
+
+// The view a link carries is kept as the app wrote it, draws nothing again,
+// and anything the app could not have written is dropped.
+func TestViewDrawsNothingAgain(t *testing.T) {
+	p := Defaults()
+	p.View = " Ltides_D12_T750_C3_P12.5x-33.25 "
+	n := Normalize(p)
+	if n.View != "Ltides_D12_T750_C3_P12.5x-33.25" {
+		t.Fatalf("normalised: %q", n.View)
+	}
+	for _, bad := range []string{`L<script>`, "Ltides C3", "Lé", "a&b=c", strings.Repeat("L", MaxViewText+1)} {
+		if got := CanonicalView(bad); got != "" {
+			t.Errorf("%q was kept as %q", bad, got)
+		}
+	}
+	seen := false
+	for _, s := range Schema() {
+		if s.Key == "view" {
+			seen = s.Stage == "view" && s.Kind == "text" && s.Hidden
+		}
+	}
+	if !seen {
+		t.Fatal("the view setting is not listed as a hidden text")
 	}
 }

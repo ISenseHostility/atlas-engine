@@ -34,7 +34,7 @@ func (Stage) Name() string { return "history" }
 // Version also seeds the stage's random stream: bumping it rewrites every
 // history.
 func (Stage) Version() int        { return 2 }
-func (Stage) Deps() []string      { return []string{"countries", "resources", "nature", "trade"} }
+func (Stage) Deps() []string      { return []string{"countries", "resources", "nature", "trade1"} }
 func (Stage) ParamKeys() []string { return []string{"historyCenturies", "historyTurmoil", "disasters"} }
 
 // StepYears is the time between two eras.
@@ -45,7 +45,7 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 	in4 := World{Countries: in.Get("countries").(*world.Countries)}
 	in4.Resources, _ = in.Get("resources").(*world.Resources)
 	in4.Nature, _ = in.Get("nature").(*world.Nature)
-	in4.Trade, _ = in.Get("trade").(*world.Trade)
+	in4.Trade, _ = in.Get("trade1").(*world.Trade)
 	h := WriteWorld(in4, Options{Eras: 100 / StepYears * p.HistoryCenturies, Turmoil: p.HistoryTurmoil, Disasters: p.Disasters}, r)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ type writer struct {
 	deposit []int
 	port    []bool
 	risk    map[string][]float64
-	land              float64 // kmÂ² of all provinces
+	land    float64 // kmÂ² of all provinces
 }
 
 // share is the part of all the land that provinces cover.

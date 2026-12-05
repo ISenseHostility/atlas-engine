@@ -260,3 +260,26 @@ export function tideCurveSVG(calendar: Pick<Calendar, 'moons'> | undefined, port
     `<path class="tide-water" d="${d}L${width} ${height}L0 ${height}Z"/><path class="tide-line" d="${d}"/>${mark}</svg>`
   );
 }
+
+/**
+ * The next high water at a harbour after a time, both in days at longitude
+ * 0, with the water's height; null where the water never turns within three
+ * days. A tide already falling at `from` is missed: the ship waits for the
+ * next one.
+ */
+export function nextHighWater(calendar: Pick<Calendar, 'moons'> | undefined, port: TidePort, from: number, steps = 288): { time: number; m: number } | null {
+  const at = (i: number) => tideHeight(calendar, port, from + i / steps);
+  let before = at(0);
+  let here = at(1);
+  for (let i = 1; i <= 3 * steps; i++) {
+    const after = at(i + 1);
+    if (here > before && here >= after) {
+      const bend = before - 2 * here + after;
+      const shift = bend === 0 ? 0 : (0.5 * (before - after)) / bend;
+      return { time: from + (i + shift) / steps, m: Math.max(0, here - 0.25 * (before - after) * shift) };
+    }
+    before = here;
+    here = after;
+  }
+  return null;
+}

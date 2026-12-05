@@ -114,19 +114,32 @@ func (s *Server) exportHexKey(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
 		return
 	}
-	rows, err := export.HexKey(export.NewAtlasWorld(p.Seed, er, hy, bi, co), o)
+	aw := export.NewAtlasWorld(p.Seed, er, hy, bi, co)
+	// The ruins are the chronicle's, where this world has one: a key is not
+	// worth working the whole history out for.
+	if e, found := s.runner.Cache().Get(s.runner.Pipeline().Keys(p)["chronicle"]); found {
+		if ch, _ := e.Out.(*world.Chronicle); ch != nil {
+			for _, ru := range ch.Ruins {
+				aw.Ruins = append(aw.Ruins, export.HexNote{Name: ru.Name, Lon: ru.Lon, Lat: ru.Lat, People: ru.People})
+			}
+		}
+	}
+	rows, err := export.HexKey(aw, o)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	t := table{{"hex", "col", "row", "lon", "lat", "terrain", "country", "river", "road", "settlement", "kind", "people", "sights"}}
+	t := table{{"hex", "col", "row", "lon", "lat", "terrain", "country", "river", "road", "settlement", "kind", "people", "sights", "ruin", "minority"}}
 	for _, h := range rows {
 		t = append(t, []string{h.Hex, strconv.Itoa(h.Col), strconv.Itoa(h.Row), strconv.FormatFloat(h.Lon, 'f', -1, 64), strconv.FormatFloat(h.Lat, 'f', -1, 64),
-			h.Terrain, h.Country, number(float64(h.River)), yesNo(h.Road), h.Settlement, h.Kind, number(math.Round(h.People)), strings.Join(h.Sights, "; ")})
+			h.Terrain, h.Country, number(float64(h.River)), yesNo(h.Road), h.Settlement, h.Kind, number(math.Round(h.People)), strings.Join(h.Sights, "; "),
+			h.Ruin, h.Minority})
 	}
 	about := map[string]any{"seed": p.Seed, "columns": map[string]string{
-		"river": "the Strahler order of the largest river through the hex that the map draws, 0 for none",
-		"kind":  "capital or city",
+		"river":    "the Strahler order of the largest river through the hex that the map draws, 0 for none",
+		"kind":     "capital or city",
+		"ruin":     "the ruin in the hex that held the most people in its day, and how many more ruins the hex holds; empty for a world generated short of its chronicle",
+		"minority": "the people of the hex where they are not the people of its country",
 	}}
 	sendKey(w, format, fileStem(p.Seed), rows, about, t)
 }
@@ -153,17 +166,19 @@ func (s *Server) regionHexKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := reg.HexKey(hexKm)
-	t := table{{"hex", "col", "row", "lon", "lat", "terrain", "relief", "fields", "country", "river_m3s", "road", "bridge", "settlement", "kind", "people", "sights"}}
+	t := table{{"hex", "col", "row", "lon", "lat", "terrain", "relief", "fields", "country", "river_m3s", "road", "bridge", "settlement", "kind", "people", "sights", "ruin", "minority"}}
 	for _, h := range rows {
 		t = append(t, []string{h.Hex, strconv.Itoa(h.Col), strconv.Itoa(h.Row), strconv.FormatFloat(h.Lon, 'f', -1, 64), strconv.FormatFloat(h.Lat, 'f', -1, 64),
 			h.Terrain, h.Relief, yesNo(h.Fields), h.Country, number(h.River), h.Road, yesNo(h.Bridge), h.Settlement, h.Kind, number(math.Round(h.People)),
-			strings.Join(h.Sights, "; ")})
+			strings.Join(h.Sights, "; "), h.Ruin, h.Minority})
 	}
 	km := region.HexKmFor(reg.SizeKm, hexKm)
 	about := map[string]any{"lon": reg.Lon, "lat": reg.Lat, "sizeKm": reg.SizeKm, "hexKm": km, "columns": map[string]string{
-		"river": "the flow of the largest river through the hex, m³/s, 0 for none",
-		"road":  "road for a road of the world, track for a village track",
-		"kind":  "capital, town or village",
+		"river":    "the flow of the largest river through the hex, m³/s, 0 for none",
+		"road":     "road for a road of the world, track for a village track",
+		"kind":     "capital, town or village",
+		"ruin":     "the ruin in the hex: a lost town, the court of a fallen state or what a disaster left; empty without a history",
+		"minority": "the people of the hex when they are not the people of its country",
 	}}
 	sendKey(w, format, fmt.Sprintf("region-%s-%gkm", regionPlace(reg), reg.SizeKm), rows, about, t)
 }

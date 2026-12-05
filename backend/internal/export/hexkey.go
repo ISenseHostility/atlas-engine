@@ -31,6 +31,21 @@ type HexRow struct {
 	Kind       string   `json:"kind"`
 	People     float64  `json:"people"`
 	Sights     []string `json:"sights"`
+	// Ruin is the ruin in the hex, the one that held the most people in its
+	// day, with how many more the hex holds; "" for none, and for a world
+	// that comes without its ruins.
+	Ruin string `json:"ruin"`
+	// Minority is the people of the hex where they are not the people of
+	// its country; "" where they are, and for a world without its tongues.
+	Minority string `json:"minority"`
+}
+
+// HexNote is something that stands at one spot of the world, for the key
+// to the hexes: a ruin, with the most people it held.
+type HexNote struct {
+	Name     string
+	Lon, Lat float64
+	People   float64
 }
 
 // HexKey lists the numbered hexes of the hex atlas drawn with the same
@@ -55,6 +70,42 @@ func HexKey(aw *AtlasWorld, o AtlasOptions) ([]HexRow, error) {
 	}
 	index := map[*hexCell]int{}
 	var rows []HexRow
+	smp := &sampler{pg: pg, g: d.g, cls: d.cls, aw: aw}
+	// The people of a hex are a minority where they are at its middle or at
+	// three of the six points about it: the same points its terrain is read at.
+	minority := func(c *hexCell) string {
+		if aw.MinorityAt == nil {
+			return ""
+		}
+		count := map[string]int{}
+		best := ""
+		for k := -1; k < 6; k++ {
+			x, y := c.cx, c.cy
+			if k >= 0 {
+				s, co := math.Sincos(float64(k)*math.Pi/3 + math.Pi/6)
+				x, y = x+0.62*h.r*co, y+0.62*h.r*s
+			}
+			i := smp.cell(x, y)
+			if i < 0 {
+				continue
+			}
+			name := aw.MinorityAt(i)
+			if name == "" {
+				continue
+			}
+			if k < 0 {
+				return name
+			}
+			count[name]++
+			if count[name] > count[best] || (count[name] == count[best] && name < best) {
+				best = name
+			}
+		}
+		if count[best] >= 3 {
+			return best
+		}
+		return ""
+	}
 	for col := 0; col < h.cols; col++ {
 		for row := 0; row < h.rows; row++ {
 			c := h.at(col, row)
@@ -68,6 +119,7 @@ func HexKey(aw *AtlasWorld, o AtlasOptions) ([]HexRow, error) {
 				Terrain: terrainNames[c.t], Sights: []string{}}
 			if c.t.isLand() {
 				r.Country = names[c.country]
+				r.Minority = minority(c)
 			}
 			index[c] = len(rows)
 			rows = append(rows, r)
@@ -156,8 +208,32 @@ func HexKey(aw *AtlasWorld, o AtlasOptions) ([]HexRow, error) {
 			r.Sights = append(r.Sights, s.Name)
 		}
 	}
+	// The largest ruin of a hex names it; the order of the list breaks a tie.
+	type heap struct {
+		people float64
+		n      int
+	}
+	ruins := map[*HexRow]*heap{}
+	for _, ru := range aw.Ruins {
+		r, _, _ := at(ru.Lon, ru.Lat)
+		if r == nil {
+			continue
+		}
+		hp := ruins[r]
+		if hp == nil {
+			hp = &heap{people: -1}
+			ruins[r] = hp
+		}
+		hp.n++
+		if ru.People > hp.people {
+			r.Ruin, hp.people = ru.Name, ru.People
+		}
+	}
 	for k := range rows {
 		sort.Strings(rows[k].Sights)
+		if hp := ruins[&rows[k]]; hp != nil && hp.n > 1 {
+			rows[k].Ruin += fmt.Sprintf(" and %d more", hp.n-1)
+		}
 	}
 	return rows, nil
 }

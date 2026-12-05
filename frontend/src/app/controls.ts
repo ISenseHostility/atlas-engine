@@ -42,9 +42,13 @@ export function createControls(app: App): Controls {
     toolbar.refresh();
     // The tides on a country's card are those of the clock's day and hour.
     if (key === 'clock' || key === 'clockDay' || key === 'clockPlaying' || key === 'night') app.places.refreshTides();
+    // A measured journey sets out at the clock's day and hour, in the month shown.
+    if (app.measure.on && ['clock', 'clockDay', 'clockPlaying', 'night', 'month', 'season'].includes(key)) app.tools.paintRuler();
     if (['layer', 'season', 'month', 'textureSize', 'flow', 'currents', 'borders', 'night', 'clouds', 'palette', 'patterns'].includes(key)) app.display.queueDisplay();
     else app.scene.queueOverlays();
     app.probe.queueProbe();
+    // A shared link carries the layer, the clock and the month.
+    if (['layer', 'night', 'clock', 'clockDay', 'clockPlaying', 'month', 'season'].includes(key)) app.link.note();
   }
 
   // ---- the settings panel, which folds away on small screens -----------------
@@ -120,6 +124,7 @@ export function createControls(app: App): Controls {
     el('timeline'),
     (mode, index) => {
       const entering = mode === 'history' && state.timelineMode !== 'history';
+      const cardBefore = { country: app.places.card.country, polity: app.places.card.polity };
       state.timelineMode = mode;
       if (mode === 'history') {
         state.frameIndex = null;
@@ -129,18 +134,20 @@ export function createControls(app: App): Controls {
         state.eraIndex = null;
       }
       if (!atPresent()) {
-        // A card, a ruler and the edit tool belong to the world of today.
-        app.places.closeCard();
+        // The ruler and the edit tool belong to the world of today.
         app.tools.setMeasuring(false);
         app.tools.setEditing(false);
       }
-      // The history is told in borders: without them on, the timeline turns to the Countries layer.
-      if (entering && view.layer !== 'countries' && !view.borders) {
+      // The card follows the slider: a country becomes the state it was then, and a state of the past the country it is today.
+      app.places.followTimeline(cardBefore);
+      // The history is told in borders: without them on, the timeline turns to the Countries layer, unless the layer shown follows the eras itself.
+      if (entering && !['countries', 'diplomacy', 'languages'].includes(view.layer) && !view.borders) {
         view.layer = 'countries';
         viewChanged('layer');
       }
       app.display.queueDisplay();
       app.probe.queueProbe();
+      app.link.note();
     },
     // A line of the history: the view turns to where it happened.
     (event) => app.places.showPlace(event.lon, event.lat, '', 18, false),

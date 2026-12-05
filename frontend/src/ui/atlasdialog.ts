@@ -5,6 +5,7 @@ import {
   describeBounds,
   HEXES_MAX,
   HEXES_MIN,
+  isThematic,
   MAX_CANVAS_PIXELS,
   MAX_CANVAS_SIDE,
   PAPERS,
@@ -33,6 +34,9 @@ const STYLES: { value: AtlasStyle; label: string; about: string }[] = [
   { value: 'parchment', label: 'Parchment', about: 'Drawn by hand on old paper, in soft colour.' },
   { value: 'ink', label: 'Ink', about: 'The same drawing in black on white. Cheap to print, good to colour in.' },
   { value: 'hex', label: 'Hex grid', about: 'Numbered hexes of terrain for tabletop games.' },
+  { value: 'diplomacy', label: 'Diplomacy', about: 'The blocs of allies in colour, and the land they quarrel over.' },
+  { value: 'languages', label: 'Languages', about: 'Who speaks what, each dialect a shade of its language.' },
+  { value: 'swing', label: 'Daily swing', about: 'How much warmer the afternoon is than the night.' },
 ];
 
 const FORMATS: { value: string; label: string }[] = [
@@ -72,7 +76,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   head.append(heading, close);
   form.append(head, h('p', 'about', 'A page of this world to print or hang on the wall, laid out on a sheet of paper with a frame, a title, a scale and a key.'));
 
-  // Look: three cards.
+  // Look: a card for each, the drawn ones first and the thematic ones under them.
   const looks = h('fieldset', 'atlas-looks');
   looks.append(h('legend', '', 'Look'));
   const styleInputs = STYLES.map((s) => {
@@ -206,7 +210,9 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
     keyRow.hidden = state.style !== 'hex' || !onHexKey;
     const mm = PAPERS[state.paper].mm;
     if (state.format === 'svg') {
-      sizeNote.textContent = `${PAPERS[state.paper].label} is ${mm[0]} × ${mm[1]} mm. An SVG keeps every line sharp whatever it is printed at.`;
+      sizeNote.textContent =
+        `${PAPERS[state.paper].label} is ${mm[0]} × ${mm[1]} mm. An SVG keeps every line sharp whatever it is printed at.` +
+        (isThematic(state.style) && state.style !== 'swing' ? ' This look is drawn from the chronicle, which is worked out first if the world stopped short of it.' : '');
       go.disabled = false;
     } else {
       const [w, hgt] = pixelSize(mm, state.format);

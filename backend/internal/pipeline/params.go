@@ -142,6 +142,10 @@ type Params struct {
 	// as canonical JSON (see regions.go). No stage reads either.
 	Region  string `json:"region"`
 	Regions string `json:"regions"`
+	// View is what a shared link says of the page beside the world: the
+	// layer, the clock's day and hour, the open card and the pinned spot,
+	// as the app writes them (see CanonicalView). No stage reads it.
+	View string `json:"view"`
 
 	// ImportID ties a recipe to one uploaded .planet file (a hash of its
 	// content). It is part of every stage key, so uploaded data can never be
@@ -262,6 +266,8 @@ var specs = []ParamSpec{
 	// The regional zoom's open square and the named squares kept: saved with the recipe, read by no stage.
 	{Key: "region", Label: "Open region", Stage: "regions", Kind: "text", Default: "", Hidden: true},
 	{Key: "regions", Label: "Saved regions", Stage: "regions", Kind: "text", Default: "", Hidden: true},
+	// What the page showed when the link was copied: saved with the recipe, read by no stage.
+	{Key: "view", Label: "View", Stage: "view", Kind: "text", Default: "", Hidden: true},
 
 	{Key: "historyCenturies", Label: "Centuries", Stage: "history", Kind: "int", Min: 0, Max: 50, Step: 1, Default: 20, Hint: "how far back the history reaches, in half-century steps; 0 writes none"},
 	{Key: "faithCount", Label: "First faiths", Stage: "faiths", Kind: "int", Min: 1, Max: 8, Step: 1, Default: 3, Hint: "the faiths preached at the dawn of the history; more begin later, and some break apart"},
@@ -338,6 +344,7 @@ func Normalize(p Params) Params {
 	out.Notes = CanonicalNotes(p.Notes)
 	out.Region = CanonicalRegion(p.Region)
 	out.Regions = CanonicalRegions(p.Regions)
+	out.View = CanonicalView(p.View)
 	out.Sketch = sculpt.Canonical(p.Sketch)
 	out.Brushes = sculpt.CanonicalBrushes(p.Brushes)
 	return out

@@ -3,15 +3,16 @@ import { chartCaption, climateChartSVG } from '../climatechart';
 import { chronicleFound, lineageLines, lineageOf, monthsOf, monthsRow, originText, townPastOf, agoText } from '../chronicle';
 import { cardExtras, countryFacts } from '../countries';
 import { diplomacyOf } from '../diplomacy';
+import { stateFacts, stateOf } from '../erastate';
 import { countryFaithText } from '../faiths';
 import { byHouse, reignLine, rulerRow } from '../history';
 import { tideText } from '../calendar';
 import { listTowns, type Town } from '../measure';
 import { tideCurveSVG, tideKind, tideNow, tideNowText, tideRange, tideTable, tideTableText } from '../moons';
 import { notesFound } from '../notes';
-import { buildIndex, scaleFor, search, type Found } from '../search';
+import { buildIndex, historyFound, scaleFor, search, type Found } from '../search';
 import { dialectRow, languagesRow } from '../tongues';
-import { tradeRows, wealthRow } from '../trade';
+import { barredRow, tradeRows, wealthRow } from '../trade';
 import { Card } from '../ui/card';
 import { Finder } from '../ui/finder';
 import type { App } from './app';
@@ -25,7 +26,13 @@ export interface Places {
   showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark?: boolean): void;
   /** Opens a country's card and outlines the country. fly also turns the view to it. */
   openCountry(id: number, fly?: boolean): void;
+  /** Opens the card of a state of the era on the timeline, by its polity. False when it held no land then. */
+  openState(polity: number, fly?: boolean): boolean;
+  /** The timeline moved: the card follows the state or the country it tells of into the era now shown, and closes when there is none. before is the card as it was: a country of today or a polity of the past. */
+  followTimeline(before: { country: number | null; polity: number | null }): void;
   closeCard(): void;
+  /** The named place that lies at a spot, to within a fiftieth of a degree: a town before an area. Degrees. */
+  placeAt(lonDeg: number, latDeg: number): Found | undefined;
   /** The capitals and cities of the world on screen. */
   towns(): Town[];
   /** Writes the tides at the harbours of the country on the card anew, for the clock's day and hour. */
@@ -52,6 +59,7 @@ export function createPlaces(app: App): Places {
       state.pinLabel = name;
     }
     app.probe.queueProbe();
+    app.link.note();
   }
 
   let names: { key: string; index: Found[] } | null = null;
@@ -61,14 +69,27 @@ export function createPlaces(app: App): Places {
     if (!political?.countries) return null;
     const chronicle = manifest('chronicle');
     const pins = app.tools.notesNow();
-    const key = `${political.key}/${chronicle?.chronicle ? chronicle.key : ''}/${pins.length ? String(app.params.notes) : ''}`;
-    if (names?.key !== key) names = { key, index: [...notesFound(pins), ...buildIndex(political), ...chronicleFound(chronicle?.chronicle, manifest('faiths')?.faiths?.faiths)] };
+    const history = manifest('history');
+    const key = `${political.key}/${chronicle?.chronicle ? chronicle.key : ''}/${history?.history ? history.key : ''}/${pins.length ? String(app.params.notes) : ''}`;
+    if (names?.key !== key) {
+      names = {
+        key,
+        index: [
+          ...notesFound(pins),
+          ...buildIndex(political),
+          ...chronicleFound(chronicle?.chronicle, manifest('faiths')?.faiths?.faiths, political.countries, political.cultures),
+          // The rulers and their houses, the rulers of the past and the towns that are gone.
+          ...historyFound(history?.history, political.countries),
+        ],
+      };
+    }
     return names.index;
   }
 
   const card = new Card(el('card'), {
     goTo: (spot) => showPlace(spot.lon, spot.lat, spot.name, 0),
     openCountry: (id) => openCountry(id, true),
+    openState: (polity) => void openState(polity, true),
     close: () => closeCard(),
     rename: (what, id) => {
       const thing = app.tools.namedNow()?.list.find((n) => (what === 'country' ? n.country === id : n.capitalOf === id));
@@ -77,6 +98,47 @@ export function createPlaces(app: App): Places {
       if (edit.on) app.tools.pickThing(thing, what === 'capital' ? [thing.lon, thing.lat] : null);
     },
   });
+
+  /** Opens the card of a state of the era on the timeline, by its polity, and outlines it. False when it held no land then. */
+  function openState(polity: number, fly = false): boolean {
+    const era = app.eraShown();
+    const history = app.historyNow();
+    const facts = era !== null && history ? stateFacts(history, era, polity, manifest('countries')?.cultures ?? []) : null;
+    if (!facts) {
+      closeCard();
+      return false;
+    }
+    card.showState(facts);
+    // The outline and the Diplomacy layer follow the state on the card.
+    app.display.queueDisplay();
+    app.link.note();
+    if (fly) showPlace(facts.seat.lon, facts.seat.lat, facts.name, 0, false);
+    return true;
+  }
+
+  /** The card follows the timeline: a country of today becomes the state it was in the era shown, and a state of the past the country it is today. */
+  function followTimeline(before: { country: number | null; polity: number | null }): void {
+    const history = app.historyNow();
+    // Polity k is today's country k, for every country of today.
+    const polity = before.polity ?? before.country;
+    if (polity === null || state.frameIndex !== null) return closeCard();
+    const era = app.eraShown();
+    if (era === null) {
+      // A country's card stays as it is; a state of the past becomes the country it is today, if it is one.
+      const country = history?.polities[polity - 1]?.country ?? 0;
+      if (before.country !== null && atPresent()) return;
+      if (country > 0 && atPresent()) openCountry(country);
+      else closeCard();
+      return;
+    }
+    if (!history || !stateOf(history, era, polity)) {
+      const name = history?.polities[polity - 1]?.name;
+      closeCard();
+      if (name) app.status.setStatus(`${name} held no land ${history!.eras[era].yearsAgo.toLocaleString('en-US')} years ago.`, 'info', 5);
+      return;
+    }
+    openState(polity);
+  }
 
   /** Opens a country's card and outlines the country. fly also turns the view to it. */
   function openCountry(id: number, fly = false): void {
@@ -92,10 +154,16 @@ export function createPlaces(app: App): Places {
     const faith = faiths ? countryFaithText(faiths.countries[id - 1], faiths.faiths) : null;
     if (faith) card.addFacts([['Faith', faith[0], faith[1]]]);
     // What it sells and buys, where the trade is worked out.
-    const trade = manifest('trade');
+    const trade = app.tradeNow();
     if (trade?.trade && trade.goods) {
       const names = new Map(political!.countries!.map((r) => [r.id, r.name]));
-      card.addFacts([...wealthRow(trade.trade.countries[id - 1], trade.trade.countries), ...tradeRows(trade.trade.countries[id - 1], trade.goods, (c) => names.get(c) ?? '')]);
+      const name = (c: number) => names.get(c) ?? '';
+      card.addFacts([
+        ...wealthRow(trade.trade.countries[id - 1], trade.trade.countries),
+        ...tradeRows(trade.trade.countries[id - 1], trade.goods, name),
+        // What its quarrels cost its trade: the rivals it deals little with and the roads that are closed.
+        ...barredRow(trade.trade.countries[id - 1], trade.trade.closed, name),
+      ]);
     }
     // Where it comes from, what its towns have been through and how its people name the months.
     const chronicle = manifest('chronicle')?.chronicle;
@@ -123,6 +191,7 @@ export function createPlaces(app: App): Places {
     // The Diplomacy layer is coloured as seen from the country on the card.
     if (view.layer === 'diplomacy') app.display.queueDisplay();
     refreshTides();
+    app.link.note();
     // The climate of its capital, once the server has read it.
     if (row) {
       void app.probe.loadChart(row.lon, row.lat).then((chart) => {
@@ -176,10 +245,20 @@ export function createPlaces(app: App): Places {
   }
 
   function closeCard(): void {
-    if (card.country === null) return;
+    if (card.country === null && card.polity === null) return;
     card.hide();
     uniforms.uSelected.value = -1;
     if (view.layer === 'diplomacy') app.display.queueDisplay();
+    app.link.note();
+  }
+
+  function placeAt(lonDeg: number, latDeg: number): Found | undefined {
+    let best: Found | undefined;
+    for (const f of placeIndex() ?? []) {
+      if (f.region || f.era !== undefined || Math.abs(f.lat - latDeg) > 0.02 || Math.abs(((f.lon - lonDeg + 540) % 360) - 180) > 0.02) continue;
+      if (!best || f.span < best.span || (f.span === best.span && f.rank < best.rank)) best = f;
+    }
+    return best;
   }
 
   let townList: { key: string; list: Town[] } | null = null;
@@ -199,17 +278,28 @@ export function createPlaces(app: App): Places {
     measure.ends = [];
     measure.road = null;
     measure.journey = null;
+    measure.avoid = [];
     if (measure.on) app.tools.paintRuler();
     if (edit.target) app.tools.pickNothing();
   }
 
   const finder = new Finder(el('finder'), {
     search: (typed) => {
+      // With a region open, Find looks through the region's own names: its villages and finer sights are on no other map.
+      if (app.tools.regionView.isOpen) return search(app.tools.regionView.names(), typed);
       const index = placeIndex();
       return index && search(index, typed);
     },
     go: (found) => {
-      if (found.country !== undefined && !measure.on) {
+      if (found.region) {
+        app.tools.regionView.showSpot(found.region[0], found.region[1], found.name);
+      } else if (found.era !== undefined && !measure.on) {
+        // Something of the past: the history turns to its era, where it is on the map.
+        dropPin();
+        app.controls.timeline.showEra(found.era);
+        if (found.polity !== undefined && openState(found.polity)) showPlace(found.lon, found.lat, found.name, 0, false);
+        else showPlace(found.lon, found.lat, found.name, 0);
+      } else if (found.country !== undefined && !measure.on) {
         // A country is marked by its outline and its card, not by a ring.
         dropPin();
         openCountry(found.country);
@@ -221,5 +311,5 @@ export function createPlaces(app: App): Places {
   });
   el('find').addEventListener('click', () => (finder.isOpen ? finder.close() : finder.open()));
 
-  return { card, finder, showPlace, openCountry, closeCard, towns, refreshTides, forgetPlaces };
+  return { card, finder, showPlace, openCountry, openState, followTimeline, closeCard, placeAt, towns, refreshTides, forgetPlaces };
 }

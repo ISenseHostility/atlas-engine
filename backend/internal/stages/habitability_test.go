@@ -88,7 +88,7 @@ func TestHabitabilitySettingsChangeOnlyItsKey(t *testing.T) {
 	onlyHabitability := func(what string, k1 map[string]string) {
 		t.Helper()
 		for stage := range k0 {
-			if changed := k0[stage] != k1[stage]; changed != (stage == "habitability" || stage == "countries" || stage == "trade" || stage == "history" || stage == "faiths" || stage == "chronicle") {
+			if changed := k0[stage] != k1[stage]; changed != (stage == "habitability" || stage == "countries" || stage == "trade1" || stage == "trade" || stage == "history" || stage == "faiths" || stage == "chronicle") {
 				t.Fatalf("stage %s: key changed = %v after %s", stage, changed, what)
 			}
 		}

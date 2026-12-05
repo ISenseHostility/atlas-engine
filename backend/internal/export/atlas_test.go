@@ -330,3 +330,90 @@ func TestAtlasFlagsOverCountryNames(t *testing.T) {
 		}
 	}
 }
+
+// The thematic pages colour the land by the chronicle or the climate, keep
+// the map's lines and names, and give the colours a key.
+func TestAtlasThematicPages(t *testing.T) {
+	aw := atlasWorld()
+	co := aw.Countries
+	g := grid.Get(aw.Level)
+	ch := &world.Chronicle{Country: co.Country, Province: make([]int32, g.N), Disputed: []uint8{0, 5}, Dialect: make([]uint8, g.N)}
+	for i, c := range co.Country {
+		// Land2 is province 1, which Land1 claims; everything else province 0.
+		if c == 2 {
+			ch.Province[i] = 1
+		}
+		switch c {
+		case 1, 2:
+			ch.Dialect[i] = 1
+		case 3:
+			ch.Dialect[i] = 2
+		case 4:
+			ch.Dialect[i] = 255
+		}
+	}
+	ch.Diplomacy = world.Diplomacy{
+		Blocs:     []world.Bloc{{ID: 1, Name: "League of <Two>", Members: []int{1, 3}}},
+		Disputes:  []world.Dispute{{ID: 5, Holder: 2, Claimant: 1, Provinces: []int{1}}},
+		Countries: []world.CountryDiplomacy{{ID: 1, Bloc: 1}, {ID: 2}, {ID: 3, Bloc: 1}, {ID: 4}},
+	}
+	ch.Tongues.Dialects = []world.Dialect{
+		{ID: 1, Culture: 1, Country: 1, Name: "Vethan", Speakers: 3e6, Standard: true},
+		{ID: 2, Culture: 1, Country: 3, Name: "Vethan of Land3", Speakers: 1e6},
+	}
+	cl := &world.Climate{Swing: make([]float32, g.N)}
+	for i, p := range g.Pos {
+		cl.Swing[i] = float32(3 + 20*math.Abs(p.Y))
+	}
+	for _, c := range []struct {
+		style string
+		theme *AtlasTheme
+		key   []string
+		fills int
+	}{
+		{StyleDiplomacy, DiplomacyTheme(co, ch), []string{"The League of <Two>: Land1, Land3", "In no bloc", "Disputed land"}, 3},
+		{StyleLanguages, LanguagesTheme(co, ch), []string{"Vethan (4 million, 2 dialects)"}, 2},
+		{StyleSwing, SwingTheme(cl), []string{"under 4 °C", "7 to 10 °C", "over 20 °C"}, 4},
+	} {
+		if c.theme == nil {
+			t.Fatalf("%s: no theme", c.style)
+		}
+		aw.Theme = c.theme
+		svg, err := Atlas(aw, AtlasOptions{Style: c.style, Paper: "a2"})
+		if err != nil {
+			t.Fatalf("%s: %v", c.style, err)
+		}
+		got, texts := wellFormed(t, svg)
+		for _, id := range []string{"paper", "sea", "map", "ground", "land", "theme", "lakes", "graticule", "lines", "rivers", "borders", "towns", "names", "frame", "title", "scale", "credit", "key", "coast"} {
+			if !got[id] {
+				t.Errorf("%s: no element with id %q", c.style, id)
+			}
+		}
+		if got["washes"] || got["marks"] || got["grain"] {
+			t.Errorf("%s: the page is drawn in mountains and trees, or on old paper", c.style)
+		}
+		all := strings.Join(texts, "|")
+		for _, want := range append(c.key, "TEST <WORLD>", c.theme.Title+" · a map of the whole world", "WIDE OCEAN") {
+			if !strings.Contains(all, want) {
+				t.Errorf("%s: the page does not say %q: %s", c.style, want, all)
+			}
+		}
+		from := bytes.Index(svg, []byte(`<g id="theme"`))
+		body := svg[from : from+bytes.Index(svg[from:], []byte("</g>"))]
+		if n := bytes.Count(body, []byte("<path fill=")); n < c.fills {
+			t.Errorf("%s: %d colours on the land, want at least %d", c.style, n, c.fills)
+		}
+		again, _ := Atlas(aw, AtlasOptions{Style: c.style, Paper: "a2"})
+		if !bytes.Equal(svg, again) {
+			t.Errorf("%s: the page is not the same every time", c.style)
+		}
+	}
+	// A thematic page of a world without the theme is refused, not drawn plain.
+	aw.Theme = nil
+	if _, err := Atlas(aw, AtlasOptions{Style: StyleDiplomacy}); err != ErrNoTheme {
+		t.Errorf("a diplomacy page with no chronicle: %v, want ErrNoTheme", err)
+	}
+	if DiplomacyTheme(co, nil) != nil || LanguagesTheme(co, &world.Chronicle{}) != nil || SwingTheme(&world.Climate{}) != nil {
+		t.Error("a theme was made from nothing")
+	}
+}

@@ -34,6 +34,12 @@ type HexRow struct {
 	Kind       string   `json:"kind"`
 	People     float64  `json:"people"`
 	Sights     []string `json:"sights"`
+	// Ruin is the ruin in the hex, the one with the most people in its day
+	// when there are several; "" for none or for a world without a history.
+	Ruin string `json:"ruin"`
+	// Minority is the people of the hex when they are not the people of its
+	// country, "" for the country's own.
+	Minority string `json:"minority"`
 }
 
 // HexKey lists the numbered hexes of the region's hex map, column by
@@ -72,6 +78,7 @@ func (r *Region) HexKey(hexKm float64) []HexRow {
 			}
 			if cl.kind != kindSea && cl.kind != kindLake {
 				h.Country = country[cl.country]
+				h.Minority = cl.minority
 			}
 			index[cl] = len(rows)
 			rows = append(rows, h)
@@ -145,6 +152,13 @@ func (r *Region) HexKey(hexKm float64) []HexRow {
 	for _, s := range r.Sights {
 		if h := at(s.X, s.Y); h != nil {
 			h.Sights = append(h.Sights, s.Name)
+		}
+	}
+	// The largest ruin of a hex names it; the order of the list breaks a tie.
+	ruinPeople := map[*HexRow]float64{}
+	for _, ru := range r.Ruins {
+		if h := at(ru.X, ru.Y); h != nil && (h.Ruin == "" || ru.People > ruinPeople[h]) {
+			h.Ruin, ruinPeople[h] = ru.Name, ru.People
 		}
 	}
 	for k := range rows {

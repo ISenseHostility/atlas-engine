@@ -320,6 +320,17 @@ export class Timeline {
     if (announce) this.onChange(this.current, this.index);
   }
 
+  /** Turns the timeline to the history and to one of its eras, as a move of the scrubber would; an index past the last era is the present. Nothing without a history. */
+  showEra(index: number): void {
+    const track = this.tracks.history;
+    if (track.times.length === 0) return;
+    this.stop();
+    this.current = 'history';
+    track.value = Math.max(0, Math.min(track.times.length, Math.round(index)));
+    this.paint();
+    this.onChange(this.current, this.index);
+  }
+
   showFinal(): void {
     this.stop();
     this.track.value = this.track.times.length;

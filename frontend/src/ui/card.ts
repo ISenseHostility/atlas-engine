@@ -1,6 +1,7 @@
 import type { Dispute } from '../api/client';
 import { formatDensity, formatPeople, listNames, toHex, type CountryFacts, type Spot } from '../countries';
 import { RELATION_COLOR, RELATION_NAME, signed, type Stance } from '../diplomacy';
+import { stateLine, type StateFacts } from '../erastate';
 import { meaningText } from '../peoples';
 import { sharesText } from '../resources';
 import { h } from './controls';
@@ -12,6 +13,8 @@ export interface CardActions {
   goTo(spot: Spot, town: boolean): void;
   /** Open a neighbour's card. */
   openCountry(id: number): void;
+  /** Open the card of another state of the era on the timeline, by its polity. */
+  openState(polity: number): void;
   close(): void;
   /** Open the Edit tool on the country's name or on its capital's. */
   rename(what: 'country' | 'capital', id: number): void;
@@ -58,19 +61,98 @@ const TOP_PORTS = 6;
 /** The card of the country that was clicked: its people, language, towns, neighbours, highest point, longest river, resources and ports. */
 export class Card {
   private shown: number | null = null;
+  private shownState: number | null = null;
 
   constructor(private root: HTMLElement, private actions: CardActions) {
     root.hidden = true;
   }
 
-  /** The id of the country on the card, or null when it is closed. */
+  /** The id of the country on the card, or null when it is closed or tells of a state of the past. */
   get country(): number | null {
     return this.shown;
+  }
+
+  /** The polity of the state of the past on the card, or null. */
+  get polity(): number | null {
+    return this.shownState;
+  }
+
+  /** The card of a state in an era of the past: its seat and ruler then, its towns then, what the history tells of it in that era, and who it stood with and against. */
+  showState(f: StateFacts): void {
+    this.shown = null;
+    this.shownState = f.polity;
+    const head = h('header', 'card-head');
+    const swatch = h('i', 'card-swatch');
+    swatch.style.background = f.color;
+    const close = h('button', 'card-close');
+    close.type = 'button';
+    close.innerHTML = ICONS.close;
+    close.setAttribute('aria-label', `Close the card of ${f.name}`);
+    close.title = 'Close';
+    close.addEventListener('click', () => this.actions.close());
+    head.append(swatch, h('h2', '', f.name), close);
+
+    const when = h('p', 'card-note card-era', stateLine(f));
+    const seat = h('p', 'card-capital');
+    seat.append('Seat ', townLink(f.seat, () => this.actions.goTo(f.seat, true)));
+    if (f.seat.people > 0) seat.append(` · ${formatPeople(f.seat.people)} people then`);
+
+    const facts = h('dl', 'card-facts');
+    const row = (name: string, value: string, note = '') => {
+      const dd = h('dd', '', value);
+      if (note) dd.append(h('small', '', note));
+      facts.append(h('dt', '', name), dd);
+    };
+    if (f.ruler) row('Ruler', f.ruler, 'who ruled it then');
+    row('Area', `${formatWhole(f.areaKm2)} km²`, `${f.heldPct >= 10 ? f.heldPct.toFixed(0) : f.heldPct.toFixed(1)}% of the land states held · ${f.provinces} ${f.provinces === 1 ? 'province' : 'provinces'}`);
+    if (f.language) row('Language', f.language);
+    row('Held land', f.span, f.today);
+
+    const parts: HTMLElement[] = [head, when, seat, facts];
+    if (f.towns.length) {
+      const list = h('ul', 'card-cities');
+      for (const town of f.towns) {
+        const item = h('li');
+        item.append(townLink(town, () => this.actions.goTo(town, true)), h('span', '', `${formatPeople(town.people)}${town.lost ? ' · gone today' : ''}`));
+        list.append(item);
+      }
+      const more = f.townCount - 1 - f.towns.length;
+      parts.push(h('h3', 'eyebrow', more > 0 ? `Its towns then · ${more} more` : 'Its towns then'), list);
+    }
+    if (f.events.length) {
+      const list = h('ol', 'card-events');
+      for (const ev of f.events) {
+        const item = h('li');
+        item.append(link(ev.text, 'Show where', () => this.actions.goTo({ name: '', lon: ev.lon, lat: ev.lat }, false)));
+        list.append(item);
+      }
+      parts.push(h('h3', 'eyebrow', 'In this era'), list);
+    }
+    if (f.stances.length) {
+      const block = h('section', 'card-diplomacy');
+      const list = h('ul', 'card-stances');
+      for (const s of f.stances) {
+        const item = h('li');
+        const dot = h('i', 'card-dot');
+        dot.style.background = toHex(RELATION_COLOR[s.kind]);
+        item.append(dot, link(s.name, `Open the card of ${s.name}`, () => this.actions.openState(s.polity)), h('span', '', RELATION_NAME[s.kind]), h('small', '', s.why));
+        list.append(item);
+      }
+      block.append(h('h3', 'eyebrow', 'Friends and foes then'), list);
+      parts.push(block);
+    } else {
+      parts.push(h('p', 'card-note', 'The history tells of no dealings with other states in this era.'));
+    }
+    this.root.replaceChildren(...parts);
+    this.root.setAttribute('aria-label', `${f.name}, a state of the past`);
+    this.root.hidden = false;
+    this.root.scrollTop = 0;
   }
 
   /** edits says which names get a pencil; none when the server takes no hand edits. */
   show(f: CountryFacts, edits: CardEdits = { country: false, capital: false }, flag = ''): void {
     this.shown = f.id;
+    this.shownState = null;
     const head = h('header', 'card-head');
     // Its flag where the server draws one, else a swatch of its map colour.
     const swatch = h('i', 'card-swatch');
@@ -358,6 +440,7 @@ export class Card {
 
   hide(): void {
     this.shown = null;
+    this.shownState = null;
     this.root.hidden = true;
   }
 }

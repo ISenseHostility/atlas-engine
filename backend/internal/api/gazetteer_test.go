@@ -1,7 +1,11 @@
 package api_test
 
 import (
+	"bytes"
+	"encoding/csv"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +32,88 @@ func TestGazetteerExport(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the gazetteer lacks %q", want)
 		}
+	}
+	// With the history and the chronicle cached, every country has its reign list and its harbours their tides.
+	all, events := runJob(t, ts, recipe, "chronicle")
+	if events[len(events)-1].Type != "finished" {
+		t.Fatal("generation failed")
+	}
+	_, full := get(t, ts.URL+"/api/export/gazetteer?key="+all["chronicle"])
+	for _, want := range []string{"<summary>Its rulers (", "<dt>Ruler</dt>", " to rule it", "<h3>Tides at its harbours</h3>", " m from low water to high", "The rhythm of the tides", "<h2>Ruling houses</h2>"} {
+		if !strings.Contains(string(full), want) {
+			t.Errorf("the gazetteer of a world with a chronicle lacks %q", want)
+		}
+	}
+	// The trade the gazetteer tells of is the last pass, which read the diplomacy: it says what the quarrels cost.
+	for _, want := range []string{"<dt>Trade barred</dt>", "go a longer way round because of it", "closed by a quarrel over land"} {
+		if !strings.Contains(string(full), want) {
+			t.Errorf("the gazetteer of a finished world lacks %q", want)
+		}
+	}
+	var last struct {
+		Trade struct {
+			Diplomatic bool `json:"diplomatic"`
+			Closed     []struct {
+				Ends   [2]int       `json:"ends"`
+				Points [][2]float64 `json:"points"`
+				Over   string       `json:"over"`
+			} `json:"closed"`
+			Stats struct {
+				Rivalries   int `json:"rivalries"`
+				ClosedRoads int `json:"closedRoads"`
+			} `json:"stats"`
+		} `json:"trade"`
+	}
+	resp, err := http.Get(ts.URL + "/api/stages/" + all["trade"] + "/manifest")
+	getJSON(t, resp, err, &last)
+	if !last.Trade.Diplomatic || len(last.Trade.Closed) == 0 || last.Trade.Stats.ClosedRoads != len(last.Trade.Closed) || len(last.Trade.Closed[0].Points) < 2 {
+		t.Errorf("the manifest of the last trade: diplomatic %v, %d closed roads, stats %+v", last.Trade.Diplomatic, len(last.Trade.Closed), last.Trade.Stats)
+	}
+	var first struct {
+		Trade struct {
+			Diplomatic bool       `json:"diplomatic"`
+			Closed     []struct{} `json:"closed"`
+		} `json:"trade"`
+	}
+	resp, err = http.Get(ts.URL + "/api/stages/" + all["trade1"] + "/manifest")
+	getJSON(t, resp, err, &first)
+	if first.Trade.Diplomatic || len(first.Trade.Closed) != 0 {
+		t.Errorf("the trade of open borders is diplomatic: %+v", first.Trade)
+	}
+	if n := strings.Count(string(full), "<details class=\"reigns\">"); n < 3 {
+		t.Errorf("%d countries have a reign list", n)
+	}
+	_, fullMD := get(t, ts.URL+"/api/export/gazetteer?format=md&key="+all["chronicle"])
+	for _, want := range []string{"**Its rulers** (", "**Tides at its harbours**", " years ago"} {
+		if !strings.Contains(string(fullMD), want) {
+			t.Errorf("the Markdown gazetteer lacks %q", want)
+		}
+	}
+	// The same chronicle colours the thematic pages of the atlas, and the climate the daily swing.
+	for style, want := range map[string]string{"diplomacy": "In no bloc", "languages": "Languages: who speaks what", "swing": "The daily swing"} {
+		r, svg := get(t, ts.URL+"/api/export/atlas?paper=a4&style="+style+"&key="+all["chronicle"])
+		if r.StatusCode != 200 || !strings.Contains(r.Header.Get("Content-Disposition"), "-"+style+"-a4.svg") || !strings.Contains(string(svg), want) || !strings.Contains(string(svg), `<g id="theme"`) {
+			t.Errorf("the %s page: status %d, %q, says %q: %v", style, r.StatusCode, r.Header.Get("Content-Disposition"), want, strings.Contains(string(svg), want))
+		}
+	}
+	// And its ruins fill a column of the key to the hex map.
+	_, keyCSV := get(t, ts.URL+"/api/export/hexkey?hexes=60&key="+all["chronicle"])
+	hexes, err := csv.NewReader(bytes.NewReader(keyCSV)).ReadAll()
+	if err != nil || len(hexes) < 2 {
+		t.Fatalf("the hex key: %d rows, %v", len(hexes), err)
+	}
+	ruinCol, minorityCol := slices.Index(hexes[0], "ruin"), slices.Index(hexes[0], "minority")
+	var ruined, mixed int
+	for _, row := range hexes[1:] {
+		if ruinCol >= 0 && row[ruinCol] != "" {
+			ruined++
+		}
+		if minorityCol >= 0 && row[minorityCol] != "" {
+			mixed++
+		}
+	}
+	if ruined == 0 || mixed == 0 {
+		t.Errorf("the hex key of a world with a chronicle: %d hexes with a ruin, %d with a minority", ruined, mixed)
 	}
 	// Notes written after the world was drawn come with the request.
 	_, later := get(t, ts.URL+"/api/export/gazetteer?key="+keys["faiths"]+"&notes="+url.QueryEscape(`[{"lon":1,"lat":2,"title":"A later pin"}]`))

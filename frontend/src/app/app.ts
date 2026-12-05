@@ -14,6 +14,7 @@ import { GROUPS, type ViewState } from '../ui/stages';
 import type { TimelineMode } from '../ui/timeline';
 import type { Controls } from './controls';
 import type { Display } from './display';
+import { startView, type Link } from './link';
 import type { Places } from './places';
 import type { ProbeData, ProbeReadout } from './probe';
 import type { Run } from './run';
@@ -63,6 +64,8 @@ export function createCore(schema: Schema) {
     patterns: false,
   };
   const viewDefaults: ViewState = { ...view };
+  // A shared link says what its page showed: the layer, the clock and the month are set before anything is drawn.
+  const linkedView = startView({ schema, defaults, params, view });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const world = { keys: {} as Record<string, string>, manifests: new Map<string, Manifest>(), liveMyr: [] as number[], liveSea: [] as number[] };
   const shown: { elevation: Layer | null; sea: number; radiusKm: number; wind: Layer | null; current: Layer | null; source: string; borders: boolean; countryLayer: boolean } = {
@@ -78,7 +81,8 @@ export function createCore(schema: Schema) {
     countryLayer: false,
   };
   // The measure tool: whether it is out, the towns picked, and the way by road and by sea between them.
-  const measure = { on: false, ends: [] as Town[], road: null as RoadAnswer | null, journey: null as JourneyProfile | null };
+  // avoid: the countries the way is told to keep out of, by id.
+  const measure = { on: false, ends: [] as Town[], road: null as RoadAnswer | null, journey: null as JourneyProfile | null, avoid: [] as number[] };
   // Hand edits need a server that takes them: it lists the setting they travel in.
   const canEdit = schema.params.some((s) => s.key === 'edits' && s.kind === 'text');
   // The edit tool: whether it is out, what was picked, the names things had before they were renamed here, and the list of edits in words.
@@ -183,6 +187,12 @@ export function createCore(schema: Schema) {
   });
 
   const manifest = (stage: string) => world.manifests.get(stage);
+  /**
+   * The trade to show: the one read from the diplomacy once the world is
+   * finished, and until then the first pass, of open borders.
+   */
+  const tradeStage = (): string => (world.manifests.get('trade') || !world.manifests.get('trade1') ? 'trade' : 'trade1');
+  const tradeNow = () => world.manifests.get(tradeStage());
   const layerURL = (stage: string, layer: string) => api.layerURL(world.keys[stage], layer, view.textureSize);
 
   return {
@@ -193,6 +203,7 @@ export function createCore(schema: Schema) {
     canEdit,
     view,
     viewDefaults,
+    linkedView,
     reducedMotion,
     world,
     shown,
@@ -211,6 +222,8 @@ export function createCore(schema: Schema) {
     monthNow,
     requestParams,
     manifest,
+    tradeStage,
+    tradeNow,
     layerURL,
   };
 }
@@ -231,4 +244,5 @@ export interface App extends Core {
   display: Display;
   run: Run;
   controls: Controls;
+  link: Link;
 }

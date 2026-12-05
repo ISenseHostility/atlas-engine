@@ -1,4 +1,5 @@
 import { COUNTRY_UNCLAIMED, COUNTRY_WATER } from '../countries';
+import { polityOfState } from '../erastate';
 import { sampleCategory } from '../textures';
 import type { App } from './app';
 import { RAD } from './constants';
@@ -39,6 +40,7 @@ export function setupClicks(app: App): void {
       clickAt(x, y);
     }
     app.probe.queueProbe();
+    app.link.note();
   };
   canvas.addEventListener('pointerup', liftFinger);
   canvas.addEventListener('pointercancel', liftFinger);
@@ -57,6 +59,7 @@ export function setupClicks(app: App): void {
     if (state.pinLabel) dropPin();
     clickAt(e.clientX - box.left, e.clientY - box.top);
     app.probe.queueProbe();
+    app.link.note();
   });
 
   /** A click or a tap on the planet, in canvas pixels: a town for the measure tool, a name or a spot for the edit tool, else the country under it. */
@@ -79,6 +82,15 @@ export function setupClicks(app: App): void {
       return;
     }
     const layer = state.probeData.country;
+    const era = app.eraShown();
+    const history = app.historyNow();
+    if (at && layer && era !== null && history && state.frameIndex === null) {
+      // In an era of the past the layer read is the era's: the state under the pointer opens its card of then.
+      const polity = polityOfState(history, era, sampleCategory(layer, at[0], at[1]));
+      if (polity) app.places.openState(polity);
+      else app.places.closeCard();
+      return;
+    }
     if (!at || !layer || !atPresent()) return app.places.closeCard();
     const id = sampleCategory(layer, at[0], at[1]);
     if (id <= COUNTRY_WATER || id === COUNTRY_UNCLAIMED) app.places.closeCard();

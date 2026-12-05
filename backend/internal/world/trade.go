@@ -31,6 +31,19 @@ type TradeFlow struct {
 	To     int     `json:"to"`
 	Good   string  `json:"good"`
 	Amount float64 `json:"amount"`
+	// Round marks goods that take a longer way than the shortest: round the
+	// land of the seller's rivals, or round a road a quarrel has closed.
+	Round bool `json:"round,omitempty"`
+}
+
+// ClosedRoad is the road between the capitals of two neighbours that
+// quarrel over land: nothing is carried along it.
+type ClosedRoad struct {
+	Ends   [2]int       `json:"ends"`   // country ids, the lower first
+	Points [][2]float32 `json:"points"` // lon°, lat° per vertex
+	// Over names what they quarrel over: the largest town on the disputed
+	// land, or the deposit both want.
+	Over string `json:"over"`
 }
 
 // TradeLink is one leg of the trade network: the land road between two
@@ -60,6 +73,12 @@ type CountryTrade struct {
 	// Transit is what crosses the country on its way between two others, in
 	// percent of each good's world output, summed over goods.
 	Transit float64 `json:"transit"`
+	// Shunned are its rivals: it trades little with them, and its goods do
+	// not cross their land. Closed are the neighbours the road to which a
+	// quarrel has closed. Both by id, the lowest first; empty for the trade
+	// worked out before the diplomacy.
+	Shunned []int `json:"shunned,omitempty"`
+	Closed  []int `json:"closed,omitempty"`
 }
 
 // TownTrade is what the trade means to one town.
@@ -102,6 +121,13 @@ type TradeStats struct {
 	Hubs    int `json:"hubs"`
 	Richest int `json:"richest"`
 	Poorest int `json:"poorest"`
+	// What the diplomacy does to the trade: the pairs of rivals, who trade
+	// little with each other, the roads closed by a quarrel over land, and
+	// the share of all trade volume that goes a longer way round because of
+	// either. All 0 for the trade worked out before the diplomacy.
+	Rivalries   int     `json:"rivalries"`
+	ClosedRoads int     `json:"closedRoads"`
+	DetourPct   float64 `json:"detourPct"`
 }
 
 // WealthMax is the top of the wealth index.
@@ -116,8 +142,14 @@ type Trade struct {
 	Countries []CountryTrade `json:"countries"` // by country id - 1
 	// Towns by site: the capitals in table order, then the cities.
 	Towns []TownTrade `json:"towns"`
-	Stats TradeStats  `json:"stats"`
-	Level int         `json:"-"`
+	// Diplomatic says the trade was worked out with the diplomacy of today:
+	// rivals trade little, goods go round a rival's land, and Closed lists
+	// the roads a quarrel over land has closed. False for the first pass,
+	// which the history and the diplomacy themselves are read from.
+	Diplomatic bool         `json:"diplomatic"`
+	Closed     []ClosedRoad `json:"closed"`
+	Stats      TradeStats   `json:"stats"`
+	Level      int          `json:"-"`
 	// Wealth is the index on every cell: a country's on its land, more near
 	// its rich towns, 0 on water and on land no country holds.
 	Wealth []float32 `json:"-"`
@@ -127,6 +159,9 @@ func (o *Trade) SizeBytes() int64 {
 	n := int64(64*len(o.Flows)+64*len(o.Countries)+96*len(o.Towns)) + 4*int64(len(o.Wealth))
 	for _, l := range o.Links {
 		n += 64 + 8*int64(len(l.Points))
+	}
+	for _, c := range o.Closed {
+		n += 64 + 8*int64(len(c.Points))
 	}
 	return n
 }
@@ -153,4 +188,29 @@ func (o *Trade) HashTo(w io.Writer) {
 		w.Write([]byte{hub})
 	}
 	w.Write(F32Bytes(o.Wealth))
+	// What only the trade under diplomacy has: the first pass hashes as it did before there was a second.
+	if !o.Diplomatic {
+		return
+	}
+	io.WriteString(w, "diplomatic\n")
+	for _, c := range o.Closed {
+		binary.Write(w, binary.LittleEndian, [2]int32{int32(c.Ends[0]), int32(c.Ends[1])})
+		io.WriteString(w, c.Over+"\n")
+	}
+	for _, f := range o.Flows {
+		round := uint8(0)
+		if f.Round {
+			round = 1
+		}
+		w.Write([]byte{round})
+	}
+	for _, c := range o.Countries {
+		binary.Write(w, binary.LittleEndian, [2]int32{int32(len(c.Shunned)), int32(len(c.Closed))})
+		for _, id := range c.Shunned {
+			binary.Write(w, binary.LittleEndian, int32(id))
+		}
+		for _, id := range c.Closed {
+			binary.Write(w, binary.LittleEndian, int32(id))
+		}
+	}
 }

@@ -782,7 +782,7 @@ type Event struct {
 type Era struct {
 	YearsAgo int `json:"yearsAgo"`
 	// Owner is the polity id holding each province, 0 for none.
-	Owner  []int      `json:"-"`
+	Owner  []int      `json:"owner"`
 	States []EraState `json:"states"`
 	Events []Event    `json:"events"`
 	// Towns is the people living in each province's town, 0 for a town not

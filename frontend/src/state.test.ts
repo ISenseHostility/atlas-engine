@@ -82,4 +82,14 @@ describe('presets', () => {
     expect(presetOf(presets, { ...defaults, landPct: 8, cratonCount: 3 }, defaults)).toBe('water');
     expect(presetOf(presets, { ...defaults, landPct: 8 }, defaults)).toBeNull();
   });
+
+  it('take no notice of what the page shows', () => {
+    // The view a link carries is no setting of the world: a preset keeps it, and is still recognised with it.
+    const withView = { ...defaults, view: '' };
+    const seen = { ...withView, seed: 'vesper', view: 'Ltides_D12_T750_C3' };
+    expect(presetOf(presets, seen, withView)).toBe('earth');
+    expect(applyPreset(presets[1], seen, withView).view).toBe('Ltides_D12_T750_C3');
+    expect(recipeURL('/', seen, withView)).toBe('/?seed=vesper&view=Ltides_D12_T750_C3');
+    expect(readRecipe('?seed=vesper&view=Ltides_D12_T750_C3_P12.5x-33.25', '', withView).view).toBe('Ltides_D12_T750_C3_P12.5x-33.25');
+  });
 });

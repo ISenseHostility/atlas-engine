@@ -83,7 +83,16 @@ menu ticks the preset the settings match.
 capitals, cities, cultures, seas, ranges, deserts, lakes, rivers, islands,
 sights and deposits. Type a few letters, pick a result, and the view flies there and pins
 it. Accents do not matter, and a name that starts with what you typed comes
-before one that only holds it.
+before one that only holds it. Once the history and the chronicle are
+written it also finds **who rules** each country and the **house** they are
+of (the country's card opens), the **dialects** (the card of the country that
+speaks one opens, with its words), the **rulers of the past** and the **lost
+towns**: for those two the history's timeline turns to the era they are told
+of, where the ruler's state opens its card of then and the town stands on
+the map. With a region open, Find looks through **the region's own names**
+instead: its towns, its villages, its sights (the finer ones only that raster
+finds among them), its ruins and the names written across it; the region's
+view turns to what was found and rings it.
 
 Click a country for its card: capital, people and their share of the world,
 area, language and who else speaks it, highest point, longest river, largest
@@ -115,6 +124,25 @@ flat, the towns and the highest pass marked, with the climb and the descent),
 and a strip of the twelve months with the **days the journey takes** in each:
 snow on the passes, mud in the wet months, heat, sea ice and storms slow it or
 close it, and the best and the worst month are named.
+
+A journey also **sets out on the clock**. *Setting out now* gives its days in
+the month shown on the month scrubber, or else the month the clock's day
+falls in (the clock's first day is the northern spring equinox), and *On the
+way* the afternoons and the nights along it in that month, from the daily
+swing, with the coldest night and the warmest afternoon met anywhere on the
+road. Each **sea leg leaves on the next high water** at its harbour after the
+traveller reaches the quay: the panel gives the day and the hour by the
+harbour's own clock and the water the ship sails on, and the wait is counted
+into the journey and makes the traveller later at the next harbour; where the
+tide hardly moves the ship sails at once. Step the clock and the sailings
+move with it. **Borders** lists every border crossed, each with how the
+country the journey began in stands to the one entered and whether the two
+quarrel over that border, and the profile marks them as dashed lines in the
+Diplomacy layer's colours. For a rival's land, a tense neighbour's or a
+disputed border on the way there is a **Go round** button: the way is found
+again keeping out of that country (never out of the countries the two towns
+lie in), the panel says so when nothing leads round, and *Take the direct
+way* goes back.
 
 The pin button is the **Notes tool**. Click a spot to pin a note there: a
 title, a few lines, and one of five marks. Click a note to change it or take
@@ -157,14 +185,23 @@ size that overlap hold the same villages, with the same names and people,
 and the same tracks between them. Click a town for its **street plan**: its
 walls, districts, market, harbour and bridges, laid out on the river, the
 coast and the roads that the region gives it and sized by its people and its
-wealth; the plan saves as an SVG. The **Fields** switch shows the
+wealth; the plan saves as an SVG. A region of a world whose history and
+chronicle have run **knows the past**: the chronicle's lost towns and fallen
+capitals lie in it as **ruins**, dashed rings on the map with the Sights
+switch, listed beside it and read out under the pointer with how many lived
+there and how long ago they left; each town in the list says when it was
+founded; and a street plan shows the **old town**, the blocks that stood
+within the town of its founding era, darker on older ground about the market,
+and gives a people of another language that lives in or beside the town a
+**quarter of its own**, named for it. The **Fields** switch shows the
 farmland on the terrain and the biomes; villages, tracks and bridges go with
 **Towns**. **Atlas page** saves the region as an SVG for print in the style
 picked beside it: parchment, ink, or a hex map whose hexes are a round number
 of km across (the smallest that puts at most 32 down the page), numbered
 column and row. With the hex map picked, **Hex key CSV** and **Hex key
 JSON** save a table of every numbered hex: terrain, relief, fields, country,
-river, road or track, bridge, settlement and sights. The open region is part of the link, so a shared link opens
+river, road or track, bridge, settlement, sights, the ruin in it and the
+people of another language than the country's own that lives there. The open region is part of the link, so a shared link opens
 on it. **Keep** stores the square under a name with the recipe; the regional
 zoom's panel lists the kept regions (24 at most) and opens them again.
 
@@ -201,7 +238,7 @@ backend/
     vector          cells → lines: outlines, borders, chained paths, antimeridian cuts
     koppen          Köppen climate classes from the stored climate
     pipeline        Stage interface, keys, LRU cache, single-flight job runner, the presets, recipes in a query string
-    stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries nature trade history faiths chronicle
+    stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries nature trade (twice: before the history, and last) history faiths chronicle
     travel          a journey between two towns: the heights along it, and the days it takes in each month
     tect            the forces on the plates: slab pull, trench suction, ridge push, drag, collision, the swell (shared by plates and drift)
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
@@ -215,13 +252,14 @@ backend/
   testdata/golden   per-stage output hashes for three fixed seeds
 frontend/src/
   main.ts           starts the page: asks the server what it can do, makes the parts under app/, paints the first world
-  app               the page, a part to a file: what the parts share (app.ts), the picture and its overlays (scene), what each layer draws (layers) and its loading (display), the readout (probe), clicks, places and the search, the five tools (tools/), runs on the server (run), the controls, the top bar, the Save menu and the keys
+  app               the page, a part to a file: what the parts share (app.ts), the picture and its overlays (scene), what each layer draws (layers) and its loading (display), the readout (probe), clicks, places and the search, the five tools (tools/), runs on the server (run), the controls, the top bar, the Save menu, the keys and the view in the link (link)
   api               REST + WebSocket client, 16-bit PNG decoder
   shaders           shading.glsl (shared), projections.glsl, globe.vert/frag, map.frag
   globe map2d       the two views
   overlays          rivers, roads, sea lanes, wind/current arrows and particles, plate arrows, capital and city rings, name labels, the measured lines, the region square
   countries.ts      country colours, readout, legend and card text, marker shape, which names show
   history.ts        an era as rows for the names and rings, its colours, readout and key, the timeline's stops and events
+  erastate.ts       a state of the past: how the states of an era stood to each other, the tongues spoken then, and its card
   search.ts         every name in one list, and how a typed word ranks them
   region.ts         the regional zoom: its square on the planet, sizes, readout, scale bar and pan-and-zoom camera, and the regions kept with the recipe
   notes.ts          the notes pinned on the planet: read, write, add, change, find
@@ -244,6 +282,7 @@ frontend/src/
   renames.ts        every renamable thing, and which one a click means
   lights.ts         the lamplight texture of the night side
   state.ts          the recipe in the address, and what a preset changes
+  viewlink.ts       what a link says of the view: the layer, the clock, the month, the era, the open card and the pin
   zones.ts          share of the land each climate zone covers
   capture.ts        the planet view with its names as a PNG
   atlas.ts          atlas print: paper sizes, the part of the world on screen, the page as a PNG at a dpi
@@ -268,19 +307,31 @@ frontend/src/
 | 12 | resources | abundance |
 | 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits |
 | 14 | nature | day length, moons, the first moon's month (hazards, ecosystems, tides and the calendar from the terrain, climate and rivers) |
-| 15 | trade | (nothing of its own: the countries' goods and the road and sea network) |
+| 15 | trade1 | (nothing of its own: the countries' goods and the road and sea network) |
 | 16 | history | centuries, turmoil, disasters |
 | 17 | faiths | first faiths, turmoil |
 | 18 | chronicle | (nothing of its own: it words what the stages before it worked out) |
+| 19 | trade | (nothing of its own: the same goods and network as stage 15, and the chronicle's diplomacy) |
 
 The history reads the resources, nature and trade as well as the countries:
 deposits are fought over, rich harbours found colonies, and a disaster where
-the land is dangerous can bring a state down. The chronicle is the last stage
-and reads the countries, nature, trade, history and faiths; it adds to the
-history and changes none of it.
+the land is dangerous can bring a state down. The chronicle reads the
+countries, nature, trade, history and faiths; it adds to the history and
+changes none of it.
 
-Three settings belong to no stage: the notes, the open region and the kept
-regions. They are saved with the recipe and change no key.
+**Trade runs twice**, as the climate does. Diplomacy is read from who trades
+with whom, and trade from who is on what terms, so one of them has to go
+first. Stage 15 is the trade with every border open: the history takes its
+trading towns from it, and the chronicle its diplomacy. Stage 19, the last,
+reads that diplomacy back, and is the trade the map, the card, the Wealth
+layer and the gazetteer show. Until a world is generated to the end, the
+page shows the first pass and says so in the Wealth key. A change to the
+history, the faiths or the moons therefore works the last trade out again,
+and nothing before the history.
+
+Four settings belong to no stage: the notes, the open region, the kept
+regions and the view of a shared link. They are saved with the recipe and
+change no key.
 
 The planet radius is in every stage's key but those of surface and sealevel,
 so changing it reruns nearly everything.
@@ -305,8 +356,8 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | GET | `/api/stages/{key}/frames/{n}?layer=elevation` | drift frame PNG |
 | GET | `/api/stages/{key}/rivers` | river polylines |
 | GET | `/api/stages/{key}/roads` | road and sea lane polylines: `{roads, lanes}` |
-| GET | `/api/stages/{key}/route?from=3&to=57` | the shortest way by road and sea between two towns of a countries stage: `found`, `km`, `roadKm`, `seaKm`, the line, its `legs` (each `road` or `sea`, with its km and line) and the towns passed. A town's number is its place among the capitals (in table order) followed by the cities |
-| GET | `/api/stages/{key}/profile?from=3&to=57` | the journey between two towns of a countries stage, numbered as for `route`: samples along the way (km, height, biome, sea or land), the marks on it (towns, the highest point, river crossings), the climb and the descent, and for each month the days it takes, what slows it, and whether it is closed. The other stages it reads must be cached |
+| GET | `/api/stages/{key}/route?from=3&to=57&avoid=4,9` | the shortest way by road and sea between two towns of a countries stage: `found`, `km`, `roadKm`, `seaKm`, the line, its `legs` (each `road` or `sea`, with its km and line) and the towns passed. A town's number is its place among the capitals (in table order) followed by the cities. `avoid` lists countries, by id, the way keeps out of; the two towns' own countries are never avoided |
+| GET | `/api/stages/{key}/profile?from=3&to=57` | the journey between two towns of a countries stage, numbered as for `route`: samples along the way (km, height, biome, sea or land), the marks on it (towns, the highest point, river crossings), the climb and the descent, and for each month the days it takes, what slows it, whether it is closed, and the afternoons and nights along the way (`dayC`, `nightC`, `hotC`, `coldC`); the `borders` crossed, each with the relation of the home country to the one entered and whether the border is disputed (from the chronicle, when it is cached); and the `sailings`, one for each sea leg, with the port, its harbour, its tide at springs and the days to the quay in fair weather and in each month. `avoid` works as for `route`. The other stages it reads must be cached |
 | GET | `/api/stages/{key}/climate?lon=…&lat=…` | a climate chart: the twelve months' temperature and rain at the cell nearest a point of a final climate, each month's daily swing (`swing`, with `swingMean` for the year), its Köppen class, and its height when the terrain is cached |
 | GET | `/api/stages/{key}/reigns?polity=7` | the rulers of one state of a history stage, the first first: name, house, the years of the reign and what it is remembered for |
 | GET | `/api/stages/{key}/flags/{id}.svg?w=120` | the flag of a country (countries key) or of a state of the past (history key) |
@@ -315,18 +366,18 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | GET | `/api/export?key=…&kind=full\|recipe&frames=1` | download |
 | GET | `/api/export/heightmap?key=…&size=4096` | 16-bit PNG heightmap; size is 2048, 4096 or 8192 |
 | GET | `/api/export/vector?key=…&format=svg\|geojson` | the map as a drawing or as map data |
-| GET | `/api/export/atlas?key=…&style=parchment\|ink\|hex&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40&title=…&flags=1` | a printable page as an SVG sized in mm; see [Atlas print](#atlas-print). Every argument but the key is optional |
-| GET | `/api/export/hexkey?key=…&format=csv\|json&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40` | the key to the hex atlas page drawn with the same arguments: a row for every numbered hex, with its middle, terrain, country, river, road, town and sights |
+| GET | `/api/export/atlas?key=…&style=parchment\|ink\|hex\|diplomacy\|languages\|swing&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40&title=…&flags=1` | a printable page as an SVG sized in mm; see [Atlas print](#atlas-print). Every argument but the key is optional. The thematic styles answer 409 for a world that cannot have what they draw |
+| GET | `/api/export/hexkey?key=…&format=csv\|json&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40` | the key to the hex atlas page drawn with the same arguments: a row for every numbered hex, with its middle, terrain, country, river, road, town, sights, ruin and minority |
 | GET | `/api/export/gazetteer?key=…&format=html\|md&notes=…` | the world as a book of its countries; see [Gazetteer](#gazetteer). `notes` gives the notes to print, as the recipe holds them; without it the ones the world was drawn with are printed |
 | POST | `/api/import` | multipart upload of a `.planet` or recipe |
 | GET | `/api/biomes/default` | the biome table in use |
 | GET | `/api/habitability/default` | the habitability curves file in use |
-| POST | `/api/regions` | work out a region: `{key, lon, lat, sizeKm, size}` with any stage key of a world run through its biomes. Answers its id, frame, corners, rivers, towns, roads, lanes, sights, labels, villages, tracks, bridges, biome table and stats. The last four regions are kept; they are built one at a time, and 503 means the line is full |
+| POST | `/api/regions` | work out a region: `{key, lon, lat, sizeKm, size}` with any stage key of a world run through its biomes. Answers its id, frame, corners, rivers, towns (each with its founding and its peak where the chronicle is written), roads, lanes, sights, ruins, labels, villages, tracks, bridges, biome table and stats; `history` says whether the region could read the history and the chronicle. The last four regions are kept; they are built one at a time, and 503 means the line is full |
 | GET | `/api/regions/{id}` | the same answer again |
 | GET | `/api/regions/{id}/layers/{layer}` | PNG of `terrain`, `biome`, `temperature`, `precipitation`, `borders` (transparent but for the borders) or `farmland` (transparent but for the fields) |
 | GET | `/api/regions/{id}/atlas?style=parchment\|ink\|hex&title=…&hexKm=…` | the region as a page for print, an SVG sized in mm. `hexKm` sets how far a hex of the hex page reaches from side to side; without it a round number is picked |
-| GET | `/api/regions/{id}/hexkey?format=csv\|json&hexKm=…` | the key to the region's hex page: a row for every numbered hex, with its middle, terrain, relief, fields, country, the flow of its river, road or track, bridge, settlement and sights |
-| GET | `/api/regions/{id}/towns/{n}/plan` | the street plan of town `n` of the region's list of towns: its outline, walls and towers, blocks by district, streets, market, river and bridges, shore and piers, and a line that says what kind of town it is |
+| GET | `/api/regions/{id}/hexkey?format=csv\|json&hexKm=…` | the key to the region's hex page: a row for every numbered hex, with its middle, terrain, relief, fields, country, the flow of its river, road or track, bridge, settlement, sights, ruin and minority |
+| GET | `/api/regions/{id}/towns/{n}/plan` | the street plan of town `n` of the region's list of towns: its outline, walls and towers, blocks by district (each marked `old` inside the town of its founding era), streets, market, river and bridges, shore and piers, when it was founded, the people whose quarter it holds, and a line that says what kind of town it is |
 | GET | `/api/regions/{id}/probe?x=…&y=…` | what lies at one pixel: height, water and depth, temperatures, rain, biome, discharge, ice, country, culture, people per km² |
 | GET | `/api/regions/{id}/heightmap` | 16-bit PNG heightmap of the region, −12,000 m black, +12,000 m white |
 
@@ -766,8 +817,29 @@ broke away, joined another or fell apart. Click a line and the view turns to
 where it happened. Over a state the readout gives its name, size, seat and the
 years it lasted. Entering History turns the layer to Countries unless the
 Borders switch is on, in which case the era's borders are drawn over any
-layer. A card, the measure tool and the edit tool need the world of today:
-they close in the past and ask you to move the timeline to Now.
+layer, or the layer shown follows the eras itself. The measure tool and the
+edit tool need the world of today: they close in the past and ask you to move
+the timeline to Now.
+
+**The card and two more layers follow the slider.** Click a state in an era
+of the past for its **card of then**: its seat and how many lived in it, who
+ruled it, its share of the land states held, the tongue of its court, the
+years it held land and what it is today, its largest towns at their size then
+(with the towns that have since been lost), what the history tells of it
+between the era before and this one, and its friends and foes of the time. A
+card left open follows the slider: a country of today becomes the state it
+was in the era shown, a state of the past the country it is at Now, and the
+card closes, with a line saying so, where it held no land. The state on the
+card is outlined. The **Diplomacy** layer in an era colours each state by how
+it stood: at war (a war, a conquest or the fall of an empire told since the
+era before), uneasy (one told up to a century earlier, or a state that broke
+away), in a union, or at peace; with a card open the others are coloured as
+seen from that state, states of its language on good terms. The
+**Languages** layer in an era colours each people by the tongue it spoke
+then: a language that had not yet branched off is drawn in the colour of the
+one it grew out of, named *Old …* in the key with the languages that later
+came from it and the number of states that spoke it. The dialects, the blocs
+and the disputes are those of today and are shown at Now only.
 
 | Setting | What it does |
 | --- | --- |
@@ -936,7 +1008,7 @@ The Save menu has seven exports besides the `.planet` file:
 | Heightmap | A 16-bit greyscale PNG, equirectangular, at the texture size set under Display (4096 wide at least). Height against sea level, from −12,000 m (black) to +12,000 m (white): sea level is mid-grey and one step is 0.37 m |
 | Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, sea routes, roads, borders, towns, ports, sights, deposits and names. River and range names follow their line on a `textPath` |
 | Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `land`, `lake`, `country`, `coast`, `lakeshore`, `border`, `river`, `road`, `sealane`, `capital`, `city`, `port`, `place` (a named piece of geography, with its `type`), `nameline` (the line a river's or range's name follows), `sight` (with its `type` and `note`) or `deposit` (with its `type`, ore, coal or salt, and its `note`) |
-| Atlas print | A page to print or hang up: a parchment, ink or hex-grid map on a sheet from A4 to A0, as SVG or PNG. See [Atlas print](#atlas-print) |
+| Atlas print | A page to print or hang up: a parchment, ink or hex-grid map, or one coloured by diplomacy, languages or the daily swing, on a sheet from A4 to A0, as SVG or PNG. See [Atlas print](#atlas-print) |
 | Gazetteer | One HTML page, or Markdown, describing every country. See [Gazetteer](#gazetteer) |
 
 In the GeoJSON, land, lakes and countries are `MultiPolygon`s, ready to fill
@@ -949,13 +1021,27 @@ line crosses the antimeridian; one that would is cut there.
 ### Atlas print
 
 **Atlas print…** in the Save menu lays the map out on a sheet of paper, with a
-frame, a title, a scale bar and a key, in one of three looks:
+frame, a title, a scale bar and a key, in one of six looks. Three are drawn
+by terrain:
 
 | Look | What it is |
 | --- | --- |
 | Parchment | Drawn by hand on old paper: ripples off the coast, washes of colour for forest, grassland, desert and ice, little mountains, hills, trees, reeds and dunes, a band of colour inside each border, a graduated frame with the degrees, a compass rose |
 | Ink | The same drawing in black on white, with hatched mountain flanks. Cheap to print and good to colour in |
 | Hex grid | Flat-topped hexes numbered column and row from the top left (`0101`, `0102`…), as hex wargames number them, each coloured and marked by its terrain: deep and shallow sea, lake, ice, mountains, hills, forest, pine forest, jungle, marsh, desert, grassland, tundra. Rivers and roads run over the hexes, towns stand in theirs, and borders follow the hex sides |
+
+And three are thematic: the same coast, rivers, roads, borders, towns and
+names on plain paper, with the land in flat colours and a key to them.
+
+| Look | What colours the land |
+| --- | --- |
+| Diplomacy | The bloc of allies each country stands in, grey for a country in none, and yellow for the land two countries quarrel over: the Diplomacy layer with no country picked. The key names each bloc and its largest members |
+| Languages | The language spoken there, each dialect a lighter or darker shade of its language's colour, as on the Languages layer. The key lists the languages, the most spoken first, with their speakers and how many dialects they have |
+| Daily swing | How much warmer the afternoon is than the hour before dawn, on the year's average, in seven steps from under 4 °C to over 20 °C |
+
+Diplomacy and Languages are drawn from the chronicle, so a world generated
+short of it has the chronicle worked out first; Daily swing needs only the
+climate.
 
 The area is the whole world or what is on screen: on the globe that is the
 side facing you, on the flat map the part in view (also across the
@@ -976,7 +1062,10 @@ With the hex grid picked, the dialog's **Hex key** buttons save a table to
 go with the page, as CSV for a spreadsheet or JSON for a tool: a row for
 every numbered hex, with the longitude and latitude of its middle, its
 terrain and country, the order of the largest river the page draws through
-it, whether a road crosses it, its town and its sights. The key is laid out
+it, whether a road crosses it, its town, its sights, its ruin (the one that
+held the most people in its day, and how many more the hex holds; for a
+world with a chronicle) and its minority (the people of the hex where they
+are not the people of its country). The key is laid out
 like the page, so it takes the page's paper, area and number of hexes, and a
 number on the page is the same hex in the table.
 
@@ -999,7 +1088,12 @@ flag, capital and people, land, language, neighbours, highest point and
 longest river, the climate of its capital (Köppen zone, a chart of the twelve
 months), what it exports and imports and with whom it trades most, its faith,
 the natural hazards over a twentieth or more of its land, its share of
-the world's resources and its history in a line; and at the end the faiths
+the world's resources and its history in a line. With a chronicle each
+country also has a **tide line for every harbour** (how far the water moves
+from low to high at springs and at neaps, the capital's harbour first) and,
+folded away until it is opened or printed, its **reign list**: everyone who
+ruled it, with their house, their years and what happened in their reign.
+The calendar chapter says how often high water comes. At the end are the faiths
 with when they began, the culture families and a glossary of each language,
 the market towns, the calendar with each culture's months, the disasters, the
 holy places and pilgrim routes, the ruins, the towns with a past, and your
@@ -1015,6 +1109,38 @@ so the server can read it. Links from before, with the recipe after a `#`,
 still open. For any address the page comes with Open Graph and Twitter tags:
 a title, a line about the planet, and a picture from `/api/preview.png`, which
 is what Discord, Slack and other chat apps show under a pasted link.
+
+**A link carries the view too.** Beside the seed and the settings, the
+address says what the page shows, in a `view` setting that no stage reads (so
+it never draws anything again): the layer, the clock's day and hour when the
+night side is on, the month on the scrubber, the era the history stands on,
+the card that is open (a country's, or a state's of the past) and the pinned
+spot. So you can send someone "this harbour at spring tide": turn on the
+night side, set the clock to the day and the hour, open the country's card
+for its tides, click the harbour and press **Copy link**; the status line
+says what the link will open on. The address follows what you do after a
+moment, and Copy link brings it up to date at once. The layer, the clock and
+the month are in place as soon as the page opens; the card, the era and the
+pin wait for their world to be there, as an open region does.
+
+`view` is a few short words joined by `_`, for example
+`view=Ltides_D12_T750_C3_P12.5x-33.25`:
+
+| Word | Says |
+| --- | --- |
+| `L` | the layer, by its id (`Ltides`, `Ldiplomacy`); left out for Terrain |
+| `D`, `T` | the clock: the day, the first being 1, and the time of day at longitude 0 in thousandths (`T750` is three quarters through the day). With them the night side is on |
+| `M` | the month, 1 to 12 |
+| `E` | the era of the history, the oldest being 0 |
+| `C` | the id of the country whose card is open |
+| `S` | with `E`: the state of that era whose card is open, by the number of its polity |
+| `P` | the pinned spot, longitude `x` latitude in degrees; a named place there gets its name back |
+
+A word that is not understood is left out, a view longer than 120 letters is
+none, and the server keeps only letters, digits, `.`, `-` and `_`. What the
+link does not carry: where the camera stands (it flies to the card or the
+pin), the globe or the flat map, the overlays that are switched on, and the
+tools that are out.
 
 The picture is an orthographic view centred on the middle of the land. The
 server generates the world for it when it is not cached: one picture at a
@@ -1072,6 +1198,33 @@ to needs by a gravity model over the roads between capitals and the sea lanes,
 sea legs costing about a third of land ones. The *Trade* switch draws the
 busiest legs, coloured by the good they carry most of and wider for more; the
 card lists a country's exports, imports and main partners.
+
+**Trade and diplomacy feed each other.** The last stage works the trade out
+again as the diplomacy of today lets it run:
+
+- *Rivals trade less.* How readily two countries deal with each other
+  follows how they stand: rivals keep a fifth of what they would trade,
+  tense neighbours three fifths, friends 1.15 times and allies 1.3 times
+  what strangers would. The gravity model then shares every surplus out
+  again, so what a country does not sell its rival it sells someone else,
+  and the world trades about as much as before, differently.
+- *Goods go round.* A seller's goods do not cross the land of its rivals:
+  they take the cheapest way that keeps out of it, or none where there is
+  none. What it still sells a rival goes straight there.
+- *A disputed border closes its road.* Where one country claims land another
+  holds, or both want the same deposit, nothing is carried along the road
+  between their capitals. A sea lane between the two stays open.
+
+Wealth follows: a country its rivals shut out sells less, one that the
+detours now pass through earns the carrier's margin, and the market towns on
+a closed road lose their traffic. With the *Trade* switch on the closed roads
+are drawn broken, in red; a country's card has a **Trade barred** row with
+the rivals it trades little with and the roads closed to it, and over what;
+the Wealth key says how many pairs of rivals and closed roads the world has
+and what share of the goods goes a longer way round; and the gazetteer says
+the same for the world and for each country. On the small test world five
+pairs of rivals and eleven closed roads send 6% of the goods round, and the
+rivals' trade with each other falls to under a quarter.
 
 **Faiths** (the faiths stage, after the history). *First faiths* (1 to 8,
 default 3) are founded in the most populous seats of the first era, of
@@ -1166,10 +1319,23 @@ be laid out differently in a square of another size; plates keep their
 speed in cm a year whatever the planet's size, so very small planets are not
 offered; a month's rain is fitted from three states of the moisture model
 unless *Rain month by month* is on; a journey's days by month are reckoned
-from the climate along the way, not from a model of the weather; resources
+from the climate along the way, not from a model of the weather, a ship waits
+for high water but not for wind or daylight, and a way round a country keeps
+out of its land, not out of its waters; a region's ruins are the chronicle's,
+placed at the cell the lost town stood on, and no ruin is found that the
+chronicle does not tell of; resources
 are traded and fought over, and a mine can run out in the history, but
 nothing is used up on the map of today, and trade does not change the
-countries; clouds are drawn, not simulated, and do not change the climate;
+countries; diplomacy is read from the trade of open borders and the trade of
+today from that diplomacy, once each, not round and round until they settle,
+so a pair may be called close "because they trade much" and trade less today;
+goods keep off the land of the seller's rivals but not the buyer's, and off
+their land, not their waters; the history's trading towns and trade wars are
+those of open borders; clouds are drawn, not simulated, and do not change the climate;
+the diplomacy of an era is read from the wars, breakaways and unions the
+history tells and from who spoke whose language, not from the trade and the
+faiths of the time as today's is, and the languages of an era are drawn on the
+land their speakers hold today;
 and the history is written backwards from today's map, so its towns, wars,
 colonies and disasters are fitted to borders that were already decided, and
 land no country holds today was never held by a state of the past.

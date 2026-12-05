@@ -6,6 +6,7 @@ import { createCore, type App } from './app/app';
 import { setupClicks } from './app/clicks';
 import { createControls } from './app/controls';
 import { createDisplay } from './app/display';
+import { createLink } from './app/link';
 import { setupKeys } from './app/keys';
 import { createPlaces } from './app/places';
 import { createProbe } from './app/probe';
@@ -51,6 +52,7 @@ async function boot(): Promise<void> {
   app.display = createDisplay(app);
   app.run = createRun(app);
   app.controls = createControls(app);
+  app.link = createLink(app, app.linkedView);
   setupTopBar(app);
   setupSaveMenu(app);
   setupKeys(app);

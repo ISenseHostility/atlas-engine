@@ -1,5 +1,5 @@
 import type { JourneyProfile, Route } from '../api/client';
-import { profileSVG, seasonRows, seasonSVG } from '../journey';
+import { nowRows, profileSVG, seasonRows, seasonSVG, uneasyBorders, type JourneyNow } from '../journey';
 import { crowKm, formatKm, RADIUS_KM, routeRows, type Town } from '../measure';
 import { h } from './controls';
 import { ICONS } from './icons';
@@ -11,6 +11,16 @@ export interface RulerActions {
   close(): void;
   /** Show a town that was picked. */
   goTo(town: Town): void;
+  /** Look for the way again, keeping out of these countries (by id); none for the direct way. */
+  avoid(countries: number[]): void;
+}
+
+/** What the ruler knows of the moment a journey begins, and of the countries it may go round. */
+export interface RulerNow {
+  journey: JourneyNow;
+  /** The countries the way keeps out of, by id. */
+  avoid: number[];
+  countryName(id: number): string;
 }
 
 /** What the measure tool has to say: 'loading' while the server looks for the way, 'failed' when it could not be asked. */
@@ -23,7 +33,7 @@ export class Ruler {
   }
 
   /** ends: the towns picked so far, none to two. names: the towns the way passes, in order. radiusKm: the planet's radius. */
-  show(ends: Town[], road: RoadAnswer | null, names: string[] = [], radiusKm = RADIUS_KM, journey: JourneyProfile | null = null): void {
+  show(ends: Town[], road: RoadAnswer | null, names: string[] = [], radiusKm = RADIUS_KM, journey: JourneyProfile | null = null, now: RulerNow | null = null): void {
     const head = h('header', 'card-head');
     const title = h('h2', '', 'Measure');
     const close = h('button', 'card-close');
@@ -65,9 +75,32 @@ export class Ruler {
       row('As the crow flies', formatKm(straight));
       if (road === 'loading' || road === null) row('By road', '…');
       else if (road === 'failed') row('By road', 'unknown', 'The server did not answer.');
+      else if (!road.found && now?.avoid.length) row('Going round', 'no way', `Nothing links these towns without crossing ${now.avoid.map(now.countryName).filter(Boolean).join(' or ') || 'that country'}.`);
       else for (const line of routeRows(road, straight, names)) row(...line);
       if (journey && road && typeof road === 'object') for (const line of seasonRows(journey)) row(...line);
+      // The journey begun at the clock's day and hour: the tides at each quay, the nights, the borders.
+      if (journey && now && road && typeof road === 'object') for (const line of nowRows(journey, now.journey, now.countryName)) row(...line);
       parts.push(facts);
+      if (now && road && typeof road === 'object') {
+        // A way round an uneasy neighbour, and the way back to the direct road.
+        const round = h('p', 'card-chips ruler-round');
+        for (const b of journey ? uneasyBorders(journey) : []) {
+          if (now.avoid.includes(b.to)) continue;
+          const go = h('button', '', `Go round ${b.toName}`);
+          go.type = 'button';
+          go.title = `Look for a way that keeps out of ${b.toName}`;
+          go.addEventListener('click', () => this.actions.avoid([...now.avoid, b.to]));
+          round.append(go);
+        }
+        if (now.avoid.length) {
+          const direct = h('button', '', 'Take the direct way');
+          direct.type = 'button';
+          direct.title = 'Forget the countries to keep out of';
+          direct.addEventListener('click', () => this.actions.avoid([]));
+          round.append(direct);
+        }
+        if (round.childElementCount) parts.push(round);
+      }
       if (journey && road && typeof road === 'object') {
         // The heights along the way, and under them the days the journey takes in each month.
         const figure = h('figure', 'ruler-profile');

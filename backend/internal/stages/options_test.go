@@ -184,10 +184,10 @@ func TestMoonsRaiseTheTides(t *testing.T) {
 	if flats[none] != 0 || flats[near] == 0 || flats[near] <= flats[one] {
 		t.Fatalf("%d cells of tidal flat without a moon, %d with one, %d with a near one", flats[none], flats[one], flats[near])
 	}
-	// The moons are the nature stage's own: nothing else is drawn again.
+	// The moons are the nature stage's own: nothing before it is drawn again, nor the trade of open borders.
 	for _, key := range []string{"moons", "moonMonth"} {
 		got := keysChanged(t, key, 3)
-		if len(got) == 0 || !got["nature"] || got["countries"] || got["climate"] || got["trade"] {
+		if len(got) == 0 || !got["nature"] || got["countries"] || got["climate"] || got["trade1"] {
 			t.Fatalf("%s changed the keys of %v", key, got)
 		}
 	}

@@ -144,9 +144,9 @@ export const GROUPS: Group[] = [
   {
     id: 'trade',
     title: 'Trade',
-    stages: ['trade'],
+    stages: ['trade1', 'trade'],
     about:
-      'Works out what the countries sell each other: grain, timber, fish, ore, coal and salt go from where the land yields more than its people need to where it yields less, the more between near partners, and over the sea more cheaply than over land. From that it reckons who is well off: the Wealth layer shows it, and rings the market towns the most goods pass through. The Trade switch draws the routes.',
+      'Works out what the countries sell each other: grain, timber, fish, ore, coal and salt go from where the land yields more than its people need to where it yields less, the more between near partners, and over the sea more cheaply than over land. From that it reckons who is well off: the Wealth layer shows it, and rings the market towns the most goods pass through. The Trade switch draws the routes. It runs twice: first with every border open, which the history and the diplomacy read; then, last of all, as that diplomacy lets it run. Rivals trade little with each other, goods go round a rival’s land, and a quarrel over land closes the road between two capitals.',
   },
   {
     id: 'history',
@@ -212,7 +212,7 @@ export function summarize(id: string, p: ParamValues, customBiomes: boolean): st
     case 'resources':
       return `Abundance ${trim(p.resourceAbundance, 1)}×`;
     case 'trade':
-      return 'Grain, timber, fish, ore, coal, salt · wealth';
+      return 'Grain, timber, fish, ore, coal, salt · wealth · rivals trade less';
     case 'nature':
       return `Volcanoes, quakes, cyclones, floods · ${skySummary(Number(p.moons ?? 1), Number(p.moonMonth ?? 29.5)).toLowerCase()}`;
     case 'countries':

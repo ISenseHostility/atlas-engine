@@ -29,6 +29,11 @@ type World struct {
 	Countries  *world.Countries
 	// Trade tells how well off each town is; nil when not worked out.
 	Trade *world.Trade
+	// History and Chronicle tell what the land has been through: when each
+	// town was founded, the towns that are gone, and who speaks what. nil
+	// for a world whose history is not written.
+	History   *world.History
+	Chronicle *world.Chronicle
 }
 
 // Region is one square of the planet worked out on a fine raster. Fields are
@@ -60,6 +65,9 @@ type Region struct {
 	Lanes  []Line
 	Sights []Sight
 	Labels []Label
+	// Ruins are the places the history left empty: lost towns, the courts
+	// of fallen states, what a disaster left. Empty without a history.
+	Ruins []Ruin
 	// What the region is furnished with (furnish.go): villages, the fields
 	// around every settlement (1 = farmland), the tracks from the villages
 	// to the towns and roads, and the bridges over the rivers. Empty for a
@@ -71,6 +79,8 @@ type Region struct {
 	Stats    Stats
 
 	countries *world.Countries
+	history   *world.History
+	chronicle *world.Chronicle
 	seed      uint64 // the world's master seed: a town's plan is drawn from it
 	mu        sync.Mutex
 	pictures  map[string][]byte
@@ -97,6 +107,38 @@ type Town struct {
 	// Wealth is the town's wealth index, 100 for the world's mean; 0 when
 	// the trade is not worked out.
 	Wealth float64 `json:"wealth,omitempty"`
+	// Site is the town's number as the route finder counts them: the
+	// capitals in table order, then the cities.
+	Site int `json:"site"`
+	// What the chronicle knows of it: when it was founded, whether it stood
+	// when the history begins, the most people it ever held and when, and
+	// its past in a few sentences. All zero without a history.
+	FoundedYearsAgo int     `json:"foundedYearsAgo,omitempty"`
+	Ancient         bool    `json:"ancient,omitempty"`
+	PeakPeople      float64 `json:"peakPeople,omitempty"`
+	PeakYearsAgo    int     `json:"peakYearsAgo,omitempty"`
+	Past            string  `json:"past,omitempty"`
+
+	// The country and the culture of its ground, by id; and its province in
+	// the history, -1 for none.
+	country, culture, province int
+	// firstPeople is how many lived in it in the first era it stood.
+	firstPeople float64
+}
+
+// Ruin is a place people once lived and left, as the chronicle tells it.
+type Ruin struct {
+	// Kind is "town" for a lost town, "mine" for a mining town whose mine
+	// gave out, "seat" for the court of a fallen state, "disaster" for what
+	// a calamity left.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	Note string `json:"note"`
+	// YearsAgo is when it was left, and People the most a lost town held.
+	YearsAgo int     `json:"yearsAgo"`
+	People   float64 `json:"people,omitempty"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
 }
 
 // Sight is a notable place: one of the world's, or one only this region's
@@ -139,9 +181,16 @@ type Stats struct {
 	Villages int     `json:"villages"`
 	FarmKm2  float64 `json:"farmKm2"`
 	Bridges  int     `json:"bridges"`
+	// Ruins is how many places the history left empty here.
+	Ruins int `json:"ruins"`
 	// BiomePct is the share of the region each biome covers, by biome id.
 	BiomePct map[int]float64 `json:"biomePct"`
 }
+
+// HasHistory reports whether the region was cut from a world whose history
+// and chronicle are written: its towns then know their past, and its ruins
+// are placed.
+func (r *Region) HasHistory() bool { return r.chronicle != nil }
 
 // SizeBytes is about what the region holds in memory.
 func (r *Region) SizeBytes() int64 {
@@ -192,7 +241,7 @@ func Build(ctx context.Context, w World, req Request, progress func(float64, str
 	g := f.graph()
 	wd, n := f.Size, f.Size*f.Size
 	gw := grid.Get(er.Level)
-	r := &Region{Frame: f, WorldKm: gw.SpacingKm(w.RadiusKm), BiomeTable: bi.Table, countries: w.Countries, seed: w.MasterSeed, pictures: map[string][]byte{}}
+	r := &Region{Frame: f, WorldKm: gw.SpacingKm(w.RadiusKm), BiomeTable: bi.Table, countries: w.Countries, history: w.History, chronicle: w.Chronicle, seed: w.MasterSeed, pictures: map[string][]byte{}}
 	r.Stats.Finer = r.WorldKm / f.KmPerPixel
 	sea := er.SeaLevel
 	progress(0.02, "reading the world")

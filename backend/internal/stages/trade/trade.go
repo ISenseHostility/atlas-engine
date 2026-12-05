@@ -3,9 +3,15 @@
 // ore, coal and salt; its people need each in proportion to their number.
 // Where the land yields more than the people need there is a surplus to
 // sell, and a gravity model sends it to the countries short of it: the more
-// to near partners, and over the sea more cheaply than over land. Nothing
-// later reads it, so it leaves the history as it was. From the trade it
-// works out who is well off: see wealth.go.
+// to near partners, and over the sea more cheaply than over land. From the
+// trade it works out who is well off: see wealth.go.
+//
+// The stage runs twice. The first pass ("trade1") is the trade of open
+// borders: the history reads it for its trading towns, and the diplomacy
+// for who trades with whom. The second ("trade") comes last and reads that
+// diplomacy back: rivals trade little, goods do not cross the land of the
+// seller's rivals, and a quarrel over land closes the road between the two
+// capitals. See standing.go.
 package trade
 
 import (
@@ -36,20 +42,52 @@ const (
 	shelfM = 200.0
 )
 
-type Stage struct{}
+// Stage is the trade stage. First selects the pass before the history,
+// with every border open.
+type Stage struct{ First bool }
 
-func (Stage) Name() string   { return "trade" }
-func (Stage) Version() int   { return 2 }
-func (Stage) Deps() []string { return []string{"erosion", "biomes", "habitability", "resources", "countries"} }
+func (s Stage) Name() string {
+	if s.First {
+		return "trade1"
+	}
+	return "trade"
+}
+
+func (s Stage) Version() int {
+	if s.First {
+		return 2
+	}
+	return 1
+}
+
+func (s Stage) Deps() []string {
+	deps := []string{"erosion", "biomes", "habitability", "resources", "countries"}
+	if !s.First {
+		deps = append(deps, "chronicle")
+	}
+	return deps
+}
+
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius"}
 }
 
-func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,
+func (s Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, _ *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
-	return Build(ctx, in.Get("erosion").(*world.Erosion), in.Get("biomes").(*world.Biomes),
+	var dip *world.Diplomacy
+	if !s.First {
+		// A world without a history has a chronicle with no relations: its trade is the first pass again.
+		if ch, _ := in.Get("chronicle").(*world.Chronicle); ch != nil {
+			dip = &ch.Diplomacy
+		}
+	}
+	out, err := BuildUnder(ctx, in.Get("erosion").(*world.Erosion), in.Get("biomes").(*world.Biomes),
 		in.Get("habitability").(*world.Habitability), in.Get("resources").(*world.Resources),
-		in.Get("countries").(*world.Countries), p.RadiusKm())
+		in.Get("countries").(*world.Countries), dip, p.RadiusKm())
+	if err == nil && !s.First {
+		out.Diplomatic = true
+	}
+	return out, err
 }
 
 // Supply returns each country's share of the world's output of each good,
@@ -118,11 +156,19 @@ type edge struct {
 	link int // index into the links
 }
 
-// Build works out the trade of a finished world.
+// Build works out the trade of a finished world with every border open.
 func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.Habitability, rs *world.Resources,
 	co *world.Countries, radiusKm float64) (*world.Trade, error) {
+	return BuildUnder(ctx, er, bi, ha, rs, co, nil, radiusKm)
+}
+
+// BuildUnder works out the trade of a finished world as its diplomacy
+// lets it run; nil for every border open.
+func BuildUnder(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.Habitability, rs *world.Resources,
+	co *world.Countries, dip *world.Diplomacy, radiusKm float64) (*world.Trade, error) {
 	n := len(co.Table)
-	out := &world.Trade{Flows: []world.TradeFlow{}, Links: []world.TradeLink{}, Countries: make([]world.CountryTrade, n)}
+	st := newStanding(co, dip)
+	out := &world.Trade{Flows: []world.TradeFlow{}, Links: []world.TradeLink{}, Closed: []world.ClosedRoad{}, Countries: make([]world.CountryTrade, n)}
 	out.Stats.TradedPct = map[string]float64{}
 	for c := range out.Countries {
 		out.Countries[c] = world.CountryTrade{ID: c + 1, Exports: []world.GoodAmount{}, Imports: []world.GoodAmount{}, Partners: []int{}}
@@ -139,7 +185,7 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 	var pair [][]float64
 	transit := make([]float64, n)
 	finish := func() (*world.Trade, error) {
-		enrich(out, co, g, supply, people, pair, transit, radiusKm)
+		enrich(out, co, g, supply, people, pair, transit, radiusKm, st)
 		return out, nil
 	}
 	if n < 2 {
@@ -148,67 +194,105 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 
 	// The network: roads between neighbours' capitals, and the sea lanes
 	// between ports of different countries, the shortest for each pair.
-	adj := make([][]edge, n)
+	// shut leaves out the roads a quarrel has closed, and lists them.
 	capital := func(c int) geo.Vec3 { return g.Pos[co.Table[c].Capital] }
-	addLink := func(a, b int, sea bool, cost float64, pts [][2]float32) {
-		for k, e := range adj[a] {
-			if e.to == b {
-				if cost >= e.cost {
+	network := func(shut bool) ([][]edge, []world.TradeLink, []world.ClosedRoad) {
+		adj := make([][]edge, n)
+		links := []world.TradeLink{}
+		var closed []world.ClosedRoad
+		addLink := func(a, b int, sea bool, cost float64, pts [][2]float32) {
+			for k, e := range adj[a] {
+				if e.to == b {
+					if cost >= e.cost {
+						return
+					}
+					// A cheaper way between the same two: it replaces the other.
+					l := &links[e.link]
+					l.Sea, l.Points = sea, pts
+					adj[a][k].cost = cost
+					for m, f := range adj[b] {
+						if f.to == a {
+							adj[b][m].cost = cost
+						}
+					}
 					return
 				}
-				// A cheaper way between the same two: it replaces the other.
-				l := &out.Links[e.link]
-				l.Sea, l.Points = sea, pts
-				adj[a][k].cost = cost
-				for m, f := range adj[b] {
-					if f.to == a {
-						adj[b][m].cost = cost
-					}
+			}
+			links = append(links, world.TradeLink{A: a + 1, B: b + 1, Ends: [2]int{a + 1, b + 1}, Sea: sea, Points: pts})
+			adj[a] = append(adj[a], edge{to: b, cost: cost, link: len(links) - 1})
+			adj[b] = append(adj[b], edge{to: a, cost: cost, link: len(links) - 1})
+		}
+		for a, c := range co.Table {
+			for _, nb := range c.Neighbours {
+				b := nb - 1
+				if b <= a || b >= n {
+					continue
 				}
-				return
+				pa, pb := capital(a), capital(b)
+				if over, is := st.closedOver(a, b); shut && is {
+					closed = append(closed, world.ClosedRoad{Ends: [2]int{a + 1, b + 1}, Points: arc(pa, pb), Over: over})
+					continue
+				}
+				addLink(a, b, false, geo.Dist(pa, pb)*radiusKm, arc(pa, pb))
 			}
 		}
-		out.Links = append(out.Links, world.TradeLink{A: a + 1, B: b + 1, Ends: [2]int{a + 1, b + 1}, Sea: sea, Points: pts})
-		adj[a] = append(adj[a], edge{to: b, cost: cost, link: len(out.Links) - 1})
-		adj[b] = append(adj[b], edge{to: a, cost: cost, link: len(out.Links) - 1})
-	}
-	for a, c := range co.Table {
-		for _, nb := range c.Neighbours {
-			b := nb - 1
-			if b <= a || b >= n {
+		for k, path := range co.LanePaths {
+			if len(path) < 2 || k >= len(co.Lanes) {
 				continue
 			}
-			pa, pb := capital(a), capital(b)
-			addLink(a, b, false, geo.Dist(pa, pb)*radiusKm, arc(pa, pb))
+			a, b := int(co.Country[path[0]])-1, int(co.Country[path[len(path)-1]])-1
+			if a == b || a < 0 || b < 0 || a >= n || b >= n {
+				continue
+			}
+			km := 0.0
+			for i := 1; i < len(path); i++ {
+				km += geo.Dist(g.Pos[path[i-1]], g.Pos[path[i]]) * radiusKm
+			}
+			if a > b {
+				a, b = b, a
+			}
+			addLink(a, b, true, km*seaFactor+portKm, co.Lanes[k].Points)
 		}
+		return adj, links, closed
 	}
-	for k, path := range co.LanePaths {
-		if len(path) < 2 || k >= len(co.Lanes) {
-			continue
-		}
-		a, b := int(co.Country[path[0]])-1, int(co.Country[path[len(path)-1]])-1
-		if a == b || a < 0 || b < 0 || a >= n || b >= n {
-			continue
-		}
-		km := 0.0
-		for i := 1; i < len(path); i++ {
-			km += geo.Dist(g.Pos[path[i-1]], g.Pos[path[i]]) * radiusKm
-		}
-		if a > b {
-			a, b = b, a
-		}
-		addLink(a, b, true, km*seaFactor+portKm, co.Lanes[k].Points)
+	adj, links, closed := network(true)
+	out.Links = links
+	if closed != nil {
+		out.Closed = closed
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	// The cheapest way between every two countries, and the legs it takes.
+	// A seller's goods do not cross the land of its rivals.
 	cost := make([][]float64, n)
 	prev := make([][]int, n) // the link the cheapest way arrives by, -1 at the start
 	for s := range n {
-		cost[s], prev[s] = dijkstra(adj, s)
+		cost[s], prev[s] = dijkstra(adj, s, st.rivalsOf(s))
 	}
+	// The same with every border open, to tell which goods go a longer way round.
+	open := cost
+	if st.any() {
+		openAdj, _, _ := network(false)
+		open = make([][]float64, n)
+		for s := range n {
+			open[s], _ = dijkstra(openAdj, s, nil)
+		}
+	}
+	for c := range n {
+		out.Countries[c].Shunned = st.shunned(c)
+	}
+	// The closed roads run in order of the lower country, then the higher: so do each country's.
+	for _, c := range out.Closed {
+		a, b := c.Ends[0]-1, c.Ends[1]-1
+		out.Countries[a].Closed = append(out.Countries[a].Closed, b+1)
+		out.Countries[b].Closed = append(out.Countries[b].Closed, a+1)
+	}
+	for c := range n {
+		slices.Sort(out.Countries[c].Closed)
+	}
+	out.Stats.Rivalries, out.Stats.ClosedRoads = st.rivalries(), len(out.Closed)
 
 	if people <= 0 {
 		return finish()
@@ -227,7 +311,7 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 	for k := range linkGood {
 		linkGood[k] = map[string]float64{}
 	}
-	seaVolume, allVolume := 0.0, 0.0
+	seaVolume, allVolume, roundVolume := 0.0, 0.0, 0.0
 
 	for gi, good := range world.TradeGoods {
 		// Surplus and need, in shares of the world's output.
@@ -247,7 +331,7 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 		if !any {
 			continue
 		}
-		flows := gravity(over, short, cost)
+		flows := gravity(over, short, cost, st.weight)
 		traded := 0.0
 		for i := range n {
 			for j := range n {
@@ -257,7 +341,12 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 				}
 				amount = math.Round(amount*100) / 100
 				traded += amount
-				out.Flows = append(out.Flows, world.TradeFlow{From: i + 1, To: j + 1, Good: good.Key, Amount: amount})
+				// A longer way than the one of open borders: round a rival, or round a closed road.
+				round := cost[i][j] > open[i][j]*(1+1e-9)
+				out.Flows = append(out.Flows, world.TradeFlow{From: i + 1, To: j + 1, Good: good.Key, Amount: amount, Round: round})
+				if round {
+					roundVolume += amount
+				}
 				exports[i][good.Key] += amount
 				imports[j][good.Key] += amount
 				partner[i][j+1] += amount
@@ -335,6 +424,7 @@ func Build(ctx context.Context, er *world.Erosion, bi *world.Biomes, ha *world.H
 	out.Stats.Flows, out.Stats.Links = len(out.Flows), len(out.Links)
 	if allVolume > 0 {
 		out.Stats.SeaPct = math.Round(10000*seaVolume/allVolume) / 100
+		out.Stats.DetourPct = math.Round(10000*roundVolume/allVolume) / 100
 	}
 	return finish()
 }
@@ -354,8 +444,10 @@ func sorted(m map[string]float64) []world.GoodAmount {
 // gravity shares the surpluses out among the countries short of the good:
 // a doubly constrained gravity model, solved by iterative proportional
 // fitting, so each seller sells about its surplus and each buyer buys about
-// its need. Countries with no way between them do not trade.
-func gravity(over, short []float64, cost [][]float64) [][]float64 {
+// its need. Countries with no way between them do not trade. weight is how
+// readily two countries deal with each other, 1 where nothing stands
+// between them: rivals trade little, allies more.
+func gravity(over, short []float64, cost [][]float64, weight func(i, j int) float64) [][]float64 {
 	n := len(over)
 	t := make([][]float64, n)
 	for i := range n {
@@ -368,7 +460,7 @@ func gravity(over, short []float64, cost [][]float64) [][]float64 {
 				continue
 			}
 			r := cost[i][j] / reachKm
-			t[i][j] = over[i] * short[j] / (1 + r*r)
+			t[i][j] = over[i] * short[j] / (1 + r*r) * weight(i, j)
 		}
 	}
 	for range 40 {
@@ -401,8 +493,9 @@ func gravity(over, short []float64, cost [][]float64) [][]float64 {
 }
 
 // dijkstra finds the cheapest way from country s to every other, and the
-// link each way arrives by (-1 for none).
-func dijkstra(adj [][]edge, s int) ([]float64, []int) {
+// link each way arrives by (-1 for none). A way may end in a country that is
+// shut, but none passes through one; nil shuts none.
+func dijkstra(adj [][]edge, s int, shut []bool) ([]float64, []int) {
 	n := len(adj)
 	dist := make([]float64, n)
 	prev := make([]int, n)
@@ -422,6 +515,9 @@ func dijkstra(adj [][]edge, s int) ([]float64, []int) {
 			return dist, prev
 		}
 		done[u] = true
+		if shut != nil && shut[u] && u != s {
+			continue
+		}
 		for _, e := range adj[u] {
 			if d := dist[u] + e.cost; d < dist[e.to] {
 				dist[e.to], prev[e.to] = d, e.link

@@ -31,7 +31,7 @@ var Papers = map[string][2]float64{
 
 // AtlasOptions says how an atlas page is drawn.
 type AtlasOptions struct {
-	Style  string // StyleParchment, StyleInk or StyleHex; "" for parchment
+	Style  string // StyleParchment, StyleInk, StyleHex or a thematic style; "" for parchment
 	Paper  string // a key of Papers; "" for a3
 	Orient string // "auto", "landscape" or "portrait"; "" for auto
 	// BBox is the part of the world to draw: west, south, east, north in
@@ -55,6 +55,13 @@ type AtlasWorld struct {
 	// Flags holds each country's flag, by its row in the country table, as
 	// the shapes of a 60 × 40 picture (heraldry's Design.Inner); nil for none.
 	Flags []string
+	// Theme is what a thematic page colours the land by; nil for none.
+	Theme *AtlasTheme
+	// Ruins and MinorityAt are for the key to the hexes: the ruins of the
+	// world, and the name of the people of a cell where they are not the
+	// people of its country ("" where they are). Nil for a world without them.
+	Ruins      []HexNote
+	MinorityAt func(cell int32) string
 }
 
 // ErrNoWorld is what Atlas answers for options that are fine but no world
@@ -66,6 +73,30 @@ func NewAtlasWorld(seed string, er *world.Erosion, hy *world.Hydrology, bi *worl
 	return &AtlasWorld{
 		Map:       Map{Seed: seed, Level: er.Level, Ocean: er.Ocean, Lake: hy.Lake, Rivers: hy.Rivers, Countries: co},
 		Elevation: er.Elevation, SeaLevel: er.SeaLevel, Biome: bi.Biome, Biomes: bi.Table, RadiusKm: er.RadiusKm,
+		MinorityAt: MinorityAt(co),
+	}
+}
+
+// MinorityAt reads the people of a cell off the countries: the name of
+// their culture where it is not the culture of the cell's country, "" for
+// the country's own, for water and for land no country holds. Nil for
+// countries that come without their cultures.
+func MinorityAt(co *world.Countries) func(cell int32) string {
+	if co == nil || len(co.Culture) == 0 || len(co.Cultures) == 0 {
+		return nil
+	}
+	return func(cell int32) string {
+		if cell < 0 || int(cell) >= len(co.Culture) || int(cell) >= len(co.Country) {
+			return ""
+		}
+		id, u := int(co.Country[cell]), int(co.Culture[cell])
+		if id < 1 || id > len(co.Table) || u < 1 || u > len(co.Cultures) {
+			return ""
+		}
+		if own := co.Table[id-1].Culture; own == 0 || own == u {
+			return ""
+		}
+		return co.Cultures[u-1].Name
 	}
 }
 
@@ -100,8 +131,8 @@ func (o *AtlasOptions) normalise() error {
 	if o.Style == "" {
 		o.Style = StyleParchment
 	}
-	if o.Style != StyleParchment && o.Style != StyleInk && o.Style != StyleHex {
-		return errors.New("style must be parchment, ink or hex")
+	if o.Style != StyleParchment && o.Style != StyleInk && o.Style != StyleHex && !thematic(o.Style) {
+		return errors.New("style must be parchment, ink, hex, diplomacy, languages or swing")
 	}
 	o.Paper = strings.ToLower(o.Paper)
 	if o.Paper == "" {
@@ -259,6 +290,15 @@ func Atlas(aw *AtlasWorld, o AtlasOptions) ([]byte, error) {
 	d, err := newAtlasDraw(aw, &o)
 	if err != nil {
 		return nil, err
+	}
+	switch {
+	case thematic(o.Style):
+		if aw.Theme == nil || len(aw.Theme.Class) == 0 {
+			return nil, ErrNoTheme
+		}
+		d.pal = plainStyle
+		d.thematicPage()
+		return d.w.Bytes(), nil
 	}
 	switch o.Style {
 	case StyleHex:
