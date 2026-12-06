@@ -20,6 +20,8 @@ import { PROBE_SIZE, type ProbeData } from './probe';
 export interface Display {
   /** Draws the world again before the next frame: the terrain, the layer over it, its key and the overlays. */
   queueDisplay(): void;
+  /** Resolves once the picture shows what was last asked of it: nothing queued, nothing still loading. */
+  settled(): Promise<void>;
 }
 
 /** What is on screen: loads the textures the view asks for and hands them to the shader. */
@@ -345,14 +347,31 @@ export function createDisplay(app: App): Display {
   }
 
   let displayQueued = false;
+  let drawing = 0; // updates under way: the newest, and older ones that have not yet seen they lost
+  let waiting: (() => void)[] = [];
+  const settle = () => {
+    if (displayQueued || drawing > 0) return;
+    const done = waiting;
+    waiting = [];
+    for (const resolve of done) resolve();
+  };
   const queueDisplay = () => {
     if (displayQueued) return;
     displayQueued = true;
     requestAnimationFrame(() => {
       displayQueued = false;
-      void updateDisplay();
+      drawing++;
+      void updateDisplay().finally(() => {
+        drawing--;
+        settle();
+      });
     });
   };
+  const settled = () =>
+    new Promise<void>((resolve) => {
+      waiting.push(resolve);
+      settle();
+    });
 
-  return { queueDisplay };
+  return { queueDisplay, settled };
 }

@@ -103,6 +103,18 @@ func TestGazetteerExport(t *testing.T) {
 		t.Fatalf("the hex key: %d rows, %v", len(hexes), err)
 	}
 	ruinCol, minorityCol := slices.Index(hexes[0], "ruin"), slices.Index(hexes[0], "minority")
+	// With the whole world in the cache the tables know its hazards, quarrels and trade.
+	var threatened, quarrelled, traded, told int
+	for _, row := range hexes[1:] {
+		for col, n := range map[string]*int{"hazards": &threatened, "dispute": &quarrelled, "trade": &traded, "rumours": &told} {
+			if k := slices.Index(hexes[0], col); k >= 0 && row[k] != "" {
+				*n++
+			}
+		}
+	}
+	if threatened == 0 || traded == 0 || told == 0 {
+		t.Errorf("of %d hexes %d are threatened, %d quarrelled over, %d on a trade route, %d have rumours", len(hexes)-1, threatened, quarrelled, traded, told)
+	}
 	var ruined, mixed int
 	for _, row := range hexes[1:] {
 		if ruinCol >= 0 && row[ruinCol] != "" {

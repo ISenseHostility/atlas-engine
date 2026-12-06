@@ -1088,6 +1088,10 @@ export const api = {
   vectorURL: (key: string, format: 'svg' | 'geojson') => `/api/export/vector?key=${key}&format=${format}`,
   /** The world as a book of its countries. */
   gazetteerURL: (key: string, format: 'html' | 'md', notes = '') => `/api/export/gazetteer?key=${key}&format=${format}${notesQuery(notes)}`,
+  /** The world as a folder of linked pages, in a ZIP. */
+  siteURL: (key: string, notes = '') => `/api/export/site?key=${key}${notesQuery(notes)}`,
+  /** The world as map tiles for a web map, down to a zoom, in a ZIP. */
+  tilesURL: (key: string, zoom = 5) => `/api/export/tiles?key=${key}&zoom=${zoom}`,
   layerURL: (key: string, layer: string, size: number) => `/api/stages/${key}/layers/${layer}?size=${size}`,
   frameURL: (key: string, n: number, layer: string) => `/api/stages/${key}/frames/${n}?layer=${layer}`,
   /** The world as a file: the .planet save, the recipe, or the .world of everything generated. */
@@ -1106,10 +1110,13 @@ export const api = {
     }).then((r) => unwrap<RegionData>(r)),
   regionLayerURL: (id: string, layer: string) => `/api/regions/${id}/layers/${layer}`,
   regionHeightmapURL: (id: string) => `/api/regions/${id}/heightmap`,
+  /** The region as the sky sees it, for a relief model: a 16-bit PNG scaled like the heightmap, the sea flat at 0 m and a lake at its water's level. */
+  regionSurfaceURL: (id: string) => `/api/regions/${id}/surface`,
   /** A region as a page for print, in one of the atlas styles. */
   regionAtlasURL: (id: string, style: 'parchment' | 'ink' | 'hex', title: string) => `/api/regions/${id}/atlas?style=${style}&title=${encodeURIComponent(title)}`,
   /** The key to a region's hex map: a row for every numbered hex, as CSV or JSON. */
-  regionHexKeyURL: (id: string, format: 'csv' | 'json') => `/api/regions/${id}/hexkey?format=${format}`,
+  /** The key to a region's hex map, or as md the booklet of its encounters and rumours. */
+  regionHexKeyURL: (id: string, format: 'csv' | 'json' | 'md') => `/api/regions/${id}/hexkey?format=${format}`,
   /** The street plan of town n of a region, counted as in the region's list of towns. */
   regionTownPlan: (id: string, n: number, signal?: AbortSignal) => fetch(`/api/regions/${id}/towns/${n}/plan`, { signal }).then((r) => unwrap<TownPlan>(r)),
   regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>

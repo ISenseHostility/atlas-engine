@@ -32,10 +32,12 @@ globe to explore, maps to print, and data to build on.
   they take in each month.
 - **Close up.** Any square of the world worked out again at a fraction of a
   kilometre a pixel, with villages, fields, tracks, bridges and a street plan
-  for every town.
+  for every town, flat or as a block of relief in 3D.
 
 Same seed and same settings give the same world, every time. There are no
 accounts and no database: a world is a link, or a `.planet` file you keep.
+A link carries the view too, down to the camera, and the browser keeps a
+list of the worlds you made last. Readouts are metric, or miles, feet and °F.
 
 <table>
   <tr>
@@ -49,9 +51,13 @@ accounts and no database: a world is a link, or a `.planet` file you keep.
 </table>
 
 Everything can be taken elsewhere: a 16-bit heightmap, the map as SVG or
-GeoJSON, atlas pages from A4 to A0, a hex map with a key to every hex, a
-gazetteer of every country as HTML or Markdown, and the `.world` file with
-every array and table that was generated. See [Exports](docs/exports.md).
+GeoJSON, atlas pages from A4 to A0 of today or of any era of the past, a hex
+map with a key to every hex and tables of encounters and rumours for each, a
+tabletop pack of a region and its towns as scenes for a virtual tabletop, web
+map tiles for Leaflet or MapLibre, a video of the drift or the history
+replaying, a gazetteer of every country as HTML or Markdown or as a site of
+linked pages, and the `.world` file with every array and table that was
+generated. See [Exports](docs/exports.md).
 
 ## From the command line
 

@@ -22,8 +22,10 @@ import (
 // regions keeps the last few regions built, by id. An id is a hash of the
 // world's stage keys and the request, so a region is the same whoever asks.
 type regions struct {
-	mu    sync.Mutex
-	byID  map[string]*region.Region
+	mu   sync.Mutex
+	byID map[string]*region.Region
+	// of is the world each region was cut from, by the region's id.
+	of    map[string]pipeline.Params
 	order []string // least recently used first
 	limit int
 	build singleflight.Group
@@ -39,7 +41,7 @@ const (
 )
 
 func newRegions() *regions {
-	return &regions{byID: map[string]*region.Region{}, limit: regionsKept, slot: make(chan struct{}, 1)}
+	return &regions{byID: map[string]*region.Region{}, of: map[string]pipeline.Params{}, limit: regionsKept, slot: make(chan struct{}, 1)}
 }
 
 func (c *regions) get(id string) (*region.Region, bool) {
@@ -52,17 +54,26 @@ func (c *regions) get(id string) (*region.Region, bool) {
 	return r, ok
 }
 
-func (c *regions) put(id string, r *region.Region) {
+func (c *regions) put(id string, r *region.Region, p pipeline.Params) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.byID[id]; !ok {
 		c.order = append(c.order, id)
 	}
-	c.byID[id] = r
+	c.byID[id], c.of[id] = r, p
 	for len(c.order) > c.limit {
 		delete(c.byID, c.order[0])
+		delete(c.of, c.order[0])
 		c.order = c.order[1:]
 	}
+}
+
+// world is the recipe of the world a kept region was cut from.
+func (c *regions) world(id string) (pipeline.Params, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, ok := c.of[id]
+	return p, ok
 }
 
 // errRegionsBusy says the line for building regions is full.
@@ -141,7 +152,7 @@ func (s *Server) startRegion(w http.ResponseWriter, r *http.Request) {
 		}
 		s.log.Printf("region %s of %q at %.3f,%.3f, %g km on %d px: %s", id[:12], p.Seed, req.Lon, req.Lat, req.SizeKm, req.Size,
 			time.Since(t0).Round(time.Millisecond))
-		c.put(id, reg)
+		c.put(id, reg, p)
 		return reg, nil
 	})
 	switch {
@@ -317,6 +328,22 @@ func regionPlace(reg *region.Region) string {
 		return strconv.FormatFloat(math.Abs(v), 'f', 2, 64) + d
 	}
 	return place(reg.Lat, "N", "S") + place(reg.Lon, "E", "W")
+}
+
+// regionSurface is the region as it lies under the sky, for a relief model:
+// GET /api/regions/{id}/surface. A 16-bit PNG scaled like the heightmap, with
+// the sea flat at 0 m and a lake at the level of its water.
+func (s *Server) regionSurface(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.regionOf(w, r)
+	if !ok {
+		return
+	}
+	png, err := reg.SurfaceMap()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writePNG(w, png)
 }
 
 func (s *Server) regionHeightmap(w http.ResponseWriter, r *http.Request) {

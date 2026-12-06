@@ -8,6 +8,7 @@ import { kmPerDegree } from './measure';
 import { andMeaning } from './peoples';
 import { depositNote } from './resources';
 import { formatWhole } from './ui/probe';
+import { areaIn, areaUnit, distanceText, heightText } from './units';
 
 export interface Found {
   name: string;
@@ -152,7 +153,8 @@ export function buildIndex(named: Named): Found[] {
     out.push({ name: city.name, detail: `${home ? `City in ${home.name}` : 'City'}${port(city.port)}${andMeaning(city.meaning)}`, lon: city.lon, lat: city.lat, span: 0, rank: RANK.city, size: city.population });
   }
   for (const f of world.features ?? []) {
-    const figure = f.kind === 'river' ? `${formatWhole(f.size)} km` : `${f.size >= 1e6 ? formatPeople(f.size) : formatWhole(f.size)} km²`;
+    const area = areaIn(f.size);
+    const figure = f.kind === 'river' ? distanceText(f.size) : `${area >= 1e6 ? formatPeople(area) : formatWhole(area)} ${areaUnit()}`;
     out.push({ name: f.name, detail: `${PLACE_WORD[f.kind] ?? 'Place'} · ${figure}${andMeaning(f.meaning)}`, lon: f.lon, lat: f.lat, span: featureExtent(f, world.radiusKm), rank: RANK[f.kind] ?? 3, size: f.size });
   }
   const pinned = new Set<string>();
@@ -169,7 +171,7 @@ export function buildIndex(named: Named): Found[] {
     pinned.add(c.peak.name);
     out.push({
       name: c.peak.name,
-      detail: `Highest point of ${c.name} · ${formatWhole(c.peak.height)} m`,
+      detail: `Highest point of ${c.name} · ${heightText(c.peak.height)}`,
       lon: c.peak.lon,
       lat: c.peak.lat,
       span: 0,

@@ -5,6 +5,8 @@
 // A month is counted from 0 here and from 1 on screen and in layer names.
 // Month 1 starts at the northern spring equinox.
 
+import { rainText } from './units';
+
 export const MONTHS = 12;
 
 /** The picked month while the world on screen has months; null otherwise, or when none is picked. */
@@ -63,4 +65,4 @@ export const stopMonth = (stop: number): number | null => (stop >= 1 && stop <= 
 export const MONTH_RAIN_SCALE = 12;
 
 /** The labels under the rain ramp for one month: the yearly scale's 0, 1,000 and 4,000 mm, a twelfth each. */
-export const monthRainLabels = (): string[] => ['none', `${Math.round(1000 / MONTH_RAIN_SCALE)} mm`, `${Math.round(4000 / MONTH_RAIN_SCALE)} mm`];
+export const monthRainLabels = (): string[] => ['none', rainText(Math.round(1000 / MONTH_RAIN_SCALE)), rainText(Math.round(4000 / MONTH_RAIN_SCALE))];

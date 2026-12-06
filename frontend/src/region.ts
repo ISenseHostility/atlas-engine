@@ -5,6 +5,7 @@
 
 import type { BiomeDef, RegionData } from './api/client';
 import type { Found } from './search';
+import { densityText, distanceText, flowText, heightText, lengthText, rainText, roundScale, tempText } from './units';
 
 const RAD = Math.PI / 180;
 
@@ -102,7 +103,7 @@ export const kmText = (v: number): string => (v < 10 ? (Math.round(v * 10) / 10)
 export function describeDetail(sizeKm: number, size: number, worldKm: number): string {
   const px = sizeKm / size;
   const finer = worldKm / px;
-  const pixel = px < 1 ? `${whole(px * 1000)} m` : `${kmText(px)} km`;
+  const pixel = lengthText(px);
   return `About ${pixel} a pixel: ${finer >= 10 ? whole(finer) : kmText(finer)} times finer than the world's grid.`;
 }
 
@@ -114,11 +115,7 @@ export function latLonText(lon: number, lat: number): string {
 
 /** The scale bar: a round length in km and how many screen pixels it spans, about target long. */
 export function scaleBar(kmPerScreenPixel: number, target = 110): { km: number; px: number; text: string } {
-  const want = kmPerScreenPixel * target;
-  const pow = 10 ** Math.floor(Math.log10(want));
-  const step = [1, 2, 5, 10].map((k) => k * pow).filter((k) => k <= want).pop() ?? pow;
-  const text = step < 1 ? `${whole(step * 1000)} m` : `${whole(step)} km`;
-  return { km: step, px: step / kmPerScreenPixel, text };
+  return roundScale(kmPerScreenPixel, target);
 }
 
 /** How wide a river is drawn, in screen pixels, from its discharge in m³/s. */
@@ -146,18 +143,18 @@ export interface RegionProbe {
   density?: number;
 }
 
-const deg = (v: number) => `${v.toFixed(1).replace('-', '−')} °C`;
+const deg = (v: number) => tempText(v, 1);
 
 /** The readout of a pixel, a line each: ground, climate, water, people, where. */
 export function probeLines(p: RegionProbe): string[] {
   const lines: string[] = [];
-  if (p.water === 'sea') lines.push(`Sea · ${whole(p.depth ?? -p.height)} m deep`);
-  else if (p.water === 'lake') lines.push(`Lake · ${whole(p.depth ?? 0)} m deep · its bed ${whole(p.height)} m`);
-  else lines.push(`${whole(p.height)} m · ${p.biome}`);
-  if (p.ice && p.ice > 0) lines.push(`Ice sheet · ${whole(p.ice)} m thick`);
-  lines.push(`${deg(p.tempMean)} a year (${deg(p.tempCold)} to ${deg(p.tempWarm)}) · ${whole(p.precip)} mm of rain`);
-  if (p.discharge && p.discharge >= 1) lines.push(`A river of ${p.discharge >= 10 ? whole(p.discharge) : p.discharge.toFixed(1)} m³/s`);
-  const people = [p.country, p.culture ? `${p.culture} lands` : '', p.density && p.density >= 0.1 ? `${p.density >= 10 ? whole(p.density) : p.density.toFixed(1)} people per km²` : '']
+  if (p.water === 'sea') lines.push(`Sea · ${heightText(p.depth ?? -p.height)} deep`);
+  else if (p.water === 'lake') lines.push(`Lake · ${heightText(p.depth ?? 0)} deep · its bed ${heightText(p.height)}`);
+  else lines.push(`${heightText(p.height)} · ${p.biome}`);
+  if (p.ice && p.ice > 0) lines.push(`Ice sheet · ${heightText(p.ice)} thick`);
+  lines.push(`${deg(p.tempMean)} a year (${deg(p.tempCold)} to ${deg(p.tempWarm)}) · ${rainText(p.precip)} of rain`);
+  if (p.discharge && p.discharge >= 1) lines.push(`A river of ${flowText(p.discharge)}`);
+  const people = [p.country, p.culture ? `${p.culture} lands` : '', p.density && p.density >= 0.1 ? densityText(p.density).replace(' per ', ' people per ') : '']
     .filter((s) => s)
     .join(' · ');
   if (people) lines.push(people);
@@ -326,7 +323,7 @@ export const savedIndex = (list: SavedRegion[], region: SavedRegion): number => 
 };
 
 /** A kept region in a line: its name, or where it lies, and how wide it is. */
-export const savedRegionText = (r: SavedRegion): string => `${r.name || latLonText(r.lon, r.lat)} · ${kmText(r.sizeKm)} km`;
+export const savedRegionText = (r: SavedRegion): string => `${r.name || latLonText(r.lon, r.lat)} · ${distanceText(r.sizeKm)}`;
 
 /** What a hex of a region's hex page spans, km: the smallest round size with at most 32 down the page. The server picks the same. */
 export function hexKmFor(sizeKm: number): number {

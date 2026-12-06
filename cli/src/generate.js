@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { UsageError } from './args.js';
 import { ApiError, eachLimit } from './client.js';
@@ -13,23 +13,36 @@ import { runJob } from './job.js';
 import { layerRows, selectLayers } from './layers.js';
 import { OPTIONS } from './options.js';
 import { changedSettings, findPreset, flagOf, resolveSettings, settingsFromLink } from './settings.js';
+import { unzip } from './unzip.js';
 import { fileStem, formatBytes, formatCount, formatSeconds, slug, table } from './util.js';
 import { findPlace, parseZoom, zoomFolder } from './zoom.js';
 
 const SAVE_KINDS = ['planet', 'world', 'recipe'];
 const MAP_KINDS = ['png', 'svg', 'geojson'];
-const KEY_KINDS = ['csv', 'json'];
+const KEY_KINDS = ['csv', 'json', 'md'];
+
+/** The file a hex key is written as: the table, or as md the booklet of its encounters and rumours. */
+export const keyFile = (kind) => (kind === 'md' ? 'hex-tables.md' : `hexkey.${kind}`);
 const BOOK_KINDS = ['html', 'md'];
 const SIZES = [256, 512, 1024, 2048, 4096, 8192];
 
 /** The options that ask for something to be written. With none of them, the usual three files are. */
-const OUTPUTS = ['save', 'preview', 'map', 'layers', 'textures', 'heightmap', 'atlas', 'hexkey', 'gazetteer', 'data', 'flags', 'zoom', 'list-layers'];
+const OUTPUTS = ['save', 'preview', 'map', 'layers', 'textures', 'heightmap', 'atlas', 'hexkey', 'gazetteer', 'site', 'tiles', 'data', 'flags', 'zoom', 'list-layers'];
+const TILE_KINDS = ['jpg', 'png'];
+/** The deepest zoom the engine cuts map tiles for. */
+const MAX_TILE_ZOOM = 6;
 
 /** A query string from the values that are set. */
 function query(values) {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(values)) if (v !== undefined && v !== '') q.set(k, String(v));
   return q.toString();
+}
+
+/** The file an atlas page is written as: of today, of one era of the history, or of every era in a ZIP. */
+export function atlasFile(style, era) {
+  if (era === undefined) return `atlas-${style}.svg`;
+  return era === 'all' ? `atlas-${style}-eras.zip` : `atlas-${style}-era${era}.svg`;
 }
 
 function oneOf(flag, given, allowed) {
@@ -51,10 +64,24 @@ function checkOptions(opts) {
   for (const flag of ['zoom-atlas', 'zoom-hexkey', 'zoom-plans']) {
     if (opts[flag] !== undefined && !opts.zoom) throw new UsageError(`--${flag} goes with --zoom, which says where to zoom in.`);
   }
+  if (opts['atlas-era'] !== undefined) {
+    if (!opts.atlas) throw new UsageError('--atlas-era is for --atlas pages; ask for one, such as --atlas parchment.');
+    if (opts['atlas-era'] !== 'all' && !/^\d+$/.test(opts['atlas-era'])) {
+      throw new UsageError(`--atlas-era takes the number of an era, the oldest being 0, or all; got "${opts['atlas-era']}".`);
+    }
+  }
   for (const flag of ['paper', 'orient', 'bbox', 'hexes', 'title', 'no-atlas-flags']) {
     if (opts[flag] !== undefined && !opts.atlas && !opts.hexkey && !(flag === 'title' && opts['zoom-atlas'])) {
       throw new UsageError(`--${flag} is for --atlas pages; ask for one, such as --atlas parchment.`);
     }
+  }
+  if (opts['no-site-maps'] && !opts.site) throw new UsageError('--no-site-maps goes with --site.');
+  if (opts.tiles !== undefined && !(/^\d+$/.test(opts.tiles) && Number(opts.tiles) <= MAX_TILE_ZOOM)) {
+    throw new UsageError(`--tiles takes the deepest zoom to cut tiles for, 0 to ${MAX_TILE_ZOOM}; got "${opts.tiles}".`);
+  }
+  if (opts['tile-format'] !== undefined) {
+    if (opts.tiles === undefined) throw new UsageError('--tile-format goes with --tiles.');
+    oneOf('--tile-format', [opts['tile-format']], TILE_KINDS);
   }
   if (opts.frames && opts.save && !opts.save.includes('planet')) {
     throw new UsageError('--frames keeps the drift frames in the .planet file; add planet to --save.');
@@ -78,7 +105,7 @@ async function preflight(client, opts) {
     }
   };
   const page = { paper: opts.paper, orient: opts.orient, bbox: opts.bbox, hexes: opts.hexes };
-  for (const style of opts.atlas ?? []) await probe(`/api/export/atlas?${query({ key: '-', style, ...page })}`);
+  for (const style of opts.atlas ?? []) await probe(`/api/export/atlas?${query({ key: '-', style, ...page, era: opts['atlas-era'] })}`);
   if (opts.hexkey) await probe(`/api/export/hexkey?${query({ key: '-', ...page })}`);
   if (opts.heightmap) await probe(`/api/export/heightmap?${query({ key: '-', size: opts['heightmap-size'] })}`);
   for (const style of opts['zoom-atlas'] ?? []) await probe(`/api/regions/-/atlas?${query({ style })}`);
@@ -126,11 +153,13 @@ function plannedFiles(opts, stem) {
   if (opts.preview) files.push('preview.png');
   for (const kind of opts.map ?? []) files.push(`map.${kind}`);
   if (opts.heightmap) files.push('heightmap.png');
-  for (const style of opts.atlas ?? []) files.push(`atlas-${style}.svg`);
-  for (const kind of opts.hexkey ?? []) files.push(`hexkey.${kind}`);
+  for (const style of opts.atlas ?? []) files.push(atlasFile(style, opts['atlas-era']));
+  for (const kind of opts.hexkey ?? []) files.push(keyFile(kind));
   for (const kind of opts.gazetteer ?? []) files.push(`gazetteer.${kind}`);
   if (opts.layers) files.push(`layers/ (${opts.layers.join(', ')})`);
   if (opts.textures) files.push(`textures/ (${opts.textures.join(', ')})`);
+  if (opts.site) files.push('site/');
+  if (opts.tiles !== undefined) files.push('webmap/');
   if (opts.data) files.push('data/');
   if (opts.flags) files.push('flags/');
   if (opts.zoom) files.push(`zoom/ (${opts.zoom.length} ${opts.zoom.length === 1 ? 'region' : 'regions'})`);
@@ -168,6 +197,8 @@ export async function generate(opts, extra, io) {
       if (!ran(stage)) throw new UsageError(`${flag} needs ${why}: run through ${stage} or later (--through ${through} stops before it).`);
     };
     if (opts.flags) needs('--flags', 'countries', 'the countries');
+    if (opts.site) needs('--site', 'countries', 'the countries');
+    if (opts.tiles !== undefined) needs('--tiles', 'countries', 'the countries');
     if (opts.save?.includes('world')) needs('--save world', 'erosion', 'the finished terrain');
     if (zooms.some((z) => z.name)) needs('--zoom by name', 'countries', 'the names the countries stage gives');
     await preflight(client, opts);
@@ -262,10 +293,28 @@ export async function generate(opts, extra, io) {
     if (opts.heightmap) await save('heightmap.png', `/api/export/heightmap?${query({ key, size: opts['heightmap-size'] })}`);
     const page = { paper: opts.paper, orient: opts.orient, bbox: opts.bbox, hexes: opts.hexes };
     for (const style of opts.atlas ?? []) {
-      await save(`atlas-${style}.svg`, `/api/export/atlas?${query({ key, style, ...page, title: opts.title, flags: opts['no-atlas-flags'] ? undefined : 1 })}`);
+      await save(atlasFile(style, opts['atlas-era']), `/api/export/atlas?${query({ key, style, ...page, title: opts.title, flags: opts['no-atlas-flags'] ? undefined : 1, era: opts['atlas-era'] })}`);
     }
-    for (const kind of opts.hexkey ?? []) await save(`hexkey.${kind}`, `/api/export/hexkey?${query({ key, format: kind, ...page })}`);
+    for (const kind of opts.hexkey ?? []) await save(keyFile(kind), `/api/export/hexkey?${query({ key, format: kind, ...page })}`);
     for (const kind of opts.gazetteer ?? []) await save(`gazetteer.${kind}`, `/api/export/gazetteer?${query({ key, format: kind, notes })}`);
+    // The engine hands a site or a set of tiles over as a ZIP; here it is a folder, ready to open.
+    const unpack = async (dir, path) => {
+      report.status(`writing ${shown(dir)}`);
+      const resp = await client.request(path);
+      const files = unzip(Buffer.from(await resp.arrayBuffer()));
+      let bytes = 0;
+      for (const f of files) {
+        const file = join(dir, ...f.name.split('/'));
+        await mkdir(dirname(join(out, file)), { recursive: true });
+        await writeFile(join(out, file), f.data);
+        written.push({ path: file.split('\\').join('/'), bytes: f.data.length });
+        bytes += f.data.length;
+      }
+      report.clear();
+      if (!opts.json && !opts.quiet) io.print(`  ${shown(dir)}${sep}  ${files.length} files, ${formatBytes(bytes)}; open ${shown(join(dir, 'index.html'))}`);
+    };
+    if (opts.site) await unpack('site', `/api/export/site?${query({ key, notes, maps: opts['no-site-maps'] ? 0 : undefined })}`);
+    if (opts.tiles !== undefined) await unpack('webmap', `/api/export/tiles?${query({ key, zoom: opts.tiles, format: opts['tile-format'] })}`);
 
     if (opts.layers || opts.textures || opts['list-layers']) {
       const stageLayers = [];
@@ -334,7 +383,7 @@ export async function generate(opts, extra, io) {
       for (const layer of region.layers) await save(join(dir, `${layer}.png`), `${at}/layers/${layer}`);
       await save(join(dir, 'heightmap.png'), `${at}/heightmap`);
       for (const style of opts['zoom-atlas'] ?? []) await save(join(dir, `atlas-${style}.svg`), `${at}/atlas?${query({ style, title: opts.title })}`);
-      for (const kind of opts['zoom-hexkey'] ?? []) await save(join(dir, `hexkey.${kind}`), `${at}/hexkey?${query({ format: kind })}`);
+      for (const kind of opts['zoom-hexkey'] ?? []) await save(join(dir, keyFile(kind)), `${at}/hexkey?${query({ format: kind })}`);
       if (opts['zoom-plans']) {
         for (const [n, town] of region.towns.entries()) {
           await save(join(dir, 'plans', `${String(n).padStart(2, '0')}-${slug(town.name, 'town')}.json`), `${at}/towns/${n}/plan`);

@@ -46,8 +46,13 @@ export const OPTIONS = {
     hexes: { type: 'value' },
     title: { type: 'value' },
     'no-atlas-flags': { type: 'flag' },
+    'atlas-era': { type: 'value' },
     hexkey: { type: 'list' },
     gazetteer: { type: 'list' },
+    site: { type: 'flag' },
+    'no-site-maps': { type: 'flag' },
+    tiles: { type: 'value' },
+    'tile-format': { type: 'value' },
     data: { type: 'flag' },
     flags: { type: 'flag' },
     zoom: { type: 'each' },
@@ -192,8 +197,23 @@ What to write (lists are separated by commas):
   --hexes <n>            Hexes across a hex page, 8 to 200 (default 40).
   --title <text>         The title on the page.
   --no-atlas-flags       Leave the flags off the pages.
-  --hexkey <kinds>       The table to the hex page, as hexkey.csv or hexkey.json.
+  --atlas-era <n|all>    The world of another time, for parchment, ink and hex: the
+                         number of an era of the history, the oldest being 0, as
+                         atlas-<style>-era<n>.svg; or all, for a page of every era
+                         and one of today in atlas-<style>-eras.zip.
+  --hexkey <kinds>       The table to the hex page, as hexkey.csv or hexkey.json, with
+                         a d6 of encounters and the rumours of every hex; md writes
+                         those as a booklet, hex-tables.md.
   --gazetteer <kinds>    The world as a book: html, md.
+  --site                 The world as a site under site/: linked pages, one for every
+                         country with its maps, and for every faith, language and
+                         era. Opens from disk, or goes on any web server.
+  --no-site-maps         Leave the atlas page of each country out of the site,
+                         which is most of its size.
+  --tiles <zoom>         The world as map tiles under webmap/, for Leaflet, MapLibre
+                         and the like: tiles/{z}/{x}/{y} from zoom 0 to the one given
+                         (0 to 6; 5 is 1,365 tiles), with a page that shows them.
+  --tile-format <kind>   jpg (the default, small) or png (exact).
   --data                 Every stage's tables as JSON under data/: countries,
                          towns, names, the history, the chronicle, rivers, roads.
   --flags                Every country's flag, under flags/.
@@ -202,7 +222,8 @@ What to write (lists are separated by commas):
                          pixels a side as a last part: 512, 768 (default) or 1024.
                          May be given more than once.
   --zoom-atlas <styles>  Pages of each region: parchment, ink, hex.
-  --zoom-hexkey <kinds>  The table to each region's hex page: csv, json.
+  --zoom-hexkey <kinds>  The table to each region's hex page: csv, json, and md for
+                         its encounters and rumours as a booklet.
   --zoom-plans           The street plan of every town in each region, as JSON.
 
 ${ENGINE}`,

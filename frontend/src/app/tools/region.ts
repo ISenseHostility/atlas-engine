@@ -14,6 +14,8 @@ export interface Regioning {
   /** The size picked, held to what this planet allows. */
   regionSizeKm(): number;
   closeRegionView(): void;
+  /** Writes the regional zoom's panel again. */
+  paintRegionTool(): void;
   /** Open the region the link names, once this world has the stages a region needs. */
   openLinkedRegion(): void;
   /** After the settings were replaced from outside: the open region and the kept ones are another recipe's. */
@@ -214,5 +216,5 @@ export function createRegioning(app: App): Regioning {
     canvas.focus({ preventScroll: true });
   }
 
-  return { regionView, setRegioning, regionAt, regionSizeKm, closeRegionView, openLinkedRegion, regionsReplaced };
+  return { regionView, setRegioning, regionAt, regionSizeKm, closeRegionView, paintRegionTool, openLinkedRegion, regionsReplaced };
 }

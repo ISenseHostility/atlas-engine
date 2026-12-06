@@ -3,10 +3,13 @@ import type { ParamValues } from '../state';
 import { h, segmented, select, slider, splitUnit, type Control } from './controls';
 import { ICONS } from './icons';
 import { GROUPS, STATUS_TEXT, type Status, type ViewState } from './stages';
+import { unitSystem, type UnitSystem } from '../units';
 
 export interface SettingsHandlers {
   paramsChanged(final: boolean, key: string): void;
   viewChanged(key: keyof ViewState): void;
+  /** The reader picked other units for the readouts. */
+  unitsChanged(units: UnitSystem): void;
   loadBiomeTable(): void;
   resetBiomeTable(): void;
   downloadBiomeTable(): void;
@@ -300,6 +303,23 @@ export class Settings {
       const head = h('div', 'field-head');
       head.append(h('span', '', 'Patterns'));
       field.append(head, control.element, h('p', 'hint', 'Trees on forest, tufts on grassland, dots on desert: category layers can be told apart by shape too.'));
+      fields.append(field);
+    }
+    {
+      const control = segmented<UnitSystem>(
+        'Units',
+        [
+          ['metric', 'Metric'],
+          ['imperial', 'Miles, feet, °F'],
+        ],
+        () => unitSystem(),
+        (value) => handlers.unitsChanged(value),
+      );
+      this.controls.push(control);
+      const field = h('div', 'field');
+      const head = h('div', 'field-head');
+      head.append(h('span', '', 'Units'));
+      field.append(head, control.element, h('p', 'hint', 'How the readouts, cards, map keys and distances are written. Kept in this browser. The generator’s settings and the files you save stay metric.'));
       fields.append(field);
     }
     choice(

@@ -1,12 +1,13 @@
 import { api } from '../api/client';
-import { atlasFileName, atlasURL, hexKeyURL, rasterize, visibleBounds } from '../atlas';
+import { atlasEra, atlasFileName, atlasURL, hexKeyURL, rasterize, visibleBounds } from '../atlas';
 import { capturePicture } from '../capture';
 import { createAtlasDialog } from '../ui/atlasdialog';
 import { attachMenu } from '../ui/menu';
 import type { App } from './app';
 import { download, el } from './dom';
+import { createRecording } from './record';
 
-/** The Save menu: the world as a file, a picture, a heightmap, a map, an atlas page or a gazetteer. */
+/** The Save menu: the world as a file, a picture, a video, a heightmap, a map, an atlas page, a gazetteer, a site or map tiles. */
 export function setupSaveMenu(app: App): void {
   const { schema, params, view, world, shown, manifest } = app;
   const { setStatus } = app.status;
@@ -34,6 +35,13 @@ export function setupSaveMenu(app: App): void {
     }
   }
 
+  // The timeline as a video; while one is being recorded the same item ends it.
+  const recording = createRecording(app);
+  const videoItem = el<HTMLDivElement>('save-menu').querySelector<HTMLButtonElement>('[data-save="video"] b');
+  el<HTMLButtonElement>('save').addEventListener('click', () => {
+    if (videoItem) videoItem.textContent = recording.recording() ? 'Stop recording' : 'Video of the timeline';
+  });
+
   // Save menu: the whole world, with or without the drift frames, everything generated for it, or just the recipe.
   const saveMenu = el<HTMLDivElement>('save-menu');
   const saveItems = [...saveMenu.querySelectorAll<HTMLButtonElement>('[data-save]')];
@@ -48,7 +56,7 @@ export function setupSaveMenu(app: App): void {
     const url = atlasURL(world.keys[stage], options);
     if (format === 'svg') {
       download(url);
-      setStatus('Drawing the atlas page…', 'info', 6);
+      setStatus(atlasEra(options) === 'all' ? 'Drawing a page for every era of the history. The download starts when the last is done…' : 'Drawing the atlas page…', 'info', atlasEra(options) === 'all' ? 12 : 6);
       return;
     }
     setStatus(`Drawing the atlas page at ${format} dpi…`);
@@ -79,7 +87,7 @@ export function setupSaveMenu(app: App): void {
       return;
     }
     download(hexKeyURL(world.keys[stage], options, format));
-    setStatus('Writing the hex key…', 'info', 6);
+    setStatus(format === 'md' ? 'Writing the encounters and rumours of every hex…' : 'Writing the hex key…', 'info', 6);
   });
   for (const item of saveItems) {
     item.addEventListener('click', () => {
@@ -90,12 +98,18 @@ export function setupSaveMenu(app: App): void {
         void savePicture();
         return;
       }
+      if (what === 'video') {
+        void recording.record();
+        return;
+      }
       if (what === 'atlas') {
         if (!stage || !manifest('countries')) {
           setStatus('There is no finished world to print yet. Press Generate first.');
           return;
         }
-        atlasDialog.open({ bounds: visibleBounds(app.scene.pick, canvas.clientWidth, canvas.clientHeight), seed: String(params.seed) });
+        // The eras before the present, which is the history's last; the dialog opens on the one the timeline shows.
+        const eras = (app.historyNow()?.eras ?? []).slice(0, -1).map((e) => e.yearsAgo);
+        atlasDialog.open({ bounds: visibleBounds(app.scene.pick, canvas.clientWidth, canvas.clientHeight), seed: String(params.seed), eras, era: app.eraShown() });
         return;
       }
       if (what === 'gazetteer' || what === 'gazetteer-md') {
@@ -105,6 +119,24 @@ export function setupSaveMenu(app: App): void {
         }
         download(api.gazetteerURL(world.keys[stage], what === 'gazetteer' ? 'html' : 'md', String(app.params.notes ?? '')));
         setStatus('Writing the gazetteer…', 'info', 6);
+        return;
+      }
+      if (what === 'site') {
+        if (!stage || !manifest('countries')) {
+          setStatus('The site has a page for every country. Generate the world through its countries first.');
+          return;
+        }
+        download(api.siteURL(world.keys[stage], String(app.params.notes ?? '')));
+        setStatus('Writing the pages and drawing a map for every country. The download starts when the last is done…', 'info', 12);
+        return;
+      }
+      if (what === 'tiles') {
+        if (!stage || !manifest('countries')) {
+          setStatus('The tiles come with the borders and names. Generate the world through its countries first.');
+          return;
+        }
+        download(api.tilesURL(world.keys[stage]));
+        setStatus('Cutting 1,365 map tiles. The download starts when the last is done…', 'info', 10);
         return;
       }
       if (what === 'heightmap' || what === 'svg' || what === 'geojson') {

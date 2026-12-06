@@ -15,7 +15,8 @@ import { skyText } from '../moons';
 import { diplomacyReadout } from '../diplomacy';
 import { eraDiplomacyReadout, eraTongueReadout } from '../erastate';
 import { noteNear } from '../notes';
-import { formatWhole, Probe } from '../ui/probe';
+import { Probe } from '../ui/probe';
+import { densityText, heightText, rainText, tempText, unitSystem } from '../units';
 import type { App } from './app';
 import { LIMITS, RAD, UNSCORED } from './constants';
 import { el } from './dom';
@@ -129,8 +130,8 @@ export function createProbe(app: App): ProbeReadout {
     const [lon, lat] = at;
     const rows: [string, string][] = [];
     const height = sampleScalar(elevation, lon, lat) - sea;
-    rows.push([height >= 0 ? 'Height' : 'Depth', `${formatWhole(Math.abs(height))} m`]);
-    if (state.probeData.temp) rows.push(['Temperature', `${formatWhole(sampleScalar(state.probeData.temp, lon, lat))} °C`]);
+    rows.push([height >= 0 ? 'Height' : 'Depth', heightText(Math.abs(height))]);
+    if (state.probeData.temp) rows.push(['Temperature', tempText(sampleScalar(state.probeData.temp, lon, lat))]);
     // Warm afternoons and cold nights: how far a day swings about that mean.
     if (state.probeData.temp && state.probeData.swing) {
       const swing = sampleScalar(state.probeData.swing, lon, lat);
@@ -138,7 +139,7 @@ export function createProbe(app: App): ProbeReadout {
       const hour = view.night && state.frameIndex === null ? localTime(app.scene.sunLonNow(), lon) : null;
       if (swing >= 0.25) rows.push(['Day and night', swingText(sampleScalar(state.probeData.temp, lon, lat), swing, hour)]);
     }
-    if (state.probeData.rain) rows.push(['Rain', `${formatWhole(Math.max(0, sampleScalar(state.probeData.rain, lon, lat)) * state.probeData.rainScale)} ${state.probeData.rainUnit}`]);
+    if (state.probeData.rain) rows.push(['Rain', `${rainText(Math.max(0, sampleScalar(state.probeData.rain, lon, lat)) * state.probeData.rainScale)}${state.probeData.rainUnit.replace('mm', '')}`]);
     if (state.probeData.biome) {
       const id = sampleCategory(state.probeData.biome, lon, lat);
       const biome = world.manifests.get('biomes')?.biomes?.find((b) => b.id === id);
@@ -151,7 +152,7 @@ export function createProbe(app: App): ProbeReadout {
     }
     if (state.probeData.ice && height >= 0) {
       const ice = sampleScalar(state.probeData.ice, lon, lat);
-      if (ice > 1) rows.push(['Ice', `${formatWhole(ice)} m thick`]);
+      if (ice > 1) rows.push(['Ice', `${heightText(ice)} thick`]);
     }
     if (state.probeData.score && state.probeData.limit && height >= 0) {
       const id = sampleCategory(state.probeData.limit, lon, lat);
@@ -244,7 +245,7 @@ export function createProbe(app: App): ProbeReadout {
     }
     if (state.probeData.people && height >= 0) {
       const density = Math.max(0, sampleScalar(state.probeData.people, lon, lat));
-      rows.push(['People', `${density >= 10 ? formatWhole(density) : density.toFixed(density >= 1 ? 1 : 2)} per km²`]);
+      rows.push(['People', densityText(density)]);
     }
     if (view.night && state.frameIndex === null) {
       rows.push(['Local time', localTimeText(app.scene.sunLonNow(), app.scene.globe.declination, lon, lat, Number(app.params.dayLength) || 24)]);
@@ -272,7 +273,7 @@ export function createProbe(app: App): ProbeReadout {
     // The year at this place, while the world on screen is the finished one.
     const chart = state.frameIndex === null ? probeChart(lon / RAD, lat / RAD) : null;
     if (chart === null) probe.setChart('', null);
-    else if (chart) probe.setChart(`${chart.lon},${chart.lat}`, climateChartSVG(chart), chartCaption(chart));
+    else if (chart) probe.setChart(`${unitSystem()}/${chart.lon},${chart.lat}`, climateChartSVG(chart), chartCaption(chart));
   }
 
   let probeQueued = false;

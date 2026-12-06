@@ -6,7 +6,7 @@ import { meaningText } from '../peoples';
 import { sharesText } from '../resources';
 import { h } from './controls';
 import { ICONS } from './icons';
-import { formatWhole } from './probe';
+import { areaText, distanceText, heightText } from '../units';
 
 export interface CardActions {
   /** Show a place of the country: fly there and mark it. */
@@ -104,7 +104,7 @@ export class Card {
       facts.append(h('dt', '', name), dd);
     };
     if (f.ruler) row('Ruler', f.ruler, 'who ruled it then');
-    row('Area', `${formatWhole(f.areaKm2)} km²`, `${f.heldPct >= 10 ? f.heldPct.toFixed(0) : f.heldPct.toFixed(1)}% of the land states held · ${f.provinces} ${f.provinces === 1 ? 'province' : 'provinces'}`);
+    row('Area', areaText(f.areaKm2), `${f.heldPct >= 10 ? f.heldPct.toFixed(0) : f.heldPct.toFixed(1)}% of the land states held · ${f.provinces} ${f.provinces === 1 ? 'province' : 'provinces'}`);
     if (f.language) row('Language', f.language);
     row('Held land', f.span, f.today);
 
@@ -195,7 +195,7 @@ export class Card {
     if (f.people > 0) {
       row('People', formatPeople(f.people), small(`${f.worldPct >= 10 ? f.worldPct.toFixed(0) : f.worldPct.toFixed(1)}% of the world · ${formatDensity(f.density)}`));
     }
-    row('Area', `${formatWhole(f.areaKm2)} km²`, small(`${f.landlocked ? 'Landlocked' : 'On the sea'} · habitability ${f.habitability.toFixed(2)}`));
+    row('Area', areaText(f.areaKm2), small(`${f.landlocked ? 'Landlocked' : 'On the sea'} · habitability ${f.habitability.toFixed(2)}`));
     if (f.language) {
       const shared = f.language.sharedWith.length ? `Shared with ${listNames(f.language.sharedWith, 'other countries')}` : 'Spoken nowhere else';
       const notes = [small(`${formatPeople(f.language.speakers)} speakers · ${shared}`)];
@@ -210,12 +210,12 @@ export class Card {
     }
     if (f.peak) {
       const peak = f.peak;
-      row('Highest point', link(peak.name, `Show ${peak.name}`, () => this.actions.goTo(peak, false)), small(`${peak.meaning ? `${meaningText(peak.meaning)} · ` : ''}${formatWhole(peak.height)} m${peak.range ? ` · in the ${peak.range}` : ''}`));
+      row('Highest point', link(peak.name, `Show ${peak.name}`, () => this.actions.goTo(peak, false)), small(`${peak.meaning ? `${meaningText(peak.meaning)} · ` : ''}${heightText(peak.height)}${peak.range ? ` · in the ${peak.range}` : ''}`));
     }
     if (f.river) {
       const river = f.river;
-      const whole = river.totalKm > river.km * 1.02 ? ` of its ${formatWhole(river.totalKm)} km` : '';
-      row('Longest river', link(river.name, `Show the ${river.name}`, () => this.actions.goTo(river, false)), small(`${formatWhole(river.km)} km here${whole}`));
+      const whole = river.totalKm > river.km * 1.02 ? ` of its ${distanceText(river.totalKm)}` : '';
+      row('Longest river', link(river.name, `Show the ${river.name}`, () => this.actions.goTo(river, false)), small(`${distanceText(river.km)} here${whole}`));
     } else {
       row('Longest river', small('No named river'));
     }

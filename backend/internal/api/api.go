@@ -4,6 +4,7 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -117,12 +118,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/export/vector", s.exportVector)
 	mux.HandleFunc("GET /api/export/atlas", s.exportAtlas)
 	mux.HandleFunc("GET /api/export/gazetteer", s.exportGazetteer)
+	mux.HandleFunc("GET /api/export/site", s.exportSite)
+	mux.HandleFunc("GET /api/export/tiles", s.exportTiles)
 	mux.HandleFunc("POST /api/import", s.importFile)
 	mux.HandleFunc("POST /api/regions", s.startRegion)
 	mux.HandleFunc("GET /api/regions/{id}", s.regionSummary)
 	mux.HandleFunc("GET /api/regions/{id}/layers/{layer}", s.regionLayer)
 	mux.HandleFunc("GET /api/regions/{id}/probe", s.regionProbe)
 	mux.HandleFunc("GET /api/regions/{id}/heightmap", s.regionHeightmap)
+	mux.HandleFunc("GET /api/regions/{id}/surface", s.regionSurface)
 	mux.HandleFunc("GET /api/regions/{id}/atlas", s.regionAtlas)
 	mux.HandleFunc("GET /api/regions/{id}/towns/{n}/plan", s.regionTownPlan)
 	mux.HandleFunc("GET /api/regions/{id}/hexkey", s.regionHexKey)
@@ -934,6 +938,24 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// A page of the past: era=N for one era of the history, the oldest
+	// being 0, or era=all for a page of every era and one of today.
+	era, everyEra := -1, false
+	if v := q.Get("era"); v != "" {
+		if v == "all" {
+			everyEra = true
+		} else if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			era = n
+		} else {
+			writeErr(w, http.StatusBadRequest, "era must be the number of an era of the history, the oldest being 0, or all")
+			return
+		}
+		switch o.Style {
+		case export.StyleDiplomacy, export.StyleLanguages, export.StyleSwing:
+			writeErr(w, http.StatusBadRequest, "a page of the past is drawn as parchment, ink or hex")
+			return
+		}
+	}
 	p, need, ok := s.exported(w, r)
 	if !ok {
 		return
@@ -947,6 +969,18 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	aw := export.NewAtlasWorld(p.Seed, er, hy, bi, co)
+	var hi *world.History
+	past := 0 // the eras before the present, which is the history's last
+	if era >= 0 || everyEra {
+		if hi, _ = need("history").(*world.History); hi == nil || len(hi.Eras) < 2 {
+			writeErr(w, http.StatusConflict, "this page is drawn from the history, which this world does not have: generate it through its history, then print")
+			return
+		}
+		if past = len(hi.Eras) - 1; era >= past {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("era must be a whole number from 0 to %d, the oldest being 0", past-1))
+			return
+		}
+	}
 	// A thematic page is coloured by the chronicle or the climate of the same world.
 	switch o.Style {
 	case export.StyleDiplomacy, export.StyleLanguages:
@@ -967,17 +1001,30 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var lands []heraldry.Land
 	if o.Flags {
-		lands := heraldry.CountryLands(co, bi)
+		lands = heraldry.CountryLands(co, bi)
 		aw.Flags = make([]string, len(co.Table))
 		for k := range co.Table {
 			aw.Flags[k] = heraldry.Decide(heraldry.ForCountry(p.MasterSeed(), co, lands, k)).Inner()
 		}
 	}
-	svg, err := export.Atlas(aw, o)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	// pastPage draws the world as it stood in era e: the states of then for
+	// countries, each under the flag it flew.
+	pastPage := func(e int) ([]byte, error) {
+		then, polities, err := export.EraCountries(co, hi, e)
+		if err != nil {
+			return nil, err
+		}
+		pw := *aw
+		pw.Countries, pw.When, pw.Flags, pw.Ruins, pw.MinorityAt = then, export.EraWhen(hi, e), nil, nil, nil
+		if o.Flags {
+			pw.Flags = make([]string, len(polities))
+			for k, id := range polities {
+				pw.Flags[k] = heraldry.Decide(heraldry.ForPolity(p.MasterSeed(), hi, co, lands, id-1)).Inner()
+			}
+		}
+		return export.Atlas(&pw, o)
 	}
 	style, paper := q.Get("style"), strings.ToLower(q.Get("paper"))
 	if style == "" {
@@ -986,7 +1033,58 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 	if paper == "" {
 		paper = "a3"
 	}
-	attach(w, "image/svg+xml", fmt.Sprintf("%s-%s-%s.svg", fileStem(p.Seed), style, paper), svg)
+	stem := fmt.Sprintf("%s-%s-%s", fileStem(p.Seed), style, paper)
+	if everyEra {
+		// A historical atlas: a page an era, the oldest first, and the map of today last.
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		put := func(name string, page []byte) error {
+			f, err := zw.Create(name)
+			if err == nil {
+				_, err = f.Write(page)
+			}
+			return err
+		}
+		for e := 0; e < past; e++ {
+			if r.Context().Err() != nil {
+				return
+			}
+			page, err := pastPage(e)
+			if err == nil {
+				err = put(fmt.Sprintf("%02d-%d-years-ago.svg", e+1, hi.Eras[e].YearsAgo), page)
+			}
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		}
+		today, err := export.Atlas(aw, o)
+		if err == nil {
+			err = put(fmt.Sprintf("%02d-today.svg", past+1), today)
+		}
+		if err == nil {
+			err = zw.Close()
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		attach(w, "application/zip", stem+"-eras.zip", buf.Bytes())
+		return
+	}
+	var svg []byte
+	var err error
+	if era >= 0 {
+		svg, err = pastPage(era)
+		stem += fmt.Sprintf("-era%d", era)
+	} else {
+		svg, err = export.Atlas(aw, o)
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	attach(w, "image/svg+xml", stem+".svg", svg)
 }
 
 // importFile accepts a .planet save, a .world file or a .planet.json recipe.

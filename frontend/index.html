@@ -31,6 +31,12 @@
             </button>
             <div id="preset-menu" class="menu" role="menu" aria-label="Starting points" hidden></div>
           </div>
+          <div class="menu-wrap" id="recent-wrap">
+            <button id="recent" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="recent-menu" title="The worlds generated in this browser">
+              <span data-icon="clock"></span><span class="btn-text">Recent</span><span data-icon="chevron"></span>
+            </button>
+            <div id="recent-menu" class="menu" role="menu" aria-label="Recent worlds" hidden></div>
+          </div>
           <button id="open" class="btn" type="button"><span data-icon="upload"></span><span class="btn-text">Open…</span></button>
           <div class="menu-wrap">
             <button id="save" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="save-menu">
@@ -43,12 +49,15 @@
               <button type="button" role="menuitem" data-save="recipe"><b>Recipe</b><small>.planet.json, about 1 KB. Seed and settings only.</small></button>
               <p class="menu-heading">For use elsewhere</p>
               <button type="button" role="menuitem" data-save="picture"><b>Picture of this view</b><small>.png of the planet as it is drawn now, with its names.</small></button>
+              <button type="button" role="menuitem" data-save="video"><b>Video of the timeline</b><small>.mp4 or .webm of the drift or the history replaying, in the view as it stands, with its names and dates.</small></button>
               <button type="button" role="menuitem" data-save="heightmap"><b>Heightmap</b><small>16-bit .png for Blender, Unity and the like. Mid-grey is sea level.</small></button>
               <button type="button" role="menuitem" data-save="svg"><b>Map drawing</b><small>.svg with coast, countries, rivers, roads, towns and names.</small></button>
               <button type="button" role="menuitem" data-save="geojson"><b>Map data</b><small>.geojson of the same, for QGIS and other map software.</small></button>
               <button type="button" role="menuitem" data-save="atlas"><b>Atlas print…</b><small>Parchment, ink or hex map on a sheet from A4 to A0, as SVG or PNG.</small></button>
               <button type="button" role="menuitem" data-save="gazetteer"><b>Gazetteer</b><small>.html book of every country: flag, people, climate, trade, faith, dangers. Prints well.</small></button>
               <button type="button" role="menuitem" data-save="gazetteer-md"><b>Gazetteer as text</b><small>.md of the same, for wikis and notes.</small></button>
+              <button type="button" role="menuitem" data-save="site"><b>World site</b><small>.zip of linked pages: one for every country with its maps, and for every faith, language and era. Opens from disk, or goes on any web server.</small></button>
+              <button type="button" role="menuitem" data-save="tiles"><b>Map tiles</b><small>.zip of web map tiles (zoom 0 to 5) for Leaflet or MapLibre, with a page that shows them and the borders, rivers and names as data.</small></button>
             </div>
           </div>
           <button id="cancel" class="btn" type="button" disabled>Cancel</button>

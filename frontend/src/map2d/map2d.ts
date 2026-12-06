@@ -105,9 +105,9 @@ export class Map2D {
   /** Set by the app: the map only reacts to the pointer while it is the visible view. */
   active = false;
 
-  private clamp(): void {
+  private clamp(slack = 0): void {
     const [, hh] = extent(this.projection);
-    const limit = Math.max(0, hh * 1.03 - this.half()[1]);
+    const limit = Math.max(0, hh * (1.03 + slack) - this.half()[1]);
     this.centerY = Math.max(-limit, Math.min(limit, this.centerY));
   }
 
@@ -163,6 +163,24 @@ export class Map2D {
     this.turn(nx * (beforeX - afterX));
     this.centerY += ny * (beforeY - afterY);
     this.clamp();
+  }
+
+  /** Where the map stands: the place in the middle of the view, in radians, and the zoom, 1 for the whole world. */
+  cameraNow(): { lon: number; lat: number; zoom: number } {
+    return { lon: this.lon0, lat: unproject(this.projection, 0, this.centerY)?.[1] ?? 0, zoom: this.zoom };
+  }
+
+  /** Puts a place in the middle of the view at a zoom, at once: what cameraNow reports. */
+  setCamera(lon: number, lat: number, zoom: number): void {
+    this.flight = null;
+    this.lon0 = lon;
+    this.turn(0);
+    this.zoom = Math.max(1, Math.min(24, zoom));
+    this.centerY = project(this.projection, 0, lat)[1];
+    // A link rounds the zoom to a hundredth, which moves the edge a view may be slid to by a hair:
+    // a camera that stood at that edge is let stand where the link says it stood.
+    this.clamp(0.01);
+    this.onMove();
   }
 
   /** Back to the whole world, centred on the prime meridian. */

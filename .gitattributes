@@ -1,0 +1,4 @@
+# The launcher is run by its first line on Linux and macOS: a carriage return
+# after "node" there would stop it. It stays LF on every checkout.
+cli/bin/atlas-engine.js text eol=lf
+.gitattributes text eol=lf

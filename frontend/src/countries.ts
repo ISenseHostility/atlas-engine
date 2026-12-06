@@ -8,6 +8,7 @@ import { kmPerDegree } from './measure';
 import { andMeaning, glossaryLines, languageOrigin } from './peoples';
 import { DEPOSIT_MARK, RICH_DEPOSIT, resourceShares, type ResourceKey } from './resources';
 import { formatWhole } from './ui/probe';
+import { areaText, densityText, distanceText } from './units';
 
 /** Ids in the "country" layer that are not countries. Everything between is one. */
 export const COUNTRY_WATER = 0;
@@ -86,7 +87,7 @@ export function countryReadout(id: number, rows: CountryRow[]): string | null {
   if (id === COUNTRY_UNCLAIMED) return 'unclaimed';
   const row = rows.find((r) => r.id === id);
   if (!row) return null;
-  return `${row.name || row.id} · ${formatWhole(row.areaKm2)} km²${people(row.population)} · habitability ${row.habitability.toFixed(2)}`;
+  return `${row.name || row.id} · ${areaText(row.areaKm2)}${people(row.population)} · habitability ${row.habitability.toFixed(2)}`;
 }
 
 /** The legend's lines. */
@@ -105,12 +106,12 @@ export function countriesLegend(stats: {
   const n = stats.countries ?? 0;
   const lines = [`${n} ${n === 1 ? 'country' : 'countries'}`, `${(stats.claimedPct ?? 0).toFixed(1)}% of land claimed`];
   if (stats.population) lines.push(`${formatPeople(stats.population)} people`);
-  if (stats.roadKm) lines.push(`${formatWhole(stats.roadKm)} km of road`);
+  if (stats.roadKm) lines.push(`${distanceText(stats.roadKm)} of road`);
   if (stats.places) lines.push(`${stats.places} named places`);
   if (stats.cultures) lines.push(`${stats.cultures} ${stats.cultures === 1 ? 'culture' : 'cultures'}`);
   if (stats.sights) lines.push(`${stats.sights} sights`);
   if (stats.ports) lines.push(`${stats.ports} ${stats.ports === 1 ? 'port' : 'ports'}`);
-  if (stats.laneKm) lines.push(`${formatWhole(stats.laneKm)} km of sea routes`);
+  if (stats.laneKm) lines.push(`${distanceText(stats.laneKm)} of sea routes`);
   if (stats.deposits) lines.push(`${stats.deposits} ${stats.deposits === 1 ? 'deposit' : 'deposits'}`);
   return lines;
 }
@@ -465,7 +466,7 @@ export function countryFacts(id: number, rows: CountryRow[], cities: CityRow[] =
 
 /** "31 per km²"; one or two decimals where people are few. */
 export function formatDensity(perKm2: number): string {
-  return `${perKm2 >= 10 ? formatWhole(perKm2) : perKm2.toFixed(perKm2 >= 1 ? 1 : 2)} per km²`;
+  return densityText(perKm2);
 }
 
 /** "Vel, Orsa and Tamin"; past three names, "Vel, Orsa and 4 others". */

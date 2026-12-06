@@ -1,10 +1,15 @@
-import { api, type RegionData } from '../api/client';
+import { api, type RegionData, type TownPlan } from '../api/client';
+import { decodePNG } from '../api/png';
+import { defaultRelief, RELIEF_STEPS, reliefText, surfaceMetres, type Ground } from '../relief3d';
 import { hexKmFor, kmText, latLonText, probeLines, RegionCamera, regionBiomes, regionFound, riverWidth, ruinLine, ruinsByRank, scaleBar, whole, type RegionProbe } from '../region';
 import type { Found } from '../search';
-import { planFounded, townNear } from '../townplan';
+import { base64, fileSlug, foundryScene, packReadme, regionGrid, sceneSide, townGrid, universalVTT, zipStore, type PackFile, type SceneGrid } from '../tabletop';
+import { planFounded, townNear, townPlanSVG } from '../townplan';
 import { h } from './controls';
 import { createTownPlanDialog, type TownPlanDialog } from './townplandialog';
 import { ICONS } from './icons';
+import { Region3D } from './region3d';
+import { areaText, distanceText, heightText, lengthText } from '../units';
 
 export interface RegionViewActions {
   /** Back to the planet. */
@@ -41,6 +46,17 @@ const SWITCHES: { id: Switch; name: string; title: string }[] = [
 /** Rivers are drawn in a few widths: each class is one path. */
 const RIVER_CLASSES = [0.5, 2, 8, 30, 120, 500, 2000, Infinity];
 const WATER_KINDS = new Set(['ocean', 'sea', 'lake', 'river', 'strait', 'trench']);
+
+/** Where the things of a region stand on the screen: as the flat view's camera has them, or the relief model's. */
+interface Stand {
+  width: number;
+  height: number;
+  /** How much closer the view is than the whole region in sight. */
+  zoomed: number;
+  toScreen(x: number, y: number): [number, number];
+}
+
+const flatStand = (cam: RegionCamera): Stand => ({ width: cam.width, height: cam.height, zoomed: cam.scale / cam.fitScale(), toScreen: (x, y) => cam.toScreen(x, y) });
 
 type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
@@ -80,6 +96,23 @@ export class RegionView {
   private probes = new Map<string, RegionProbe>();
   private planDialog: TownPlanDialog;
   private planAbort: AbortController | null = null;
+  /** Flat, as a map, or as a relief model that is turned and tilted. */
+  private mode: 'flat' | 'relief' = 'flat';
+  private model: Region3D | null = null;
+  /** The surface the model is shaped from, and the region it is of. */
+  private ground: { id: string; ground: Ground } | null = null;
+  private groundAbort: AbortController | null = null;
+  private relief = 1;
+  /** The picture laid over the model: the layer with its fields, borders, rivers and roads. */
+  private drape = document.createElement('canvas');
+  private drapeStale = true;
+  /** The names over the model. */
+  private over: HTMLCanvasElement;
+  private overCtx: CanvasRenderingContext2D;
+  private modeBar: HTMLElement;
+  private reliefBox: HTMLElement;
+  private reliefInput: HTMLInputElement;
+  private reliefSays: HTMLElement;
 
   constructor(
     private root: HTMLElement,
@@ -91,6 +124,10 @@ export class RegionView {
     this.canvas.setAttribute('aria-label', 'The region, worked out at fine detail');
     this.canvas.tabIndex = 0;
     this.ctx = this.canvas.getContext('2d')!;
+    this.over = h('canvas', 'region-canvas region-over');
+    this.over.setAttribute('aria-hidden', 'true');
+    this.over.hidden = true;
+    this.overCtx = this.over.getContext('2d')!;
 
     const bar = h('header', 'region-bar');
     const back = h('button', 'btn region-back');
@@ -104,6 +141,21 @@ export class RegionView {
     this.title = h('h2', '');
     this.subtitle = h('p', '');
     heading.append(this.title, this.subtitle);
+    this.modeBar = h('div', 'seg');
+    this.modeBar.setAttribute('role', 'radiogroup');
+    this.modeBar.setAttribute('aria-label', 'View');
+    for (const [mode, name, title] of [
+      ['flat', 'Flat', 'The region as a map'],
+      ['relief', '3D', 'The region as a relief model: drag to turn and tilt it, drag with the right button or two fingers to move over it'],
+    ] as const) {
+      const b = h('button', '', name);
+      b.type = 'button';
+      b.title = title;
+      b.dataset.mode = mode;
+      b.setAttribute('role', 'radio');
+      b.addEventListener('click', () => this.setMode(mode));
+      this.modeBar.append(b);
+    }
     this.layerBar = h('div', 'seg');
     this.layerBar.setAttribute('role', 'radiogroup');
     this.layerBar.setAttribute('aria-label', 'Layer');
@@ -144,17 +196,20 @@ export class RegionView {
     saveAtlas.setAttribute('aria-label', 'Save an atlas page');
     const atlasTitle = () => {
       const km = this.data ? hexKmFor(this.data.sizeKm) : 0;
-      saveAtlas.title = atlasStyle.value === 'hex' ? `Save the region as a hex map for the table, an SVG${km ? `: a hex is ${km} km across` : ''}` : 'Save the region as a page for print, an SVG, with its villages, fields, tracks and bridges';
+      saveAtlas.title = atlasStyle.value === 'hex' ? `Save the region as a hex map for the table, an SVG${km ? `: a hex is ${distanceText(km)} across` : ''}` : 'Save the region as a page for print, an SVG, with its villages, fields, tracks and bridges';
     };
     // The key to the hex map: a table of its hexes, beside the page.
-    const hexKeys = (['csv', 'json'] as const).map((format) => {
+    const hexKeys = (['csv', 'json', 'md'] as const).map((format) => {
       const b = h('button', 'btn region-hexkey');
       b.type = 'button';
       b.innerHTML = ICONS.download;
-      b.append(h('span', '', `Hex key ${format.toUpperCase()}`));
-      const about = format === 'csv' ? 'Save the hex key as a table for a spreadsheet' : 'Save the hex key as JSON for a tool';
+      b.append(h('span', '', format === 'md' ? 'Hex tables' : `Hex key ${format.toUpperCase()}`));
+      const about = format === 'csv' ? 'Save the hex key as a table for a spreadsheet' : format === 'json' ? 'Save the hex key as JSON for a tool' : 'Save the encounters and rumours of every hex as a booklet';
       b.setAttribute('aria-label', about);
-      b.title = `${about}: a row for every numbered hex, with its terrain, river, road, settlement, sights, ruin and minority people`;
+      b.title =
+        format === 'md'
+          ? `${about}, in Markdown: a d6 of encounters for each numbered hex and what is told of it, made from its hazards, ruins, quarrels and trade`
+          : `${about}: a row for every numbered hex, with its terrain, river, road, settlement, sights, ruin and minority people, and its encounters and rumours`;
       b.hidden = true;
       b.addEventListener('click', () => this.data && this.actions.download(api.regionHexKeyURL(this.data.id, format)));
       return b;
@@ -166,9 +221,21 @@ export class RegionView {
     saveAtlas.addEventListener('pointerenter', atlasTitle);
     saveAtlas.addEventListener('focus', atlasTitle);
     saveAtlas.addEventListener('click', () => this.data && this.actions.download(api.regionAtlasURL(this.data.id, atlasStyle.value as 'parchment' | 'ink' | 'hex', this.actions.title())));
-    saves.append(savePicture, saveHeight, atlasStyle, saveAtlas, ...hexKeys);
+    // Everything a virtual tabletop wants of the region, in one ZIP.
+    const savePack = h('button', 'btn');
+    savePack.type = 'button';
+    savePack.innerHTML = ICONS.download;
+    savePack.append(h('span', '', 'Tabletop pack'));
+    savePack.setAttribute('aria-label', 'Save a tabletop pack');
+    savePack.title = 'Save the region for a virtual tabletop, a ZIP: the map as a scene with its grid set (Foundry and Universal VTT), the street plan of each town as a scene, the hex map, its key, and encounters and rumours for every hex';
+    savePack.addEventListener('click', () => {
+      if (savePack.disabled) return;
+      savePack.disabled = true;
+      void this.saveTabletop().finally(() => (savePack.disabled = false));
+    });
+    saves.append(savePicture, saveHeight, atlasStyle, saveAtlas, ...hexKeys, savePack);
     this.keepBox = h('div', 'region-keep');
-    bar.append(back, heading, this.layerBar, this.switchBar, saves, this.keepBox);
+    bar.append(back, heading, this.modeBar, this.layerBar, this.switchBar, saves, this.keepBox);
 
     this.facts = h('aside', 'region-facts');
     this.facts.setAttribute('aria-label', 'About this region');
@@ -178,6 +245,24 @@ export class RegionView {
     this.scale = h('div', 'region-scale');
     this.loading = h('p', 'region-loading', 'Drawing…');
     this.loading.hidden = true;
+    // How high the relief model stands: true to scale, or so many times higher.
+    this.reliefBox = h('label', 'region-relief');
+    this.reliefBox.hidden = true;
+    this.reliefInput = h('input', '');
+    this.reliefInput.type = 'range';
+    this.reliefInput.min = '0';
+    this.reliefInput.max = String(RELIEF_STEPS.length - 1);
+    this.reliefInput.step = '1';
+    this.reliefInput.setAttribute('aria-label', 'Relief');
+    this.reliefInput.title = 'How many times higher than true the ground is drawn';
+    this.reliefSays = h('output', '');
+    this.reliefInput.addEventListener('input', () => {
+      this.relief = RELIEF_STEPS[Number(this.reliefInput.value)] ?? this.relief;
+      this.model?.setRelief(this.relief);
+      this.paintRelief();
+      this.queueFrame();
+    });
+    this.reliefBox.append(h('span', '', 'Relief'), this.reliefInput, this.reliefSays);
 
     const zoom = h('div', 'region-zoom');
     zoom.setAttribute('role', 'group');
@@ -195,12 +280,13 @@ export class RegionView {
       return b;
     };
     zoom.append(
-      zoomButton('plus', 'Zoom in', () => this.cam.zoomAt(1.5, this.cam.width / 2, this.cam.height / 2)),
-      zoomButton('minus', 'Zoom out', () => this.cam.zoomAt(1 / 1.5, this.cam.width / 2, this.cam.height / 2)),
-      zoomButton('recentre', 'Show the whole region', () => this.cam.fit()),
+      zoomButton('plus', 'Zoom in', () => this.zoomBy(1.5)),
+      zoomButton('minus', 'Zoom out', () => this.zoomBy(1 / 1.5)),
+      zoomButton('recentre', 'Show the whole region', () => this.wholeView()),
     );
 
-    root.append(this.canvas, bar, this.facts, this.readout, this.scale, zoom, this.loading);
+    root.append(this.canvas, this.over, bar, this.facts, this.readout, this.scale, this.reliefBox, zoom, this.loading);
+    this.paintMode();
     this.listen();
     new ResizeObserver(() => this.resize()).observe(root);
     new ResizeObserver(() => root.style.setProperty('--bar', `${bar.offsetHeight}px`)).observe(bar);
@@ -218,8 +304,7 @@ export class RegionView {
     this.probeAt = '';
     this.readout.hidden = true;
     this.cam = new RegionCamera(data.size, this.cam.width, this.cam.height);
-    this.title.textContent = `${kmText(data.sizeKm)} km around ${latLonText(data.lon, data.lat)}`;
-    this.subtitle.textContent = `${kmText(data.kmPerPixel)} km a pixel · ${data.stats.finer >= 10 ? whole(data.stats.finer) : kmText(data.stats.finer)} times finer than the world`;
+    this.paintTitle();
     this.buildLines(data);
     this.paintBars();
     this.paintFacts();
@@ -229,11 +314,15 @@ export class RegionView {
     this.load(this.layer);
     if (data.countries) this.load('borders');
     if (data.layers.includes('farmland') && data.stats.farmKm2) this.load('farmland');
-    this.canvas.focus({ preventScroll: true });
+    this.groundAbort?.abort();
+    this.paintMode();
+    if (this.mode === 'relief') this.loadGround();
+    this.shown().focus({ preventScroll: true });
   }
 
   close(): void {
     this.root.hidden = true;
+    this.groundAbort?.abort();
     this.planAbort?.abort();
     this.planDialog.close();
     this.probeAbort?.abort();
@@ -324,15 +413,175 @@ export class RegionView {
     return img && img.complete && img.naturalWidth > 0 ? img : null;
   }
 
+  /** Draws again after what is drawn has changed: the layer, a switch, a picture that came in. */
   private queue(): void {
+    this.drapeStale = true;
+    this.queueFrame();
+  }
+
+  /** Draws again after only the view has moved. */
+  private queueFrame(): void {
     if (this.queued || !this.isOpen) return;
     this.queued = true;
     requestAnimationFrame(() => {
       this.queued = false;
+      if (this.mode === 'relief') {
+        this.drawModel();
+        return;
+      }
       this.draw(this.ctx, this.cam, this.dpr);
-      this.drawSpot(this.ctx, this.cam);
+      this.drawSpot(this.ctx, flatStand(this.cam));
       this.paintScale();
     });
+  }
+
+  // ---- the relief model ------------------------------------------------------
+
+  /** The canvas that is on show: the map's, or the model's. */
+  private shown(): HTMLCanvasElement {
+    return this.mode === 'relief' && this.model ? this.model.canvas : this.canvas;
+  }
+
+  /** True when the model is shaped from the region that is open. */
+  private modelled(): boolean {
+    return !!this.model && !!this.data && this.ground?.id === this.data.id;
+  }
+
+  private setMode(mode: 'flat' | 'relief'): void {
+    if (mode === this.mode) return;
+    if (mode === 'relief' && !this.model) {
+      try {
+        this.model = new Region3D();
+      } catch {
+        this.actions.status('This browser could not start WebGL for the 3D view of the region.', 'error', 8);
+        return;
+      }
+      this.root.insertBefore(this.model.canvas, this.over);
+      this.model.onChange = () => this.queueFrame();
+      this.listenModel(this.model.canvas);
+    }
+    this.mode = mode;
+    window.clearTimeout(this.probeTimer);
+    this.readout.hidden = true;
+    this.probeAt = '';
+    this.paintMode();
+    this.resize();
+    if (mode === 'relief') this.loadGround();
+    else this.loading.hidden = !!this.ready(this.layer) || !this.images.has(this.layer);
+    this.queue();
+    this.shown().focus({ preventScroll: true });
+  }
+
+  /** Shows the canvas of the view picked, and what goes with it. */
+  private paintMode(): void {
+    const relief = this.mode === 'relief';
+    this.canvas.hidden = relief;
+    this.over.hidden = !relief;
+    if (this.model) this.model.canvas.hidden = !relief;
+    this.scale.hidden = relief;
+    for (const b of this.modeBar.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === this.mode));
+    this.paintRelief();
+  }
+
+  private paintRelief(): void {
+    this.reliefBox.hidden = this.mode !== 'relief' || !this.modelled();
+    this.reliefInput.value = String(Math.max(0, RELIEF_STEPS.indexOf(this.relief)));
+    this.reliefSays.textContent = reliefText(this.relief);
+  }
+
+  /** Fetches the surface of the open region and shapes the model from it. */
+  private loadGround(): void {
+    const data = this.data;
+    const model = this.model;
+    if (!data || !model || this.ground?.id === data.id) return;
+    this.groundAbort?.abort();
+    const abort = new AbortController();
+    this.groundAbort = abort;
+    this.loading.hidden = false;
+    model.canvas.style.visibility = 'hidden';
+    fetch(api.regionSurfaceURL(data.id), { signal: abort.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error(r.status === 404 ? 'This region is not kept on the server any more. Zoom in on it again.' : 'The server did not send the ground of the region.');
+        return r.arrayBuffer();
+      })
+      .then(decodePNG)
+      .then((png) => {
+        if (this.data !== data || abort.signal.aborted) return;
+        if (png.depth !== 16 || png.channels !== 1 || png.width !== data.size || png.height !== data.size) throw new Error('The ground of the region came in a form this page does not read.');
+        const ground: Ground = { size: data.size, metres: surfaceMetres(png.data as Uint16Array) };
+        this.ground = { id: data.id, ground };
+        this.relief = defaultRelief(data.sizeKm, data.stats.highest);
+        model.setGround(ground, data.sizeKm, this.relief);
+        model.canvas.style.visibility = '';
+        this.loading.hidden = true;
+        this.paintRelief();
+        this.queue();
+      })
+      .catch((err: unknown) => {
+        if (abort.signal.aborted || this.data !== data) return;
+        this.loading.hidden = true;
+        this.actions.status(err instanceof Error ? err.message : 'The 3D view of the region could not be made.', 'error', 8);
+        this.setMode('flat');
+      });
+  }
+
+  private modelStand(): Stand {
+    const model = this.model!;
+    return { width: this.cam.width, height: this.cam.height, zoomed: model.zoomed, toScreen: (x, y) => model.toScreen(x, y) };
+  }
+
+  /** Lays the layer's picture over the model as it now is, draws the model, and writes the names over it. */
+  private drawModel(): void {
+    const data = this.data;
+    const model = this.model;
+    const ctx = this.overCtx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.over.width, this.over.height);
+    if (!data || !model || !this.modelled()) return;
+    if (this.drapeStale) {
+      // The region's pixels on 2,048: fine enough for the rivers and roads to stay lines close up.
+      const side = 2048;
+      if (this.drape.width !== side) this.drape.width = this.drape.height = side;
+      const cam = new RegionCamera(data.size, side, side);
+      cam.scale = side / data.size;
+      cam.cx = cam.cy = data.size / 2;
+      this.draw(this.drape.getContext('2d')!, cam, 1, { names: false, smooth: true, weight: 1.5 });
+      model.setDrape(this.drape);
+      this.drapeStale = false;
+    }
+    model.render();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const at = this.modelStand();
+    this.drawNames(ctx, at, data);
+    this.drawSpot(ctx, at);
+  }
+
+  /** Comes closer by a factor, in the view that is on show. */
+  private zoomBy(factor: number): void {
+    if (this.mode === 'relief') this.model?.dolly(factor);
+    else this.cam.zoomAt(factor, this.cam.width / 2, this.cam.height / 2);
+  }
+
+  private wholeView(): void {
+    if (this.mode === 'relief') this.model?.home();
+    else this.cam.fit();
+  }
+
+  /** The one of a list of places nearest a point of the screen on the model, within reach pixels; -1 for none. */
+  private nearOnModel(list: { x: number; y: number }[], sx: number, sy: number, reach: number): number {
+    const model = this.model;
+    if (!model || !this.modelled()) return -1;
+    let best = -1;
+    let least = reach;
+    list.forEach((p, k) => {
+      const [x, y] = model.toScreen(p.x, p.y);
+      const d = Math.hypot(x - sx, y - sy);
+      if (d < least) {
+        least = d;
+        best = k;
+      }
+    });
+    return best;
   }
 
   /** Every name of the open region, for Find; none while no region is open. */
@@ -351,15 +600,16 @@ export class RegionView {
     this.cam.scale = Math.max(this.cam.scale, Math.min(24, this.cam.fitScale() * 4));
     this.cam.cx = Math.max(0, Math.min(data.size, x));
     this.cam.cy = Math.max(0, Math.min(data.size, y));
+    if (this.mode === 'relief') this.model?.lookAt(x, y);
     // A village or a sight is only drawn with its switch on.
     this.queue();
-    this.canvas.focus({ preventScroll: true });
+    this.shown().focus({ preventScroll: true });
   }
 
   /** The ring and the name of what Find last found. On the screen only: a saved picture goes without. */
-  private drawSpot(ctx: CanvasRenderingContext2D, cam: RegionCamera): void {
+  private drawSpot(ctx: CanvasRenderingContext2D, at: Stand): void {
     if (!this.spot) return;
-    const [x, y] = cam.toScreen(this.spot.x, this.spot.y);
+    const [x, y] = at.toScreen(this.spot.x, this.spot.y);
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, 11, 0, 2 * Math.PI);
@@ -379,18 +629,22 @@ export class RegionView {
     ctx.restore();
   }
 
-  /** Draws the region as cam sees it onto ctx, whose canvas is cam's size times ratio. */
-  private draw(ctx: CanvasRenderingContext2D, cam: RegionCamera, ratio: number): void {
+  /**
+   * Draws the region as cam sees it onto ctx, whose canvas is cam's size
+   * times ratio. Without names it is the ground alone, with what lies on it:
+   * the picture the relief model wears. weight makes the lines so much wider.
+   */
+  private draw(ctx: CanvasRenderingContext2D, cam: RegionCamera, ratio: number, { names = true, smooth = false, weight = 1 } = {}): void {
     const data = this.data;
     if (!data) return;
-    const s = cam.scale;
+    const s = cam.scale / weight;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = '#090e15';
     ctx.fillRect(0, 0, cam.width, cam.height);
     // From here on, raster pixels.
     const [ox, oy] = cam.toScreen(0, 0);
-    ctx.setTransform(ratio * s, 0, 0, ratio * s, ratio * ox, ratio * oy);
-    ctx.imageSmoothingEnabled = s < 2.5;
+    ctx.setTransform(ratio * cam.scale, 0, 0, ratio * cam.scale, ratio * ox, ratio * oy);
+    ctx.imageSmoothingEnabled = smooth || s < 2.5;
     const base =
       this.ready(this.layer) ??
       this.ready('terrain') ??
@@ -446,13 +700,12 @@ export class RegionView {
     ctx.restore();
     // Names and marks in screen pixels, the most important first; a name that would cover another is left out.
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    this.drawNames(ctx, cam, data);
+    if (names) this.drawNames(ctx, flatStand(cam), data);
   }
 
-  private drawNames(ctx: CanvasRenderingContext2D, cam: RegionCamera, data: RegionData): void {
+  private drawNames(ctx: CanvasRenderingContext2D, cam: Stand, data: RegionData): void {
     const taken: Box[] = [];
-    const fit = cam.fitScale();
-    const zoomed = cam.scale / fit;
+    const zoomed = cam.zoomed;
     const onScreen = (x: number, y: number) => x > -40 && y > -20 && x < cam.width + 40 && y < cam.height + 20;
     const label = (text: string, x: number, y: number, font: string, fill: string, align: CanvasTextAlign = 'left', spacing = 0) => {
       ctx.font = font;
@@ -584,6 +837,23 @@ export class RegionView {
     ctx.letterSpacing = '0px';
   }
 
+  private paintTitle(): void {
+    const data = this.data;
+    if (!data) return;
+    this.title.textContent = `${distanceText(data.sizeKm)} around ${latLonText(data.lon, data.lat)}`;
+    this.subtitle.textContent = `${lengthText(data.kmPerPixel)} a pixel · ${data.stats.finer >= 10 ? whole(data.stats.finer) : kmText(data.stats.finer)} times finer than the world`;
+  }
+
+  /** The reader changed the units: the title, the scale bar and the facts are written again. */
+  unitsChanged(): void {
+    if (!this.data) return;
+    this.paintTitle();
+    this.paintScale();
+    this.paintFacts();
+    this.readout.hidden = true;
+    this.probeAt = '';
+  }
+
   private paintScale(): void {
     const data = this.data;
     if (!data) return;
@@ -648,13 +918,13 @@ export class RegionView {
       return b;
     };
     row('Land', `${whole(st.landPct)} %`, Math.abs(st.landPct - st.worldLandPct) >= 1 ? `${whole(st.worldLandPct)} % on the world's map` : '');
-    if (st.landPct > 0) row('Highest', goTo(`${whole(st.highest)} m`, st.highestX, st.highestY));
-    if (st.deepest > 0) row('Deepest sea', `${whole(st.deepest)} m`);
-    row('Rivers', `${whole(st.riverKm)} km`, `${whole(data.rivers.length)} drawn`);
+    if (st.landPct > 0) row('Highest', goTo(heightText(st.highest), st.highestX, st.highestY));
+    if (st.deepest > 0) row('Deepest sea', heightText(st.deepest));
+    row('Rivers', distanceText(st.riverKm), `${whole(data.rivers.length)} drawn`);
     if (st.lakes) row('Lakes', whole(st.lakes));
     if (st.islands) row('Islands', whole(st.islands));
     if (st.villages) row('Villages', whole(st.villages), `beside ${whole(data.towns.length)} ${data.towns.length === 1 ? 'town' : 'towns'} of the world's map`);
-    if (st.farmKm2) row('Fields', `${whole(st.farmKm2)} km²`, `${((100 * st.farmKm2) / (data.sizeKm * data.sizeKm)).toFixed(1)} % of the square`);
+    if (st.farmKm2) row('Fields', areaText(st.farmKm2), `${((100 * st.farmKm2) / (data.sizeKm * data.sizeKm)).toFixed(1)} % of the square`);
     if (st.bridges) row('Bridges', whole(st.bridges));
     const parts: HTMLElement[] = [h('h3', '', 'This region'), facts];
 
@@ -725,6 +995,7 @@ export class RegionView {
   private townAt(sx: number, sy: number): number {
     const data = this.data;
     if (!data || !this.on.towns) return -1;
+    if (this.mode === 'relief') return this.nearOnModel(data.towns, sx, sy, 12);
     const [x, y] = this.cam.toRaster(sx, sy);
     const [x1] = this.cam.toRaster(sx + 12, sy);
     return townNear(data.towns, x, y, Math.abs(x1 - x));
@@ -734,6 +1005,7 @@ export class RegionView {
   private ruinAt(sx: number, sy: number): NonNullable<RegionData['ruins']>[number] | null {
     const data = this.data;
     if (!data?.ruins?.length || !this.on.sights) return null;
+    if (this.mode === 'relief') return data.ruins[this.nearOnModel(data.ruins, sx, sy, 10)] ?? null;
     const [x, y] = this.cam.toRaster(sx, sy);
     const [x1] = this.cam.toRaster(sx + 10, sy);
     const k = townNear(data.ruins, x, y, Math.abs(x1 - x));
@@ -771,6 +1043,7 @@ export class RegionView {
     this.cam.cx = x;
     this.cam.cy = y;
     this.cam.scale = Math.max(this.cam.scale, this.cam.fitScale() * 4);
+    if (this.mode === 'relief') this.model?.lookAt(x, y);
     this.queue();
   }
 
@@ -781,14 +1054,15 @@ export class RegionView {
     const hgt = this.root.clientHeight;
     if (!w || !hgt) return;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(w * this.dpr);
-    this.canvas.height = Math.round(hgt * this.dpr);
+    this.canvas.width = this.over.width = Math.round(w * this.dpr);
+    this.canvas.height = this.over.height = Math.round(hgt * this.dpr);
     this.cam.resize(w, hgt);
+    this.model?.resize(w, hgt, this.dpr);
     this.queue();
   }
 
   private local(e: { clientX: number; clientY: number }): [number, number] {
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.root.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   }
 
@@ -876,10 +1150,10 @@ export class RegionView {
     c.addEventListener('keydown', (e) => {
       const step = 60;
       const act: Record<string, () => void> = {
-        '+': () => this.cam.zoomAt(1.5, this.cam.width / 2, this.cam.height / 2),
-        '=': () => this.cam.zoomAt(1.5, this.cam.width / 2, this.cam.height / 2),
-        '-': () => this.cam.zoomAt(1 / 1.5, this.cam.width / 2, this.cam.height / 2),
-        '0': () => this.cam.fit(),
+        '+': () => this.zoomBy(1.5),
+        '=': () => this.zoomBy(1.5),
+        '-': () => this.zoomBy(1 / 1.5),
+        '0': () => this.wholeView(),
         ArrowLeft: () => this.cam.pan(step, 0),
         ArrowRight: () => this.cam.pan(-step, 0),
         ArrowUp: () => this.cam.pan(0, step),
@@ -893,12 +1167,78 @@ export class RegionView {
     });
   }
 
+  /** The pointer and the keys on the relief model. Turning, moving and zooming are the model's own; here is what a point of it says. */
+  private listenModel(c: HTMLCanvasElement): void {
+    const down = new Map<number, { x: number; y: number; moved: boolean }>();
+    c.addEventListener('pointerdown', (e) => {
+      const [x, y] = this.local(e);
+      down.set(e.pointerId, { x, y, moved: false });
+    });
+    c.addEventListener('pointermove', (e) => {
+      const [x, y] = this.local(e);
+      const p = down.get(e.pointerId);
+      if (p) {
+        if (Math.hypot(x - p.x, y - p.y) > 3) p.moved = true;
+        return;
+      }
+      if (e.pointerType !== 'mouse') return;
+      const town = this.townAt(x, y) >= 0;
+      const ruin = town ? null : this.ruinAt(x, y);
+      if (ruin) this.paintRuin(ruin);
+      else this.queueProbe(x, y);
+      c.style.cursor = town ? 'pointer' : ruin ? 'help' : '';
+    });
+    const up = (e: PointerEvent) => {
+      const p = down.get(e.pointerId);
+      down.delete(e.pointerId);
+      if (!p || p.moved || e.type !== 'pointerup' || down.size) return;
+      const town = this.townAt(p.x, p.y);
+      const ruin = town >= 0 ? null : this.ruinAt(p.x, p.y);
+      if (town >= 0) this.openPlan(town);
+      else if (ruin) this.paintRuin(ruin);
+      else this.queueProbe(p.x, p.y, 0);
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && !down.size) {
+        window.clearTimeout(this.probeTimer);
+        this.readout.hidden = true;
+      }
+    });
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('dblclick', (e) => {
+      const [x, y] = this.local(e);
+      const at = this.model?.toRaster(x, y);
+      if (at) this.model?.lookAt(at[0], at[1]);
+    });
+    c.addEventListener('keydown', (e) => {
+      const turn = Math.PI / 24;
+      const act: Record<string, () => void> = {
+        '+': () => this.zoomBy(1.5),
+        '=': () => this.zoomBy(1.5),
+        '-': () => this.zoomBy(1 / 1.5),
+        '0': () => this.wholeView(),
+        ArrowLeft: () => this.model?.orbit(turn, 0),
+        ArrowRight: () => this.model?.orbit(-turn, 0),
+        ArrowUp: () => this.model?.orbit(0, turn / 2),
+        ArrowDown: () => this.model?.orbit(0, -turn / 2),
+      };
+      const f = act[e.key];
+      if (!f || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      f();
+      this.queueFrame();
+    });
+  }
+
   // ---- the readout -----------------------------------------------------------
 
   private queueProbe(sx: number, sy: number, wait = 70): void {
     const data = this.data;
     if (!data) return;
-    const [rx, ry] = this.cam.toRaster(sx, sy);
+    // On the model a point of the screen may be sky: then there is no ground to read.
+    const [rx, ry] = (this.mode === 'relief' ? this.model?.toRaster(sx, sy) : this.cam.toRaster(sx, sy)) ?? [-1, -1];
     const x = Math.floor(rx);
     const y = Math.floor(ry);
     if (x < 0 || y < 0 || x >= data.size || y >= data.size) {
@@ -940,8 +1280,31 @@ export class RegionView {
 
   private async savePicture(): Promise<void> {
     const data = this.data;
-    if (!data || !this.ready(this.layer)) {
+    if (!data || !this.ready(this.layer) || (this.mode === 'relief' && !this.modelled())) {
       this.actions.status('The picture is still being drawn. Try again in a moment.', 'info', 5);
+      return;
+    }
+    const place = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(2)}${v >= 0 ? pos : neg}`;
+    const save = async (canvas: HTMLCanvasElement, what: string) => {
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+      if (!blob) {
+        this.actions.status('The picture could not be made.', 'error', 6);
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      this.actions.download(url, `region-${place(data.lat, 'N', 'S')}${place(data.lon, 'E', 'W')}-${data.sizeKm}km-${what}.png`);
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    };
+    if (this.mode === 'relief' && this.model) {
+      // The model as it stands, with its names: drawn and copied in one go, before the browser clears the drawing.
+      this.drawModel();
+      const out = document.createElement('canvas');
+      out.width = this.over.width;
+      out.height = this.over.height;
+      const c = out.getContext('2d')!;
+      c.drawImage(this.model.canvas, 0, 0, out.width, out.height);
+      c.drawImage(this.over, 0, 0);
+      await save(out, `${this.layer}-3d`);
       return;
     }
     // Twice the raster, so the rivers and names are crisp, but no more than 2,048 pixels a side.
@@ -953,14 +1316,115 @@ export class RegionView {
     cam.scale = k;
     cam.cx = cam.cy = data.size / 2;
     this.draw(out.getContext('2d')!, cam, 1);
-    const blob = await new Promise<Blob | null>((done) => out.toBlob(done, 'image/png'));
-    if (!blob) {
-      this.actions.status('The picture could not be made.', 'error', 6);
+    await save(out, this.layer);
+  }
+
+  /**
+   * The region for a virtual tabletop: its map and the street plan of each
+   * of its larger towns as scenes with the grid set, the hex map, its key
+   * and the tables of every hex, in one ZIP.
+   */
+  private async saveTabletop(): Promise<void> {
+    const data = this.data;
+    if (!data || !this.ready(this.layer)) {
+      this.actions.status('The picture is still being drawn. Try again in a moment.', 'info', 5);
       return;
     }
-    const url = URL.createObjectURL(blob);
-    const place = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(2)}${v >= 0 ? pos : neg}`;
-    this.actions.download(url, `region-${place(data.lat, 'N', 'S')}${place(data.lon, 'E', 'W')}-${data.sizeKm}km-${this.layer}.png`);
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    const say = (text: string) => this.actions.status(text, 'info', 60);
+    const bytes = async (canvas: HTMLCanvasElement): Promise<Uint8Array> => {
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+      if (!blob) throw new Error('a picture could not be made');
+      return new Uint8Array(await blob.arrayBuffer());
+    };
+    const scene = (stem: string, name: string, png: Uint8Array, grid: SceneGrid): PackFile[] => [
+      { name: `${stem}.png`, data: png },
+      { name: `${stem}.dd2vtt`, data: JSON.stringify(universalVTT(base64(png), grid)) },
+      { name: `${stem}.foundry.json`, data: JSON.stringify(foundryScene(name, `${stem.split('/').pop()}.png`, grid), null, 1) },
+    ];
+    try {
+      say('Tabletop pack: drawing the map…');
+      const title = this.actions.title();
+      const grid = regionGrid(data.sizeKm, hexKmFor(data.sizeKm));
+      const side = sceneSide(grid);
+      // Drawn as a view of 1,400 points would be, however many pixels the scene has: names and lines keep their weight.
+      const ratio = Math.max(1, side / 1400);
+      const out = document.createElement('canvas');
+      out.width = out.height = side;
+      const cam = new RegionCamera(data.size, side / ratio, side / ratio);
+      cam.scale = side / ratio / data.size;
+      cam.cx = cam.cy = data.size / 2;
+      this.draw(out.getContext('2d')!, cam, ratio, { smooth: true });
+      const place = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(2)}${v >= 0 ? pos : neg}`;
+      const where = `${place(data.lat, 'N', 'S')}${place(data.lon, 'E', 'W')}`;
+      const files: PackFile[] = scene('region', `${title || 'Region'} ${where}, ${data.sizeKm} km`, await bytes(out), grid);
+
+      say('Tabletop pack: the hex map and its tables…');
+      const text = async (url: string): Promise<string | null> => {
+        const resp = await fetch(url);
+        return resp.ok ? resp.text() : null;
+      };
+      const [hexMap, key, tables] = await Promise.all([text(api.regionAtlasURL(data.id, 'hex', title)), text(api.regionHexKeyURL(data.id, 'csv')), text(api.regionHexKeyURL(data.id, 'md'))]);
+      if (hexMap) files.push({ name: 'hex-map.svg', data: hexMap });
+      if (key) files.push({ name: 'hexkey.csv', data: key });
+      if (tables) files.push({ name: 'hex-tables.md', data: tables });
+
+      // The street plans of the largest towns, each a scene of its own.
+      const largest = data.towns
+        .map((t, n) => ({ n, t }))
+        .sort((a, b) => b.t.population - a.t.population)
+        .slice(0, TABLETOP_TOWNS);
+      const towns: { name: string; file: string; grid: SceneGrid }[] = [];
+      const taken = new Set<string>();
+      for (const [k, { n, t }] of largest.entries()) {
+        if (this.data !== data) return; // the region was left
+        say(`Tabletop pack: the plan of ${t.name}, ${k + 1} of ${largest.length}…`);
+        let plan: TownPlan;
+        try {
+          plan = await api.regionTownPlan(data.id, n);
+        } catch {
+          continue; // a town without a plan is left out
+        }
+        const svg = townPlanSVG(plan);
+        const g = townGrid(plan.sizeM);
+        let file = fileSlug(plan.name, 'town');
+        for (let i = 2; taken.has(file); i++) file = `${fileSlug(plan.name, 'town')}-${i}`;
+        taken.add(file);
+        files.push(...scene(`towns/${file}`, plan.name, await bytes(await svgCanvas(svg, sceneSide(g), g.cover ?? 1)), g), { name: `towns/${file}.svg`, data: svg });
+        towns.push({ name: plan.name, file, grid: g });
+      }
+      files.unshift({ name: 'README.txt', data: packReadme({ title: `${title || 'a region'} at ${where}`, sizeKm: data.sizeKm, region: grid, towns, tables: Boolean(key && tables) }) });
+      const url = URL.createObjectURL(new Blob([zipStore(files) as BlobPart], { type: 'application/zip' }));
+      this.actions.download(url, `region-${where}-${data.sizeKm}km-tabletop.zip`);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      this.actions.status(`Tabletop pack saved: the region${towns.length ? ` and ${towns.length} town ${towns.length === 1 ? 'plan' : 'plans'}` : ''} as scenes, with the hex map and its tables.`, 'info', 8);
+    } catch (err) {
+      this.actions.status(`The tabletop pack could not be made: ${err instanceof Error ? err.message : String(err)}.`, 'error', 8);
+    }
+  }
+}
+
+/** How many town plans a tabletop pack holds at most: the largest towns of the region. */
+const TABLETOP_TOWNS = 16;
+
+/** The middle of a square drawing on a canvas of `side` pixels: cover is the part of its side that shows. */
+async function svgCanvas(svg: string, side: number, cover = 1): Promise<HTMLCanvasElement> {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    await new Promise<void>((done, fail) => {
+      img.onload = () => done();
+      img.onerror = () => fail(new Error('a street plan could not be drawn'));
+      img.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = side;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, side, side);
+    const whole = side / cover;
+    ctx.drawImage(img, (side - whole) / 2, (side - whole) / 2, whole, whole);
+    return canvas;
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }

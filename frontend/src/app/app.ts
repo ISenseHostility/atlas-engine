@@ -15,6 +15,7 @@ import type { TimelineMode } from '../ui/timeline';
 import type { Controls } from './controls';
 import type { Display } from './display';
 import { startView, type Link } from './link';
+import type { Recent } from './recent';
 import type { Places } from './places';
 import type { ProbeData, ProbeReadout } from './probe';
 import type { Run } from './run';
@@ -245,4 +246,5 @@ export interface App extends Core {
   run: Run;
   controls: Controls;
   link: Link;
+  recent: Recent;
 }
