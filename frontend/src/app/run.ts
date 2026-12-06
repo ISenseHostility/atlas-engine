@@ -94,7 +94,7 @@ export function createRun(app: App): Run {
 
   /** Brings the top bar, the step summaries and the notes in line with the current state. */
   function syncChrome(): void {
-    document.title = `${String(params.seed) || 'unnamed'} · Planet generator`;
+    document.title = `${String(params.seed) || 'unnamed'} · Atlas Engine`;
     // The Sculpt tool shows what the recipe holds: a reset or another world may have replaced it.
     if (sculpt.on && !sculpt.drawing) {
       sculpt.sketch = Sketch.parse(String(params.sketch ?? ''));

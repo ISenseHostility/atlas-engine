@@ -1,0 +1,352 @@
+# The web app
+
+How to use Atlas Engine in the browser: generating, the layers and tools, the regional zoom, and links.
+
+## Using it
+
+Type a seed in the top bar, press **Generate**. The pipeline on the left lists
+the stages in order, each with a chip: *Cached*, *Changed* (its own settings
+differ from the world on screen), *To run*, *Running* or *Failed*. Pick a stage
+to edit its settings on the right. Changing a setting only reruns the stages
+from there down — tilt the axis and the drift is left alone. The top bar says
+how many stages the next run covers.
+
+The strip over the planet switches between globe and flat map, picks the layer
+and season, and toggles rivers, country borders, roads, sea routes, place names, sights, deposits, trade routes, wind streaks, ocean current streaks, grid lines, clouds and the night side.
+The month slider beside the seasons steps through the year: month 1 starts at
+the northern spring equinox, and months 2 to 7 are the north's summer. On a
+month the Terrain layer shows that month's snow and sea ice, and Temperature
+and Precipitation show that month alone. Move
+the pointer over the planet to read the height, temperature, rain, biome,
+habitability, country and plate there. The **Display** tab holds relief, shading, the map projection
+(equirectangular, Mollweide, Robinson) and texture size. The timeline at the
+bottom replays the drift, or, switched to **History**, the centuries in which
+the countries rose, conquered each other, broke apart and gathered into
+empires (see [History](world.md#history)). The seed and settings live in the URL, so a link is
+a recipe; the link button copies it.
+
+**Presets** in the top bar are starting points: *Earth-like* (the defaults),
+*Water world*, *Ice age*, *One supercontinent* and *Many small countries*.
+Picking one sets every setting to its default and then lays the preset's own
+few on top; the seed stays. Nothing runs until you press Generate, and the
+menu ticks the preset the settings match.
+
+**Find** (or `/`, or Ctrl+K) looks up anything with a name: countries,
+capitals, cities, cultures, seas, ranges, deserts, lakes, rivers, islands,
+sights and deposits. Type a few letters, pick a result, and the view flies there and pins
+it. Accents do not matter, and a name that starts with what you typed comes
+before one that only holds it. Once the history and the chronicle are
+written it also finds **who rules** each country and the **house** they are
+of (the country's card opens), the **dialects** (the card of the country that
+speaks one opens, with its words), the **rulers of the past** and the **lost
+towns**: for those two the history's timeline turns to the era they are told
+of, where the ruler's state opens its card of then and the town stands on
+the map. With a region open, Find looks through **the region's own names**
+instead: its towns, its villages, its sights (the finer ones only that raster
+finds among them), its ruins and the names written across it; the region's
+view turns to what was found and rings it.
+
+Click a country for its card: capital, people and their share of the world,
+area, language and who else speaks it, highest point, longest river, largest
+cities, neighbours, its share of the world's ore, coal, salt and good soil,
+its deposits and its ports. The country is outlined on the planet while its card
+is open. The underlined names fly to that place; a neighbour opens its own
+card. Escape, the ✕ or a click on the sea closes it.
+
+**Night** in the strip darkens half the planet and lights it from the
+population layer: towns glow by their size, roads show faintly, and crowded
+countryside glitters. Once the trade is worked out, a country burns brighter
+or dimmer by its wealth. On the globe the day/night line stays in view as you
+turn the planet; on the flat map it follows the map's centre. The season
+buttons tilt it. Beside the switches a **clock** appears: drag it to set the
+hour at longitude 0, which puts the star where that hour has it, or press
+play to let a day run by in 48 seconds. The ✕ hands the star back to the
+view. With the night side on, the readout gives the local time under the
+pointer, on a clock of the planet's own day length, and says whether it is
+day, night, dawn or dusk there.
+
+The ruler button above the zoom buttons is the **measure tool**. Every town
+is ringed while it is out. Pick two towns for the distance as the crow flies
+and by road and sea, the towns passed on the way, and how long the journey is
+(30 km a day on foot, 150 under sail); the road legs and the sea legs are
+drawn on the planet in their own styles. Two towns with no way between them
+get the straight distance only. Under the distances the panel draws the
+**elevation profile** of the way (the ground along the road, the sea legs
+flat, the towns and the highest pass marked, with the climb and the descent),
+and a strip of the twelve months with the **days the journey takes** in each:
+snow on the passes, mud in the wet months, heat, sea ice and storms slow it or
+close it, and the best and the worst month are named.
+
+A journey also **sets out on the clock**. *Setting out now* gives its days in
+the month shown on the month scrubber, or else the month the clock's day
+falls in (the clock's first day is the northern spring equinox), and *On the
+way* the afternoons and the nights along it in that month, from the daily
+swing, with the coldest night and the warmest afternoon met anywhere on the
+road. Each **sea leg leaves on the next high water** at its harbour after the
+traveller reaches the quay: the panel gives the day and the hour by the
+harbour's own clock and the water the ship sails on, and the wait is counted
+into the journey and makes the traveller later at the next harbour; where the
+tide hardly moves the ship sails at once. Step the clock and the sailings
+move with it. **Borders** lists every border crossed, each with how the
+country the journey began in stands to the one entered and whether the two
+quarrel over that border, and the profile marks them as dashed lines in the
+Diplomacy layer's colours. For a rival's land, a tense neighbour's or a
+disputed border on the way there is a **Go round** button: the way is found
+again keeping out of that country (never out of the countries the two towns
+lie in), the panel says so when nothing leads round, and *Take the direct
+way* goes back.
+
+The pin button is the **Notes tool**. Click a spot to pin a note there: a
+title, a few lines, and one of five marks. Click a note to change it or take
+it away. Notes are ringed and named on the planet on every layer, turn up in
+Find and in the readout, and are printed as a chapter of the gazetteer. They
+travel in the link and the saved file, and no stage reads them, so writing
+one draws nothing again. A new seed clears them.
+
+The square-and-glass button beside the ruler is the **regional zoom**. With
+it out, click the planet to place a square there, pick how wide it is (150 to
+2,400 km, up to half the planet's radius) and how fine (512, 768 or 1,024
+pixels a side), then press **Zoom in**. A few seconds later the square fills
+the stage, worked out again at a fraction of a kilometre a pixel: often thirty
+or more times finer than the world's grid of about 30 km. Its ground is the
+world's at the world's scale, with finer relief laid on and worn down again by
+rain and rivers, so it has valleys, ridges, a coast with coves and islands,
+and rivers that branch all the way up. Lakes stay where the world has a basin
+or where ice once scoured the ground. Temperature follows the finer height,
+and rain the finer slopes, keeping the region's total. The biomes are read
+again from both. The world's towns, roads, sea lanes, borders, names and
+sights are laid on top, and what only the finer raster shows is found and
+named in the local language: peaks, falls, gorges, lakes and small islands,
+listed beside the map. Drag to pan, scroll or pinch to zoom, and point at the
+ground for its height, climate, biome, water and people. The layer buttons
+switch between terrain, biomes, temperature and rain; the switches show or
+hide the rivers, borders, towns, sights and names. **Picture** saves what is
+on screen at twice the raster's size, and **Heightmap** the ground as a 16-bit
+PNG. **Planet** or Escape goes back. A region is built from the world, not
+saved with it: the same square of the same world always comes out the same.
+
+A region of a world with countries is **furnished**: villages stand on
+settled ground that is warm enough, away from the towns, named in the local
+language; fields lie around every town and village, as many as its people
+need, where the ground can be farmed; a track runs from each village to the
+nearest larger village, town or road; and where a road or a track crosses a
+river there is a bridge. Villages and tracks are **the planet's, not the
+square's**: each village sits on a lattice fixed to the planet and is decided
+by the world's own data and a hash of its place, so two regions of the same
+size that overlap hold the same villages, with the same names and people,
+and the same tracks between them. Click a town for its **street plan**: its
+walls, districts, market, harbour and bridges, laid out on the river, the
+coast and the roads that the region gives it and sized by its people and its
+wealth; the plan saves as an SVG. A region of a world whose history and
+chronicle have run **knows the past**: the chronicle's lost towns and fallen
+capitals lie in it as **ruins**, dashed rings on the map with the Sights
+switch, listed beside it and read out under the pointer with how many lived
+there and how long ago they left; each town in the list says when it was
+founded; and a street plan shows the **old town**, the blocks that stood
+within the town of its founding era, darker on older ground about the market,
+and gives a people of another language that lives in or beside the town a
+**quarter of its own**, named for it. The **Fields** switch shows the
+farmland on the terrain and the biomes; villages, tracks and bridges go with
+**Towns**. **Atlas page** saves the region as an SVG for print in the style
+picked beside it: parchment, ink, or a hex map whose hexes are a round number
+of km across (the smallest that puts at most 32 down the page), numbered
+column and row. With the hex map picked, **Hex key CSV** and **Hex key
+JSON** save a table of every numbered hex: terrain, relief, fields, country,
+river, road or track, bridge, settlement, sights, the ruin in it and the
+people of another language than the country's own that lives there. The open region is part of the link, so a shared link opens
+on it. **Keep** stores the square under a name with the recipe; the regional
+zoom's panel lists the kept regions (24 at most) and opens them again.
+
+The pencil button beside the ruler is the **Edit tool**. Click a town or a
+name to rename it, or click land to put a new capital or a new town there
+(up to 250 towns by hand; each is named in the language of its ground) or
+move the capital of the country you clicked. Every edit reruns the Countries stage at
+once, and the panel lists them, each with an undo. The edits are part of the
+recipe, so they travel in the link and the saved file. A new seed or a preset
+clears them; a pencil on the country card renames the country or its capital.
+
+On a tablet or a phone the planet stays on screen and the rest folds around it.
+The pipeline becomes a rail of numbered steps, down the side on a wide screen
+and along the bottom on an upright one. Tap a step to open its settings in a
+panel beside or under the planet; tap it again, or the ✕, to fold the panel
+away. Drag with one finger to turn the planet, pinch to zoom, and tap a spot to
+pin its readout (tap the pin or the readout to let it go); a tap on a country
+also opens its card. Where there is no room to keep the map key out, a button
+above the zoom buttons brings it up.
+
+**Save** downloads the full world (`.planet`, about 6 MB; drift frames
+optional), everything that was generated for it (`.world`, about 170 MB; see
+[The .world file](exports.md#the-world-file)) or the recipe (`.planet.json`, about
+1 KB). **Open…** reads all three. The same menu exports the world for use elsewhere: see
+[Taking the world elsewhere](exports.md#taking-the-world-elsewhere).
+
+## Seeing more of a world
+
+**Climate charts.** With a final climate, the readout under the pointer or the
+pin draws the twelve months there: rain as bars, temperature as a line, with
+the Köppen zone. A country's card shows the chart of its capital.
+
+**Flags.** Every country has a flag, drawn from the world's seed and the
+country's key (so renaming it keeps the flag): its colours, a layout and
+perhaps a charge (a star, a sun, a tree, a mountain, waves…) chosen by what
+its land is like. Countries of one culture share a family of layouts. The
+states of the past fly flags too, and a state that lasts to today flies its
+country's. Flags are on the card, in the Countries and History keys and,
+optionally, on atlas pages.
+
+**Colours and patterns.** Under Display, *Colours* switches to a palette safe
+for every kind of colour vision (Okabe–Ito for categories, blue to orange
+ramps for temperature and rain), and *Patterns* lays small glyphs over the
+category layers (pines on taiga, palms on rainforest, tufts on grassland, dots
+on desert, snowflakes on ice, waves on wetland, hatching and the like), so a
+class can be told by its shape as well as its colour. The key shows them.
+
+**Orbit.** *Eccentricity* (0 to 0.4, default 0) and *Perihelion* (the
+season of the closest approach, advanced) are Climate settings. The year is
+timed by Kepler's law: the planet moves faster near the star, so the seasons
+differ in length, and the light at perihelion is stronger. At 0 nothing
+changes.
+
+**Hazards and ecosystems** (the nature stage). The *Natural hazards* layer
+shows volcanoes (along active arcs beside trenches, over hotspots and in
+rifts), earthquakes (along converging and sliding plate edges), tropical
+cyclones (spreading from warm seas between 5° and 30°, fading inland) and
+floods (beside big rivers on low ground and on low coasts, more where the rain
+is seasonal). A place is drawn by its greatest risk from 0.4 up; the readout
+gives each risk. *Reefs, kelp and permafrost* shows coral reefs (shallow seas
+whose coldest month is 19 °C or more, away from muddy river mouths), kelp
+forests (shallow cool seas), mangroves (warm wet shores) and permafrost (mean
+year −2 °C or colder, without ice).
+
+**Trade** (the trade stage). Each country makes grain (from its habitable land
+and soil), timber (its forests), fish (its shallow coastal seas), ore, coal
+and salt (its deposits), and needs some of each for its people. Surpluses go
+to needs by a gravity model over the roads between capitals and the sea lanes,
+sea legs costing about a third of land ones. The *Trade* switch draws the
+busiest legs, coloured by the good they carry most of and wider for more; the
+card lists a country's exports, imports and main partners.
+
+**Trade and diplomacy feed each other.** The last stage works the trade out
+again as the diplomacy of today lets it run:
+
+- *Rivals trade less.* How readily two countries deal with each other
+  follows how they stand: rivals keep a fifth of what they would trade,
+  tense neighbours three fifths, friends 1.15 times and allies 1.3 times
+  what strangers would. The gravity model then shares every surplus out
+  again, so what a country does not sell its rival it sells someone else,
+  and the world trades about as much as before, differently.
+- *Goods go round.* A seller's goods do not cross the land of its rivals:
+  they take the cheapest way that keeps out of it, or none where there is
+  none. What it still sells a rival goes straight there.
+- *A disputed border closes its road.* Where one country claims land another
+  holds, or both want the same deposit, nothing is carried along the road
+  between their capitals. A sea lane between the two stays open.
+
+Wealth follows: a country its rivals shut out sells less, one that the
+detours now pass through earns the carrier's margin, and the market towns on
+a closed road lose their traffic. With the *Trade* switch on the closed roads
+are drawn broken, in red; a country's card has a **Trade barred** row with
+the rivals it trades little with and the roads closed to it, and over what;
+the Wealth key says how many pairs of rivals and closed roads the world has
+and what share of the goods goes a longer way round; and the gazetteer says
+the same for the world and for each country. On the small test world five
+pairs of rivals and eleven closed roads send 6% of the goods round, and the
+rivals' trade with each other falls to under a quarter.
+
+**Faiths** (the faiths stage, after the history). *First faiths* (1 to 8,
+default 3) are founded in the most populous seats of the first era, of
+different peoples where it can. Each era they spread from province to
+province, pulled by the faith of the state that holds a province and of its
+neighbours; with turmoil, states convert and faiths split in schisms
+("Reformed …", "Northern …", "… of Kel"). The *Religion* layer follows the
+history timeline; faith events join the era's events; the card gives a
+country's faith and its share.
+
+**Sculpt.** The brush button beside the measure tool opens the Sculpt panel.
+Drag on the planet to draw (hold Shift to turn it instead):
+
+- *Land* and *Sea* paint a sketch of where the continents go, on a 2° grid.
+  With a sketch, land is what was painted: the terrain is raised or lowered
+  to match it, the drawn coast eased over a few degrees and then roughened by
+  the usual detail, and the sea level fitted to the sketch's own land share
+  instead of land %. *Start from this world* copies the land on screen into
+  the sketch, to edit rather than draw from nothing; islands smaller than a
+  few cells blur away.
+- *Raise*, *Lower* and *Peaks* are strokes that lift or sink the ground along
+  their path by the height set (Peaks a broken crest of mountains), before
+  erosion wears them into real valleys and ridges.
+
+Both go into the recipe (the sketch as runs of a 180 × 90 grid, the strokes
+as JSON), so a sculpted world is still one link. Press Generate to grow the
+world from them; *Undo stroke* and the clear buttons take them back. The
+seed explorer sets the sketch aside, and picking a seed there drops it.
+
+**Seed explorer.** The grid button beside the dice looks at eight random
+seeds at a time with your other settings: the plates and drift at their own
+detail, so the continents are the ones Generate makes, and the surface at the
+coarsest level (about 55 km). Each comes as a small map with its land share,
+continents (a landmass of 1% of the globe or more), islands, inland seas and
+the share of its land 1,500 m or more above the sea before erosion. Filters
+narrow them (one continent, 2–3, 4 or more; few or many islands; with or
+without inland seas; gentle or rugged), and looking goes on until eight match
+or 48 were tried. *Generate this one* takes the seed; its drift is already
+cached.
+
+**Clouds.** The *Clouds* switch draws clouds over the globe and the map. The
+cover follows the rain of the month picked (or of the year): mostly cloud
+where much rain falls, a few wisps over deserts. The clouds are fractal noise
+carried along by the wind of the half-year, so they drift as you watch (held
+still with reduced motion), cast shadows offset away from the star, and hide
+the town lights on the night side. With Night on, the edge of the day glows
+warm, on the ground and in the air at the limb.
+
+## Shared links
+
+The recipe is the query string of the address (`/?seed=vesper&landPct=40`),
+so the server can read it. Links from before, with the recipe after a `#`,
+still open. For any address the page comes with Open Graph and Twitter tags:
+a title, a line about the planet, and a picture from `/api/preview.png`, which
+is what Discord, Slack and other chat apps show under a pasted link.
+
+**A link carries the view too.** Beside the seed and the settings, the
+address says what the page shows, in a `view` setting that no stage reads (so
+it never draws anything again): the layer, the clock's day and hour when the
+night side is on, the month on the scrubber, the era the history stands on,
+the card that is open (a country's, or a state's of the past) and the pinned
+spot. So you can send someone "this harbour at spring tide": turn on the
+night side, set the clock to the day and the hour, open the country's card
+for its tides, click the harbour and press **Copy link**; the status line
+says what the link will open on. The address follows what you do after a
+moment, and Copy link brings it up to date at once. The layer, the clock and
+the month are in place as soon as the page opens; the card, the era and the
+pin wait for their world to be there, as an open region does.
+
+`view` is a few short words joined by `_`, for example
+`view=Ltides_D12_T750_C3_P12.5x-33.25`:
+
+| Word | Says |
+| --- | --- |
+| `L` | the layer, by its id (`Ltides`, `Ldiplomacy`); left out for Terrain |
+| `D`, `T` | the clock: the day, the first being 1, and the time of day at longitude 0 in thousandths (`T750` is three quarters through the day). With them the night side is on |
+| `M` | the month, 1 to 12 |
+| `E` | the era of the history, the oldest being 0 |
+| `C` | the id of the country whose card is open |
+| `S` | with `E`: the state of that era whose card is open, by the number of its polity |
+| `P` | the pinned spot, longitude `x` latitude in degrees; a named place there gets its name back |
+
+A word that is not understood is left out, a view longer than 120 letters is
+none, and the server keeps only letters, digits, `.`, `-` and `_`. What the
+link does not carry: where the camera stands (it flies to the card or the
+pin), the globe or the flat map, the overlays that are switched on, and the
+tools that are out.
+
+The picture is an orthographic view centred on the middle of the land. The
+server generates the world for it when it is not cached: one picture at a
+time, at most eight waiting (more get a 503), and none that takes over a
+minute. A finished picture is kept with the world's cache entry and served
+with a one-day cache header.
+
+Chat apps fetch the picture from their own servers, so the site must be
+reachable from the internet, and the tags must carry its public address.
+Behind a proxy that sets `X-Forwarded-Proto` and passes `Host` this works by
+itself; otherwise start the server with `-public-url`.

@@ -127,7 +127,7 @@ func TestCountryFactsAndRoutes(t *testing.T) {
 func TestALinkShowsItsPlanet(t *testing.T) {
 	runner := pipeline.NewRunner(stages.New(), pipeline.NewCache(2<<30), 2, nil)
 	static := fstest.MapFS{
-		"index.html":    {Data: []byte("<!doctype html>\n<html><head>\n<title>Planet generator</title>\n</head><body><div id=\"app\"></div></body></html>\n")},
+		"index.html":    {Data: []byte("<!doctype html>\n<html><head>\n<title>Atlas Engine</title>\n</head><body><div id=\"app\"></div></body></html>\n")},
 		"assets/app.js": {Data: []byte("console.log('planet')")},
 	}
 	s := api.New(runner, static, nil)
@@ -141,7 +141,7 @@ func TestALinkShowsItsPlanet(t *testing.T) {
 	if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("page: %d %s", r.StatusCode, r.Header.Get("Content-Type"))
 	}
-	if strings.Contains(text, "<script>x") || !strings.Contains(text, "&#34;&gt;&lt;script&gt;x · Planet generator") {
+	if strings.Contains(text, "<script>x") || !strings.Contains(text, "&#34;&gt;&lt;script&gt;x · Atlas Engine") {
 		t.Fatalf("the seed is not escaped:\n%s", text)
 	}
 	picture := ts.URL + "/api/preview.png?" + recipe
@@ -199,7 +199,7 @@ func TestALinkShowsItsPlanet(t *testing.T) {
 	buf.ReadFrom(resp.Body)
 	resp.Body.Close()
 	secure := "https" + strings.TrimPrefix(ts.URL, "http")
-	if !strings.Contains(buf.String(), `content="`+secure+`/api/preview.png">`) || !strings.Contains(buf.String(), "terra · Planet generator") {
+	if !strings.Contains(buf.String(), `content="`+secure+`/api/preview.png">`) || !strings.Contains(buf.String(), "terra · Atlas Engine") {
 		t.Fatalf("the bare page behind a proxy:\n%s", buf.String())
 	}
 	s.PublicURL = "https://planet.example.org/"
