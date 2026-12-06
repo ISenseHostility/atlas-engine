@@ -1090,7 +1090,8 @@ export const api = {
   gazetteerURL: (key: string, format: 'html' | 'md', notes = '') => `/api/export/gazetteer?key=${key}&format=${format}${notesQuery(notes)}`,
   layerURL: (key: string, layer: string, size: number) => `/api/stages/${key}/layers/${layer}?size=${size}`,
   frameURL: (key: string, n: number, layer: string) => `/api/stages/${key}/frames/${n}?layer=${layer}`,
-  exportURL: (key: string, kind: 'full' | 'recipe', frames: boolean, notes = '') =>
+  /** The world as a file: the .planet save, the recipe, or the .world of everything generated. */
+  exportURL: (key: string, kind: 'full' | 'recipe' | 'world', frames: boolean, notes = '') =>
     `/api/export?key=${key}&kind=${kind}${frames ? '&frames=1' : ''}${notesQuery(notes)}`,
   defaultBiomeTable: () => fetch('/api/biomes/default').then((r) => r.text()),
   habitabilitySettings: () => fetch('/api/habitability/default').then((r) => r.text()),
@@ -1114,9 +1115,9 @@ export const api = {
   regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>
     fetch(`/api/regions/${id}/probe?x=${x}&y=${y}`, { signal }).then((r) => unwrap<RegionProbe>(r)),
 
-  importFile(file: File): Promise<ImportResult> {
+  importFile(file: Blob, name: string): Promise<ImportResult> {
     const form = new FormData();
-    form.append('file', file);
+    form.append('file', file, name);
     return fetch('/api/import', { method: 'POST', body: form }).then((r) => unwrap<ImportResult>(r));
   },
 

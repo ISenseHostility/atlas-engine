@@ -223,8 +223,9 @@ also opens its card. Where there is no room to keep the map key out, a button
 above the zoom buttons brings it up.
 
 **Save** downloads the full world (`.planet`, about 6 MB; drift frames
-optional) or the recipe (`.planet.json`, about 1 KB). **Open…** reads either.
-The same menu exports the world for use elsewhere: see
+optional), everything that was generated for it (`.world`, about 170 MB; see
+[The .world file](#the-world-file)) or the recipe (`.planet.json`, about
+1 KB). **Open…** reads all three. The same menu exports the world for use elsewhere: see
 [Taking the world elsewhere](#taking-the-world-elsewhere).
 
 ## Layout
@@ -245,7 +246,7 @@ backend/
     world           the data each stage produces
     render          fields → equirectangular PNG layers, normals, frames, preview, heightmap, the link picture
     export          the finished map as GeoJSON and SVG, the atlas pages (parchment, ink and hex) and the key to the hex page
-    planetfile      .planet ZIP and recipe, with validation
+    planetfile      .planet ZIP and recipe, with validation, and the .world ZIP of every stage's output
     region          the regional zoom: a square of the world on a fine raster, its erosion, water, climate, biomes, sights and pictures, its villages and tracks from a lattice fixed to the planet, its fields and bridges, its towns' street plans, its atlas pages and the key to its hexes
     api             HTTP handlers, the WebSocket progress stream, link pictures and page tags
     web             the embedded frontend build (build tag `embed`)
@@ -253,7 +254,7 @@ backend/
 frontend/src/
   main.ts           starts the page: asks the server what it can do, makes the parts under app/, paints the first world
   app               the page, a part to a file: what the parts share (app.ts), the picture and its overlays (scene), what each layer draws (layers) and its loading (display), the readout (probe), clicks, places and the search, the five tools (tools/), runs on the server (run), the controls, the top bar, the Save menu, the keys and the view in the link (link)
-  api               REST + WebSocket client, 16-bit PNG decoder
+  api               REST + WebSocket client, 16-bit PNG decoder, the .planet inside a .world file
   shaders           shading.glsl (shared), projections.glsl, globe.vert/frag, map.frag
   globe map2d       the two views
   overlays          rivers, roads, sea lanes, wind/current arrows and particles, plate arrows, capital and city rings, name labels, the measured lines, the region square
@@ -363,13 +364,13 @@ takes about 7 seconds; the 200 Myr drift is about 2.5 of those.
 | GET | `/api/stages/{key}/flags/{id}.svg?w=120` | the flag of a country (countries key) or of a state of the past (history key) |
 | POST | `/api/explore` | the seed explorer: a recipe worked out coarsely through its sea level; answers a 320 × 160 thumbnail and the count of continents, islands and inland seas, the land share and the share of upland |
 | GET | `/api/preview.png?seed=…&landPct=…` | the planet of a recipe seen from space, 1200×630, for link previews. Generates the world if it has to |
-| GET | `/api/export?key=…&kind=full\|recipe&frames=1` | download |
+| GET | `/api/export?key=…&kind=full\|recipe\|world&frames=1&notes=…` | download: the `.planet` save, the recipe, or the [`.world` file](#the-world-file) of everything generated up to the stage the key names (409 before erosion). A `.world` always has every drift frame, and is streamed |
 | GET | `/api/export/heightmap?key=…&size=4096` | 16-bit PNG heightmap; size is 2048, 4096 or 8192 |
 | GET | `/api/export/vector?key=…&format=svg\|geojson` | the map as a drawing or as map data |
 | GET | `/api/export/atlas?key=…&style=parchment\|ink\|hex\|diplomacy\|languages\|swing&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40&title=…&flags=1` | a printable page as an SVG sized in mm; see [Atlas print](#atlas-print). Every argument but the key is optional. The thematic styles answer 409 for a world that cannot have what they draw |
 | GET | `/api/export/hexkey?key=…&format=csv\|json&paper=a3&orient=auto&bbox=w,s,e,n&hexes=40` | the key to the hex atlas page drawn with the same arguments: a row for every numbered hex, with its middle, terrain, country, river, road, town, sights, ruin and minority |
 | GET | `/api/export/gazetteer?key=…&format=html\|md&notes=…` | the world as a book of its countries; see [Gazetteer](#gazetteer). `notes` gives the notes to print, as the recipe holds them; without it the ones the world was drawn with are printed |
-| POST | `/api/import` | multipart upload of a `.planet` or recipe |
+| POST | `/api/import` | multipart upload of a `.planet`, a `.world` or a recipe. Of a `.world` only the `.planet` inside is read; the app sends just that part |
 | GET | `/api/biomes/default` | the biome table in use |
 | GET | `/api/habitability/default` | the habitability curves file in use |
 | POST | `/api/regions` | work out a region: `{key, lon, lat, sizeKm, size}` with any stage key of a world run through its biomes. Answers its id, frame, corners, rivers, towns (each with its founding and its peak where the chronicle is written), roads, lanes, sights, ruins, labels, villages, tracks, bridges, biome table and stats; `history` says whether the region could read the history and the chronicle. The last four regions are kept; they are built one at a time, and 503 means the line is full |
@@ -1000,7 +1001,7 @@ today and writes what the other stages leave out:
 
 ## Taking the world elsewhere
 
-The Save menu has seven exports besides the `.planet` file:
+The Save menu has eight exports besides the `.planet` file:
 
 | Export | What you get |
 | --- | --- |
@@ -1010,6 +1011,7 @@ The Save menu has seven exports besides the `.planet` file:
 | Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `land`, `lake`, `country`, `coast`, `lakeshore`, `border`, `river`, `road`, `sealane`, `capital`, `city`, `port`, `place` (a named piece of geography, with its `type`), `nameline` (the line a river's or range's name follows), `sight` (with its `type` and `note`) or `deposit` (with its `type`, ore, coal or salt, and its `note`) |
 | Atlas print | A page to print or hang up: a parchment, ink or hex-grid map, or one coloured by diplomacy, languages or the daily swing, on a sheet from A4 to A0, as SVG or PNG. See [Atlas print](#atlas-print) |
 | Gazetteer | One HTML page, or Markdown, describing every country. See [Gazetteer](#gazetteer) |
+| Everything | A `.world` file: all of the above but the picture and the atlas pages, and with them every array, table and text of every stage. See [The .world file](#the-world-file) |
 
 In the GeoJSON, land, lakes and countries are `MultiPolygon`s, ready to fill
 in a GIS: outer rings anticlockwise and holes clockwise, as RFC 7946 asks.
@@ -1017,6 +1019,41 @@ They are cut at the antimeridian, and a polygon around a pole runs along the
 map's edge to ±90°. A country carries its name, area, population and language
 as properties. The coast, lakeshores and borders are also given as lines. No
 line crosses the antimeridian; one that would is cut there.
+
+### The .world file
+
+**Everything** in the Save menu downloads one ZIP archive with all that was
+generated for the world, for taking it apart in other software. With the
+usual settings it is about 170 MB, most of it the climate's twelve months.
+
+| In it | What it is |
+| --- | --- |
+| `manifest.json` | The index: seed, settings, the stages with their cache keys, every array (`fields`: name, file, dtype, length, grid level), the drift frames and the documents |
+| `README.txt` | The layout of the file, for whoever unzips it |
+| `<stage>/<field>.bin` | Every array of every stage, raw and little-endian: `climate/tempMonth.0.bin` … `.11.bin`, `countries/country.bin`, `history/province.bin`, `nature/tide.bin`: about a hundred in all. Both passes of the climate and of the trade are there, as `climate1` and `trade1` |
+| `<stage>/data.json` | Everything else a stage made: the plate table, rivers, the country table, cities, roads, sea lanes, languages and their words, every era of the history with who held which province and what happened, the rulers and their deeds, lost towns, faiths step by step, the chronicle's lineages, disasters, ruins, diplomacy and dialects, the trade's flows and market towns |
+| `grid/<level>/` | Where the cells lie: `lonlat.bin` (degrees), `neighbors.bin` (six to a cell, −1 for the sixth of a pentagon) and `area.bin` (steradians), for the tectonic and the surface grid |
+| `frames/NNNN.bin` | Every drift frame, as in a `.planet` with frames |
+| `texts/` | The gazetteer as HTML and as Markdown, and `history.md`: what happened era by era, every state that ever was with its rulers, and the towns that are gone |
+| `maps/` | The heightmap (4096 wide), the map drawing and the map data |
+| `flags/` | The flag of every country, and of every state of the past, as SVG |
+| `recipe.planet.json`, `preview.png` | The recipe on its own, and a small picture |
+
+The JSON spells things as the API does, and adds what the API leaves out:
+the cell a town, a sight or a deposit stands on (`cell`, an index into the
+arrays of that stage's grid), a plate's axis and rate, the people of each
+province in each era. Only what a solver keeps for its own use is left out
+(the ocean currents' basis functions, rebuilt from the coastline whenever
+they are wanted).
+
+A world generated only part of the way gives a `.world` of that part:
+through biomes, say, with no countries and no texts. It needs the terrain
+(through erosion) at least.
+
+A `.world` file opens again like a `.planet`, of which it is a superset: the
+terrain and the drift frames are read from it and the rest is worked out
+again from the settings. The app sends the server only that part of the
+file, about 13 MB of the 170, so the upload limit is no obstacle.
 
 ### Atlas print
 

@@ -28,12 +28,28 @@ func (s *Server) exportGazetteer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	g, ok := gazetteerOf(p, need)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
+		return
+	}
+	if format == "md" {
+		attach(w, "text/markdown; charset=utf-8", fileStem(p.Seed)+"-gazetteer.md", export.GazetteerMarkdown(g))
+		return
+	}
+	attach(w, "text/html; charset=utf-8", fileStem(p.Seed)+"-gazetteer.html", export.GazetteerHTML(g))
+}
+
+// gazetteerOf writes the whole book of a world: its countries, and the
+// chapters the rest of it adds. need hands it a stage's output, or nil for
+// one the world does not have; false when the countries, the biomes or the
+// terrain are among those.
+func gazetteerOf(p pipeline.Params, need func(stage string) pipeline.Output) (export.Gazetteer, bool) {
 	co, _ := need("countries").(*world.Countries)
 	bi, _ := need("biomes").(*world.Biomes)
 	er, _ := need("erosion").(*world.Erosion)
 	if co == nil || bi == nil || er == nil {
-		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
-		return
+		return export.Gazetteer{}, false
 	}
 	// The rest is told where it is there.
 	cl, _ := need("climate").(*world.Climate)
@@ -51,11 +67,7 @@ func (s *Server) exportGazetteer(w http.ResponseWriter, r *http.Request) {
 	if s := notesSection(pipeline.ParseNotes(p.Notes), co); len(s.Lines) > 0 {
 		g.Sections = append(g.Sections, s)
 	}
-	if format == "md" {
-		attach(w, "text/markdown; charset=utf-8", fileStem(p.Seed)+"-gazetteer.md", export.GazetteerMarkdown(g))
-		return
-	}
-	attach(w, "text/html; charset=utf-8", fileStem(p.Seed)+"-gazetteer.html", export.GazetteerHTML(g))
+	return g, true
 }
 
 func pctText(v float64) string {
