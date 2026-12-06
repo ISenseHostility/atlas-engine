@@ -56,6 +56,8 @@ type Server struct {
 	render singleflight.Group
 
 	importing chan struct{}
+	// A .world file is written one at a time too.
+	worlds chan struct{}
 	// Link pictures are drawn one world at a time, with a short line behind it.
 	picturing chan struct{}
 	pictures  atomic.Int32
@@ -83,7 +85,7 @@ func New(runner *pipeline.Runner, static fs.FS, logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
-	return &Server{runner: runner, static: static, log: logger, MaxUpload: 100 << 20, importing: make(chan struct{}, 1),
+	return &Server{runner: runner, static: static, log: logger, MaxUpload: 100 << 20, importing: make(chan struct{}, 1), worlds: make(chan struct{}, 1),
 		picturing: make(chan struct{}, 1), exploring: make(chan struct{}, 1), PictureTimeout: time.Minute, regions: newRegions()}
 }
 
@@ -639,8 +641,8 @@ func fileStem(seed string) string {
 	return stem
 }
 
-// export downloads the world a stage key belongs to: the full .planet save
-// or the JSON recipe.
+// export downloads the world a stage key belongs to: the full .planet save,
+// the JSON recipe, or the .world file of everything generated.
 func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	e, ok := s.runner.Cache().Get(q.Get("key"))
@@ -657,6 +659,10 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+stem+`.planet.json"`)
 		w.Write(planetfile.WriteRecipe(plain))
+		return
+	}
+	if q.Get("kind") == "world" {
+		s.exportWorld(w, r, e.Stage, p)
 		return
 	}
 	keys := s.runner.Pipeline().Keys(p)
@@ -764,24 +770,33 @@ func (s *Server) exportHeightmap(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
 		return
 	}
-	key := s.runner.Pipeline().Keys(p)["erosion"]
-	name := fmt.Sprintf("heightmap@%d", size)
-	png, cached := s.runner.Cache().Layer(key, name)
-	if !cached {
-		v, err, _ := s.render.Do(key+"/"+name, func() (any, error) {
-			png, err := render.Heightmap(er.Level, er.Elevation, er.SeaLevel, size)
-			if err == nil {
-				s.runner.Cache().PutLayer(key, name, png)
-			}
-			return png, err
-		})
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		png = v.([]byte)
+	png, err := s.heightmap(p, er, size)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	attach(w, "image/png", fmt.Sprintf("%s-heightmap-%d.png", fileStem(p.Seed), size), png)
+}
+
+// heightmap is a world's terrain as a 16-bit PNG of the given width, kept
+// with the erosion it was drawn from.
+func (s *Server) heightmap(p pipeline.Params, er *world.Erosion, size int) ([]byte, error) {
+	key := s.runner.Pipeline().Keys(p)["erosion"]
+	name := fmt.Sprintf("heightmap@%d", size)
+	if png, cached := s.runner.Cache().Layer(key, name); cached {
+		return png, nil
+	}
+	v, err, _ := s.render.Do(key+"/"+name, func() (any, error) {
+		png, err := render.Heightmap(er.Level, er.Elevation, er.SeaLevel, size)
+		if err == nil {
+			s.runner.Cache().PutLayer(key, name, png)
+		}
+		return png, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]byte), nil
 }
 
 // exportVector downloads the finished map as lines and points: GeoJSON for
@@ -899,9 +914,10 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 	attach(w, "image/svg+xml", fmt.Sprintf("%s-%s-%s.svg", fileStem(p.Seed), style, paper), svg)
 }
 
-// importFile accepts a .planet save or a .planet.json recipe. A full save
-// puts the stored drift, surface and erosion outputs straight into the cache
-// under keys recomputed from the stored params; the cheap stages then rerun.
+// importFile accepts a .planet save, a .world file or a .planet.json recipe.
+// A full save puts the stored drift, surface and erosion outputs straight
+// into the cache under keys recomputed from the stored params; the cheap
+// stages then rerun. A .world file opens as the .planet inside it.
 func (s *Server) importFile(w http.ResponseWriter, r *http.Request) {
 	// An import holds the whole file and its arrays in memory, so only one
 	// runs at a time; the rest wait their turn.

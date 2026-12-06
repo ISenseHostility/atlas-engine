@@ -1,6 +1,7 @@
-// Package planetfile reads and writes the two downloads: the full `.planet`
-// save (a ZIP with manifest.json plus raw little-endian arrays) and the tiny
-// `.planet.json` recipe.
+// Package planetfile reads and writes the downloads: the full `.planet` save
+// (a ZIP with manifest.json plus raw little-endian arrays), the `.world` file
+// that holds everything generated beside it, and the tiny `.planet.json`
+// recipe.
 package planetfile
 
 import (
@@ -47,6 +48,12 @@ type Field struct {
 	Dtype  string `json:"dtype"`
 	Length int    `json:"length"`
 	File   string `json:"file"`
+	// A .world file says more: the stage the array is of, the grid level it
+	// has a value for every cell of (0 for an array that runs over something
+	// else), and how many values make one entry when that is more than one.
+	Stage      string `json:"stage,omitempty"`
+	Level      int    `json:"level,omitempty"`
+	Components int    `json:"components,omitempty"`
 }
 
 type PlateRow struct {
@@ -81,6 +88,9 @@ type Manifest struct {
 	Plates        []PlateRow        `json:"plates"`
 	Fields        []Field           `json:"fields"`
 	Frames        []FrameRow        `json:"frames,omitempty"`
+	// Only in a .world file: every stage stored, and the finished documents.
+	Stages []StageRow `json:"stages,omitempty"`
+	Files  []FileRow  `json:"files,omitempty"`
 }
 
 var dtypeSize = map[string]int{"uint8": 1, "uint16": 2, "float32": 4}
@@ -101,12 +111,12 @@ var frameName = regexp.MustCompile(`^frames/\d{4}\.bin$`)
 
 func vec(v geo.Vec3) [3]float64 { return [3]float64{v.X, v.Y, v.Z} }
 
-// Write stores a world as a .planet ZIP.
-func Write(w io.Writer, wd *World, keys map[string]string, withFrames bool) error {
+// newManifest fills in what the manifest of either kind of file says about
+// its world; the fields and the frames are the caller's.
+func newManifest(format string, wd *World, keys map[string]string) Manifest {
 	d := wd.Drift
-	nt, ns := len(d.Plate), len(wd.Surface.Elevation)
 	man := Manifest{
-		Format: "planet", FormatVersion: FormatVersion, Engine: EngineVersion, Arch: runtime.GOARCH,
+		Format: format, FormatVersion: FormatVersion, Engine: EngineVersion, Arch: runtime.GOARCH,
 		Seed: wd.Params.Seed, Params: wd.Params, Keys: keys,
 		TectonicLevel: d.Level, SurfaceLevel: wd.Surface.Level,
 		SeaLevel: wd.SeaLevel, DriftSeaLevel: d.SeaLevel, DriftStats: d.Stats,
@@ -115,6 +125,19 @@ func Write(w io.Writer, wd *World, keys map[string]string, withFrames bool) erro
 		man.Plates = append(man.Plates, PlateRow{ID: p.ID, Continental: p.Continental, Alive: p.Alive, Cells: p.Cells,
 			Axis: vec(p.Axis), Rate: p.Rate, Centroid: vec(p.Centroid)})
 	}
+	return man
+}
+
+// frameBytes is a drift frame as a file stores it: elevation, plate, crust.
+func frameBytes(f *world.Frame) []byte {
+	return append(append(world.I16Bytes(f.Elevation), world.U16Bytes(f.Plate)...), f.Crust...)
+}
+
+// Write stores a world as a .planet ZIP.
+func Write(w io.Writer, wd *World, keys map[string]string, withFrames bool) error {
+	d := wd.Drift
+	nt, ns := len(d.Plate), len(wd.Surface.Elevation)
+	man := newManifest("planet", wd, keys)
 	data := map[string][]byte{
 		"drift/plate.bin":       world.U16Bytes(d.Plate),
 		"drift/crust.bin":       d.Crust,
@@ -160,9 +183,7 @@ func Write(w io.Writer, wd *World, keys map[string]string, withFrames bool) erro
 		}
 	}
 	for i, row := range man.Frames {
-		f := d.Frames[i]
-		b := append(append(world.I16Bytes(f.Elevation), world.U16Bytes(f.Plate)...), f.Crust...)
-		if err := put(row.File, b); err != nil {
+		if err := put(row.File, frameBytes(d.Frames[i])); err != nil {
 			return err
 		}
 	}
@@ -194,19 +215,25 @@ func readEntry(f *zip.File, want int64) ([]byte, error) {
 
 // Read loads and validates a .planet file: known format version, only the
 // expected paths, every array exactly as long as its grid level demands.
+//
+// It reads a .world file too, as the .planet inside it: the same entries
+// under the same names, checked the same way. What else a .world holds is
+// not opened, so it costs nothing and can do no harm.
 func Read(r io.ReaderAt, size int64) (*World, *Manifest, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, nil, fmt.Errorf("not a .planet file: %w", err)
 	}
 	files := map[string]*zip.File{}
+	var stray []string
 	for _, f := range zr.File {
 		ok := f.Name == "manifest.json" || f.Name == "preview.png" || frameName.MatchString(f.Name)
 		for _, l := range layout {
 			ok = ok || f.Name == l.file
 		}
 		if !ok {
-			return nil, nil, fmt.Errorf("unexpected entry %q", f.Name)
+			stray = append(stray, f.Name)
+			continue
 		}
 		if _, dup := files[f.Name]; dup {
 			return nil, nil, fmt.Errorf("duplicate entry %q", f.Name)
@@ -230,8 +257,11 @@ func Read(r io.ReaderAt, size int64) (*World, *Manifest, error) {
 	if err := json.Unmarshal(mj, &man); err != nil {
 		return nil, nil, fmt.Errorf("manifest.json: %w", err)
 	}
-	if man.Format != "planet" || man.FormatVersion != FormatVersion {
+	if (man.Format != "planet" && man.Format != WorldFormat) || man.FormatVersion != FormatVersion {
 		return nil, nil, fmt.Errorf("unsupported file format %q version %d (this server reads version %d)", man.Format, man.FormatVersion, FormatVersion)
+	}
+	if man.Format == "planet" && len(stray) > 0 {
+		return nil, nil, fmt.Errorf("unexpected entry %q", stray[0])
 	}
 	if man.TectonicLevel < 1 || man.TectonicLevel > 7 || man.SurfaceLevel < man.TectonicLevel || man.SurfaceLevel > grid.MaxLevel {
 		return nil, nil, fmt.Errorf("grid levels %d/%d are out of range", man.TectonicLevel, man.SurfaceLevel)

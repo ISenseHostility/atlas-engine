@@ -39,6 +39,7 @@
             <div id="save-menu" class="menu" role="menu" hidden>
               <button type="button" role="menuitem" data-save="full"><b>World</b><small>.planet, about 6 MB. Opens exactly as it is now.</small></button>
               <button type="button" role="menuitem" data-save="full-frames"><b>World with drift frames</b><small>.planet, larger. Keeps the timeline too.</small></button>
+              <button type="button" role="menuitem" data-save="world"><b>Everything</b><small>.world, about 170 MB. Every stage's data, all drift frames, the history, the gazetteer, maps and flags, in one ZIP.</small></button>
               <button type="button" role="menuitem" data-save="recipe"><b>Recipe</b><small>.planet.json, about 1 KB. Seed and settings only.</small></button>
               <p class="menu-heading">For use elsewhere</p>
               <button type="button" role="menuitem" data-save="picture"><b>Picture of this view</b><small>.png of the planet as it is drawn now, with its names.</small></button>
@@ -99,7 +100,7 @@
 
       <aside id="settings" aria-label="Settings"></aside>
     </div>
-    <input id="file" type="file" accept=".planet,.json,application/zip,application/json" hidden>
+    <input id="file" type="file" accept=".planet,.world,.json,application/zip,application/json" hidden>
     <input id="biome-file" type="file" accept=".json,application/json" hidden>
     <script type="module" src="/src/main.ts"></script>
   </body>

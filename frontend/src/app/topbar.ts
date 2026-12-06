@@ -1,4 +1,5 @@
 import { api } from '../api/client';
+import { planetInside } from '../api/worldfile';
 import { applyPreset, decodeRecipe, presetOf, recipeURL } from '../state';
 import { h } from '../ui/controls';
 import { createSeedExplorer } from '../ui/explorer';
@@ -115,7 +116,8 @@ export function setupTopBar(app: App): void {
     if (!file || state.job) return;
     setStatus(`Opening ${file.name}…`);
     try {
-      const result = await api.importFile(file);
+      // Of a .world only the .planet inside is read, so only that is sent.
+      const result = await api.importFile(await planetInside(file), file.name);
       for (const key of Object.keys(defaults)) {
         const v = result.params[key];
         if (typeof v === typeof defaults[key]) params[key] = v as string | number;

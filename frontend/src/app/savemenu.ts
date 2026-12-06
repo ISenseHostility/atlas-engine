@@ -34,7 +34,7 @@ export function setupSaveMenu(app: App): void {
     }
   }
 
-  // Save menu: the whole world, with or without the drift frames, or just the recipe.
+  // Save menu: the whole world, with or without the drift frames, everything generated for it, or just the recipe.
   const saveMenu = el<HTMLDivElement>('save-menu');
   const saveItems = [...saveMenu.querySelectorAll<HTMLButtonElement>('[data-save]')];
   const saving = attachMenu(el<HTMLButtonElement>('save'), saveMenu);
@@ -119,9 +119,21 @@ export function setupSaveMenu(app: App): void {
         setStatus(what === 'heightmap' ? `Rendering the heightmap, ${size} × ${size / 2}…` : 'Drawing the map…', 'info', 6);
         return;
       }
-      const kind = what === 'recipe' ? 'recipe' : 'full';
-      if (!stage || (kind === 'full' && !manifest('erosion'))) {
+      const kind = what === 'recipe' ? 'recipe' : what === 'world' ? 'world' : 'full';
+      if (!stage || (kind !== 'recipe' && !manifest('erosion'))) {
         setStatus('There is no finished world to save yet. Press Generate first.');
+        return;
+      }
+      if (kind === 'world') {
+        // Everything generated so far, up to the last stage that is there.
+        download(api.exportURL(world.keys[stage], 'world', false, String(app.params.notes ?? '')));
+        setStatus(
+          manifest(schema.final)
+            ? 'Gathering everything into one file. It is large: the download takes a moment to start…'
+            : `Gathering everything generated so far, through ${stage}. Generate the world to the end for its countries and history too.`,
+          'info',
+          10,
+        );
         return;
       }
       download(api.exportURL(world.keys[stage], kind, what === 'full-frames', String(app.params.notes ?? '')));
