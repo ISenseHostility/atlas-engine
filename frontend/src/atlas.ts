@@ -40,6 +40,18 @@ export interface AtlasOptions {
   title: string;
   /** Each country's flag over its name. */
   flags?: boolean;
+  /**
+   * The world of another time: the number of an era of the history, the
+   * oldest being 0, or 'all' for a page of every era and one of today, in a
+   * ZIP. null or missing for today. The thematic looks are of today only.
+   */
+  era?: number | 'all' | null;
+}
+
+/** The era a page is asked in, as the server is told: none for today and for the looks that have no past. */
+export function atlasEra(o: AtlasOptions): number | 'all' | null {
+  if (o.era == null || isThematic(o.style)) return null;
+  return o.era === 'all' ? 'all' : Number.isInteger(o.era) && o.era >= 0 ? o.era : null;
 }
 
 export const HEXES_MIN = 8;
@@ -55,11 +67,14 @@ export function atlasURL(key: string, o: AtlasOptions): string {
   const title = o.title.trim();
   if (title) q.set('title', title);
   if (o.flags) q.set('flags', '1');
+  const era = atlasEra(o);
+  if (era !== null) q.set('era', String(era));
   return `/api/export/atlas?${q}`;
 }
 
 /** A hex key comes as a table for a spreadsheet or as JSON for a tool. */
-export type HexKeyFormat = 'csv' | 'json';
+/** The key as a table or as data, or as md the booklet of each hex's encounters and rumours. */
+export type HexKeyFormat = 'csv' | 'json' | 'md';
 
 /**
  * The address of the key to a hex atlas page: a row for every hex the page
@@ -76,7 +91,9 @@ export function hexKeyURL(key: string, o: AtlasOptions, format: HexKeyFormat): s
 /** The file a page saves as, like the server names it. */
 export function atlasFileName(seed: string, o: AtlasOptions, format: AtlasFormat): string {
   const stem = seed.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'world';
-  return `${stem}-${o.style}-${o.paper}${format === 'svg' ? '.svg' : `-${format}dpi.png`}`;
+  const era = atlasEra(o);
+  if (era === 'all') return `${stem}-${o.style}-${o.paper}-eras.zip`;
+  return `${stem}-${o.style}-${o.paper}${era === null ? '' : `-era${era}`}${format === 'svg' ? '.svg' : `-${format}dpi.png`}`;
 }
 
 const DEG = 180 / Math.PI;

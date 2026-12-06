@@ -1,8 +1,10 @@
 package api_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"net/http"
+	"strings"
 	"testing"
 
 	"planet/internal/stages/stagetest"
@@ -63,5 +65,36 @@ func TestHistoryManifestAndEraLayers(t *testing.T) {
 	}
 	if r, _ := get(t, ts.URL+"/api/stages/"+keys["history"]+"/layers/era11?size=256"); r.StatusCode != 404 {
 		t.Fatalf("an era past the last: %d", r.StatusCode)
+	}
+
+	// The atlas of the past: a page of one era, which says when it shows the world.
+	atlas := ts.URL + "/api/export/atlas?paper=a4&key=" + keys["history"]
+	r, page := get(t, atlas+"&era=0&flags=1")
+	if r.StatusCode != 200 || !strings.Contains(r.Header.Get("Content-Disposition"), "terra-parchment-a4-era0.svg") || !bytes.Contains(page, []byte("500 years ago")) {
+		t.Fatalf("the page of era 0: %d, %q", r.StatusCode, r.Header.Get("Content-Disposition"))
+	}
+	if bytes.Contains(page, []byte(`id="roads"`)) {
+		t.Error("the page of era 0 has roads")
+	}
+	// And every era in one ZIP, the oldest first and the map of today last.
+	r, zipped := get(t, atlas+"&style=ink&era=all")
+	if r.StatusCode != 200 || !strings.Contains(r.Header.Get("Content-Disposition"), "terra-ink-a4-eras.zip") {
+		t.Fatalf("the pages of every era: %d, %q", r.StatusCode, r.Header.Get("Content-Disposition"))
+	}
+	zr, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(zr.File) != 11 || zr.File[0].Name != "01-500-years-ago.svg" || zr.File[9].Name != "10-50-years-ago.svg" || zr.File[10].Name != "11-today.svg" {
+		var names []string
+		for _, f := range zr.File {
+			names = append(names, f.Name)
+		}
+		t.Fatalf("the ZIP holds %v", names)
+	}
+	for _, bad := range []string{"&era=10", "&era=-1", "&era=old", "&era=0&style=diplomacy", "&era=all&style=swing"} {
+		if r, _ := get(t, atlas+bad); r.StatusCode != 400 {
+			t.Errorf("atlas%s answered %d", bad, r.StatusCode)
+		}
 	}
 }

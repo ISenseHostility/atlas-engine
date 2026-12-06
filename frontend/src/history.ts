@@ -6,6 +6,7 @@ import type { CityRow, CountryRow, HistoryData, Reign } from './api/client';
 import { COUNTRY_UNCLAIMED, countryColor, formatPeople, listNames } from './countries';
 import type { TimelineEvent } from './ui/timeline';
 import { formatWhole } from './ui/probe';
+import { areaText } from './units';
 
 type RGB = [number, number, number];
 
@@ -111,7 +112,7 @@ export function eraReadout(history: HistoryData, era: number, id: number): strin
   const polity = s && history.polities[s.polity - 1];
   if (!s || !polity) return null;
   const seat = history.provinces[s.capital];
-  return [polity.name, `${formatWhole(s.areaKm2)} km²`, seat ? `seat ${seat.name}` : '', s.ruler ?? '', lifespan(history, polity.from, polity.to)].filter(Boolean).join(' · ');
+  return [polity.name, areaText(s.areaKm2), seat ? `seat ${seat.name}` : '', s.ruler ?? '', lifespan(history, polity.from, polity.to)].filter(Boolean).join(' · ');
 }
 
 /** "Queen Ysa III" and "House of Velm · the 34th ruler": the card's row for who rules a country today. Null from a server that names no rulers. */

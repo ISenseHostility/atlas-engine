@@ -1,6 +1,7 @@
 // The moons and the calendar: how the planet's people count time, and how
 // high its tides run. Free of rendering, so it can be tested.
 
+import { metresText } from './units';
 import type { Calendar } from './api/client';
 import { listNames } from './countries';
 
@@ -21,7 +22,7 @@ export function tideWord(tide: number): string {
 }
 
 /** "4.2 m": a tidal range, from low water to high. */
-export const tideText = (metres: number): string => `${metres >= 10 ? metres.toFixed(0) : metres.toFixed(1)} m`;
+export const tideText = (metres: number): string => metresText(metres, true);
 
 /** The calendar in a few plain lines: the day and the year, the moons, the months, the tides. */
 export function calendarLines(c: Calendar): string[] {

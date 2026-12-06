@@ -3,8 +3,9 @@
 // to save the drawing.
 
 import type { TownPlan } from '../api/client';
-import { metres, planHeading, planKey, townPlanSVG } from '../townplan';
+import { planHeading, planKey, townPlanSVG } from '../townplan';
 import { h } from './controls';
+import { lengthText } from '../units';
 
 export interface TownPlanDialog {
   /** Shows a plan. */
@@ -61,7 +62,7 @@ export function createTownPlanDialog(parent: HTMLElement, download: (url: string
       svg = townPlanSVG(plan);
       name = plan.name;
       heading.textContent = plan.name;
-      sub.textContent = `${planHeading(plan)} · the plan is ${metres(plan.sizeM)} across`;
+      sub.textContent = `${planHeading(plan)} · the plan is ${lengthText(plan.sizeM / 1000)} across`;
       // The drawing is built from numbers and escaped names only.
       figure.innerHTML = svg;
       note.textContent = plan.note;

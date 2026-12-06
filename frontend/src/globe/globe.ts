@@ -215,6 +215,26 @@ export class Globe {
     };
   }
 
+  /**
+   * Where the camera stands: the place it is over, in radians, and how far
+   * out it is against the distance the whole planet fits at.
+   */
+  cameraNow(): { lon: number; lat: number; zoom: number } {
+    const p = this.camera.position;
+    const length = p.length();
+    return { lon: Math.atan2(p.x, p.z), lat: Math.asin(THREE.MathUtils.clamp(p.y / length, -1, 1)), zoom: length / this.fitDistance() };
+  }
+
+  /** Puts the camera over a place, so far out, at once: what cameraNow reports. */
+  setCamera(lon: number, lat: number, zoom: number): void {
+    this.flight = null;
+    this.zoomTarget = null;
+    const at = THREE.MathUtils.clamp(lat, -1.45, 1.45);
+    const length = THREE.MathUtils.clamp(zoom * this.fitDistance(), this.controls.minDistance, this.controls.maxDistance);
+    this.camera.position.set(Math.sin(lon) * Math.cos(at), Math.sin(at), Math.cos(lon) * Math.cos(at)).multiplyScalar(length);
+    this.controls.update();
+  }
+
   /** Back to the opening view: whole planet, seen from the north-east. */
   reset(): void {
     this.flight = null;

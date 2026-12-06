@@ -251,6 +251,35 @@ func (r *Region) Heightmap() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// SurfaceMap is what the region looks like from above, as a 16-bit greyscale
+// PNG scaled like the Heightmap: the ground on land, the water's level on a
+// lake, and the sea flat at 0 m. It is what a relief model is shaped from.
+func (r *Region) SurfaceMap() ([]byte, error) {
+	r.mu.Lock()
+	if p, ok := r.pictures["surface"]; ok {
+		r.mu.Unlock()
+		return p, nil
+	}
+	r.mu.Unlock()
+	w := r.Size
+	img := image.NewGray16(image.Rect(0, 0, w, w))
+	for i, h := range r.Surface {
+		if r.Ocean[i] != 0 {
+			h = 0
+		}
+		v := uint16(clamp((float64(h)+12000)/24000, 0, 1)*65535 + 0.5)
+		img.Pix[2*i], img.Pix[2*i+1] = uint8(v>>8), uint8(v)
+	}
+	var buf bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	r.pictures["surface"] = buf.Bytes()
+	r.mu.Unlock()
+	return buf.Bytes(), nil
+}
+
 // Probe is what the region holds at one pixel.
 type Probe struct {
 	X, Y      int     `json:"-"`

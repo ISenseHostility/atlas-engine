@@ -1,6 +1,7 @@
 // The seed explorer's sums and filters, free of the page so they can be tested.
 
 import type { ExploreStats } from './api/client';
+import { heightText } from './units';
 
 export type ContinentsFilter = 'any' | 'one' | 'few' | 'many';
 export type IslandsFilter = 'any' | 'few' | 'many';
@@ -42,6 +43,6 @@ export function describeStats(st: ExploreStats): string[] {
   return [
     `${st.landPct.toFixed(0)}% land · ${count(st.continents, 'continent', 'continents')}`,
     `${count(st.islands, 'island', 'islands')} · ${st.inlandSeas ? count(st.inlandSeas, 'inland sea', 'inland seas') : 'no inland sea'}`,
-    `${st.mountainPct.toFixed(1)}% of the land above 1,500 m · the largest landmass holds ${st.largestPct.toFixed(0)}%`,
+    `${st.mountainPct.toFixed(1)}% of the land above ${heightText(1500)} · the largest landmass holds ${st.largestPct.toFixed(0)}%`,
   ];
 }

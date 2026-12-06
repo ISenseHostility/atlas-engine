@@ -23,7 +23,7 @@ export interface Places {
   card: Card;
   finder: Finder;
   /** Turns the view to a place and, unless told not to, rings it and writes its name beside it. Degrees. */
-  showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark?: boolean): void;
+  showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark?: boolean, turn?: boolean): void;
   /** Opens a country's card and outlines the country. fly also turns the view to it. */
   openCountry(id: number, fly?: boolean): void;
   /** Opens the card of a state of the era on the timeline, by its polity. False when it held no land then. */
@@ -47,13 +47,14 @@ export function createPlaces(app: App): Places {
   const { canvas, uniforms, globe, map } = app.scene;
 
   /** Turns the view to a place and, unless told not to, rings it and writes its name beside it. Degrees. */
-  function showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark = true): void {
+  function showPlace(lonDeg: number, latDeg: number, name: string, span: number, mark = true, turn = true): void {
     const w = canvas.clientWidth;
     const hgt = canvas.clientHeight;
     // An area is fitted into the view; a town is looked at from close by, or from where the view is if that is closer still.
     const scale = span > 0 ? scaleFor(span, w, hgt) : Math.max(app.scene.scaleNow(), scaleFor(0, w, hgt));
-    if (view.view === 'globe') globe.flyTo(lonDeg * RAD, latDeg * RAD, scale);
-    else map.flyTo(lonDeg * RAD, latDeg * RAD, scale);
+    // With turn off the place is marked and the view left where it stands: a link that says where the view stood.
+    if (turn && view.view === 'globe') globe.flyTo(lonDeg * RAD, latDeg * RAD, scale);
+    else if (turn) map.flyTo(lonDeg * RAD, latDeg * RAD, scale);
     if (mark) {
       state.pin = [lonDeg * RAD, latDeg * RAD];
       state.pinLabel = name;

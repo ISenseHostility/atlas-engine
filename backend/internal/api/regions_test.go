@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/png"
 	"net/http"
 	"strings"
@@ -110,6 +111,38 @@ func TestRegionZoom(t *testing.T) {
 	}
 	if _, err := png.Decode(bytes.NewReader(hm)); err != nil {
 		t.Fatal(err)
+	}
+
+	// The surface a relief model is shaped from: the sea flat at 0 m, which
+	// the heightmap's 16 bits put at 32768, and nothing under it.
+	resp4, sf := get(t, ts.URL+"/api/regions/"+r.ID+"/surface")
+	if resp4.StatusCode != 200 || resp4.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("surface: %d %s", resp4.StatusCode, resp4.Header.Get("Content-Type"))
+	}
+	surface, err := png.Decode(bytes.NewReader(sf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gray, ok := surface.(*image.Gray16)
+	if !ok || gray.Bounds().Dx() != 512 {
+		t.Fatalf("the surface is a %T of %d pixels", surface, surface.Bounds().Dx())
+	}
+	sea, land := 0, 0
+	for y := 0; y < 512; y++ {
+		for x := 0; x < 512; x++ {
+			switch v := gray.Gray16At(x, y).Y; {
+			case v == 32768:
+				sea++
+			case v > 32768:
+				land++
+			}
+		}
+	}
+	if land == 0 {
+		t.Error("the surface has no land")
+	}
+	if below := 512*512 - sea - land; below > 512*512/50 {
+		t.Errorf("%d pixels of the surface lie under the sea's level", below)
 	}
 
 	// The region as a page for print, in each style.

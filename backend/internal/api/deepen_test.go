@@ -229,22 +229,40 @@ func TestDeeperHistoryIsServed(t *testing.T) {
 		}
 		table, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
 		if err != nil || len(table) < 100 || table[0][0] != "hex" || !slices.Contains(table[0], "terrain") || !slices.Contains(table[0], "settlement") ||
-			!slices.Contains(table[0], "ruin") || !slices.Contains(table[0], "minority") {
+			!slices.Contains(table[0], "ruin") || !slices.Contains(table[0], "minority") || !slices.Contains(table[0], "encounters") || !slices.Contains(table[0], "rumours") {
 			t.Fatalf("%s: %d rows, %v", at, len(table), err)
+		}
+		// Every hex has its six encounters, in the CSV as in the JSON.
+		if enc := table[1][slices.Index(table[0], "encounters")]; strings.Count(enc, " | ") != 5 {
+			t.Fatalf("%s: the encounters of the first hex are %q", at, enc)
 		}
 		var key struct {
 			Hexes []struct {
-				Hex     string   `json:"hex"`
-				Terrain string   `json:"terrain"`
-				Sights  []string `json:"sights"`
+				Hex        string   `json:"hex"`
+				Terrain    string   `json:"terrain"`
+				Sights     []string `json:"sights"`
+				Hazards    []string `json:"hazards"`
+				Encounters []string `json:"encounters"`
+				Rumours    []string `json:"rumours"`
 			} `json:"hexes"`
 			Columns map[string]string `json:"columns"`
 		}
 		resp, err = http.Get(ts.URL + at + sep + "format=json")
 		getJSON(t, resp, err, &key)
 		if len(key.Hexes) != len(table)-1 || key.Hexes[0].Hex != table[1][0] || key.Hexes[0].Terrain == "" || key.Hexes[0].Sights == nil || len(key.Columns) == 0 ||
-			key.Columns["ruin"] == "" || key.Columns["minority"] == "" {
+			key.Columns["ruin"] == "" || key.Columns["minority"] == "" || key.Columns["encounters"] == "" {
 			t.Fatalf("%s as JSON: %d hexes for %d rows", at, len(key.Hexes), len(table)-1)
+		}
+		for _, h := range key.Hexes {
+			if len(h.Encounters) != 6 || h.Rumours == nil || h.Hazards == nil {
+				t.Fatalf("%s: hex %s has %d encounters, rumours %v, hazards %v", at, h.Hex, len(h.Encounters), h.Rumours, h.Hazards)
+			}
+		}
+		// The same tables as a booklet, a heading a hex.
+		r, booklet := get(t, ts.URL+at+sep+"format=md")
+		if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/markdown") || !strings.HasSuffix(r.Header.Get("Content-Disposition"), `-hex-tables.md"`) ||
+			!bytes.HasPrefix(booklet, []byte("# Hex tables of ")) || !bytes.Contains(booklet, []byte("\n6. ")) || !bytes.Contains(booklet, []byte("\n## ")) {
+			t.Fatalf("%s as a booklet: %d %s %s", at, r.StatusCode, r.Header.Get("Content-Type"), r.Header.Get("Content-Disposition"))
 		}
 		if r, _ := get(t, ts.URL+at+sep+"format=xml"); r.StatusCode != 400 {
 			t.Fatalf("%s as XML answered %d", at, r.StatusCode)

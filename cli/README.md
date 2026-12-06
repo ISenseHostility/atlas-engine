@@ -105,12 +105,14 @@ written. Lists are separated by commas.
 | `--textures <names>` | The same layers as the data the web app reads (16-bit greyscale and the like), with `textures/index.json` to decode them. |
 | `--size <px>` | Width of the pictures, textures and `map.png`: 256 to 8192, default 2048. |
 | `--heightmap` | `heightmap.png`, 16-bit greyscale with the sea level at mid-grey. `--heightmap-size` 2048, 4096 or 8192. |
-| `--atlas <styles>` | Pages for print as `atlas-<style>.svg`, sized in mm: `parchment`, `ink`, `hex`, `diplomacy`, `languages`, `swing`. With `--paper a3`, `--orient portrait`, `--bbox w,s,e,n`, `--hexes 40`, `--title "…"`, `--no-atlas-flags`. |
-| `--hexkey csv,json` | The table to the hex page: a row for every numbered hex. |
+| `--atlas <styles>` | Pages for print as `atlas-<style>.svg`, sized in mm: `parchment`, `ink`, `hex`, `diplomacy`, `languages`, `swing`. With `--paper a3`, `--orient portrait`, `--bbox w,s,e,n`, `--hexes 40`, `--title "…"`, `--no-atlas-flags`. `--atlas-era 4` draws the world as it stood in an era of its history (the oldest is 0) as `atlas-<style>-era4.svg`, and `--atlas-era all` a page of every era and one of today in `atlas-<style>-eras.zip`; for `parchment`, `ink` and `hex`. |
+| `--hexkey csv,json,md` | The table to the hex page: a row for every numbered hex, with a d6 of encounters and the rumours told of it, made from its hazards, ruins, quarrels and trade. `md` writes those tables as a booklet, `hex-tables.md`. |
 | `--gazetteer html,md` | The world as a book of its countries. |
 | `--data` | Every stage's tables as JSON under `data/`: countries, towns, names, the history, the chronicle, rivers, roads. |
 | `--flags` | Every country's flag as an SVG, under `flags/`. |
-| `--zoom <place>` | A region worked out finely, under `zoom/`: `"lon,lat,km"` or `"Name,km"` (a town, sight, sea, range or country). May be given more than once. With `--zoom-atlas parchment,ink,hex`, `--zoom-hexkey csv,json` and `--zoom-plans` for the street plan of every town in it. |
+| `--site` | The world as a site under `site/`: linked pages, one for every country with a map of where it lies and its page of the atlas, and one for every faith, language and era of the history. Open `site/index.html`, or put the folder on any web server. `--no-site-maps` leaves out the atlas pages, which are most of its size. |
+| `--tiles 5` | The world as map tiles under `webmap/`, for Leaflet, MapLibre and the like: `tiles/{z}/{x}/{y}.jpg` in Web Mercator from zoom 0 to the one given (0 to 6), with `index.html` to look round it, the borders, rivers and names as `map.js`, a TileJSON and a MapLibre style. `--tile-format png` for exact tiles. |
+| `--zoom <place>` | A region worked out finely, under `zoom/`: `"lon,lat,km"` or `"Name,km"` (a town, sight, sea, range or country). May be given more than once. With `--zoom-atlas parchment,ink,hex`, `--zoom-hexkey csv,json,md` and `--zoom-plans` for the street plan of every town in it. |
 
 ```sh
 # A map for the wall, a hex map for the table with its key, and the book.

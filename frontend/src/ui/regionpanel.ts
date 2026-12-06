@@ -1,6 +1,7 @@
 import { describeDetail, kmText, latLonText, REGION_DETAILS, regionSizes, savedRegionText, type SavedRegion } from '../region';
 import { h } from './controls';
 import { ICONS } from './icons';
+import { distanceIn, distanceText, distanceUnit } from '../units';
 
 export interface RegionPanelActions {
   /** Put the tool away. */
@@ -53,7 +54,7 @@ export class RegionPanel {
 
     if (!s.centre) {
       parts.push(
-        h('p', 'card-note', `Pick a spot on the planet. The square around it is worked out again at much finer detail than the world's ${kmText(s.worldKm)} km grid: its rivers, lakes, peaks and coast.`),
+        h('p', 'card-note', `Pick a spot on the planet. The square around it is worked out again at much finer detail than the world's ${distanceText(s.worldKm)} grid: its rivers, lakes, peaks and coast.`),
       );
     } else {
       parts.push(h('p', 'card-capital', latLonText(s.centre[0], s.centre[1])));
@@ -80,8 +81,8 @@ export class RegionPanel {
     const sizes = regionSizes(s.radiusKm);
     parts.push(
       choice(
-        'Across (km)',
-        sizes.map((km) => ({ value: km, text: kmText(km), title: `${kmText(km)} km across` })),
+        `Across (${distanceUnit()})`,
+        sizes.map((km) => ({ value: km, text: kmText(distanceIn(km)), title: `${distanceText(km)} across` })),
         s.sizeKm,
         (km) => this.actions.change(km, s.size),
       ),
@@ -115,7 +116,7 @@ export class RegionPanel {
         const item = h('li');
         const open = h('button', 'card-link', savedRegionText(r));
         open.type = 'button';
-        open.title = `Open it again: ${kmText(r.sizeKm)} km around ${latLonText(r.lon, r.lat)}`;
+        open.title = `Open it again: ${distanceText(r.sizeKm)} around ${latLonText(r.lon, r.lat)}`;
         open.disabled = s.busy;
         open.addEventListener('click', () => this.actions.reopen(i));
         const drop = h('button', 'card-close');

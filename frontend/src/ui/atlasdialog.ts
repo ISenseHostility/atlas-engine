@@ -2,6 +2,7 @@
 // paper, the hexes, the title and the file. Its choices stay for the next time.
 
 import {
+  atlasEra,
   describeBounds,
   HEXES_MAX,
   HEXES_MIN,
@@ -26,8 +27,14 @@ export interface AtlasRequest {
 }
 
 export interface AtlasDialog {
-  /** Opens the dialog. bounds is the part of the world on screen, or null when it shows all of it. */
-  open(context: { bounds: BBox | null; seed: string }): void;
+  /**
+   * Opens the dialog. bounds is the part of the world on screen, or null
+   * when it shows all of it. eras are the eras of the world's history
+   * before the present, the oldest first, each by how many years ago it
+   * was (none for a world without a history), and era the one the timeline
+   * stands on, null for the present.
+   */
+  open(context: { bounds: BBox | null; seed: string; eras?: number[]; era?: number | null }): void;
 }
 
 const STYLES: { value: AtlasStyle; label: string; about: string }[] = [
@@ -58,6 +65,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
     area: 'world',
   };
   let bounds: BBox | null = null;
+  let eras: number[] = [];
 
   const dialog = h('dialog', 'atlas-dialog');
   dialog.id = 'atlas-dialog';
@@ -113,6 +121,12 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   const viewNote = h('small');
   viewArea.words.append(viewNote);
 
+  // When: today, an era of the history, or every era in one ZIP. Filled when the dialog opens.
+  const whenLabel = h('label', 'atlas-field');
+  const whenSel = h('select');
+  const whenNote = h('small', 'hint');
+  whenLabel.append(h('span', '', 'When'), whenSel, whenNote);
+
   // Paper and orientation side by side.
   const select = (labelText: string, options: { value: string; label: string }[]) => {
     const label = h('label', 'atlas-field');
@@ -152,6 +166,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   for (const [format, text, about] of [
     ['csv', 'CSV', 'Save the hex key as a table for a spreadsheet'],
     ['json', 'JSON', 'Save the hex key as JSON for a tool'],
+    ['md', 'Encounter tables', 'Save a booklet of encounters and rumours for every hex, in Markdown'],
   ] as [HexKeyFormat, string, string][]) {
     const b = h('button', 'btn', text);
     b.type = 'button';
@@ -166,7 +181,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   keyRow.append(
     h('span', '', 'Hex key'),
     keyButtons,
-    h('small', 'hint', 'A row for every numbered hex of this page: its terrain, country, river, road, town and sights.'),
+    h('small', 'hint', 'A row for every numbered hex of this page: its terrain, country, river, road, town and sights. The tables give each hex a d6 of encounters and its rumours, made from its hazards, ruins, quarrels and trade.'),
   );
 
   const titleLabel = h('label', 'atlas-field');
@@ -192,7 +207,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   const go = h('button', 'btn primary', 'Download');
   go.type = 'submit';
   foot.append(cancel, go);
-  form.append(looks, area, row, hexLabel, keyRow, titleLabel, flagsLabel, format.label, sizeNote, foot);
+  form.append(looks, area, whenLabel, row, hexLabel, keyRow, titleLabel, flagsLabel, format.label, sizeNote, foot);
   document.body.append(dialog);
 
   /** Reads the form into the state and shows what the choices mean. */
@@ -206,10 +221,26 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
     state.title = titleInput.value;
     state.flags = flagsInput.checked;
     state.format = format.sel.value === 'svg' ? 'svg' : (Number(format.sel.value) as 150 | 300);
+    // The past is drawn in the three looks of the terrain; the thematic ones are of today.
+    whenLabel.hidden = eras.length === 0;
+    whenSel.disabled = isThematic(state.style);
+    state.era = whenSel.value === 'all' ? 'all' : whenSel.value === '' ? null : Number(whenSel.value);
+    const era = atlasEra(state);
+    whenNote.textContent = whenSel.disabled
+      ? 'This look is of today only.'
+      : era === null
+        ? ''
+        : 'The states, their seats and the towns of then, on the ground of today. The roads of the past are not known, and the hex key is of today.';
+    // Every era comes as a ZIP of SVG pages.
+    format.sel.disabled = era === 'all';
+    if (era === 'all') state.format = 'svg';
     hexLabel.hidden = state.style !== 'hex';
     keyRow.hidden = state.style !== 'hex' || !onHexKey;
     const mm = PAPERS[state.paper].mm;
-    if (state.format === 'svg') {
+    if (era === 'all') {
+      sizeNote.textContent = `A ZIP with an SVG page for each of the ${eras.length} eras, the oldest first, and one for today. Drawing them takes a little while.`;
+      go.disabled = false;
+    } else if (state.format === 'svg') {
       sizeNote.textContent =
         `${PAPERS[state.paper].label} is ${mm[0]} × ${mm[1]} mm. An SVG keeps every line sharp whatever it is printed at.` +
         (isThematic(state.style) && state.style !== 'swing' ? ' This look is drawn from the chronicle, which is worked out first if the world stopped short of it.' : '');
@@ -234,8 +265,21 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   });
 
   return {
-    open({ bounds: seen, seed }) {
+    open({ bounds: seen, seed, eras: past = [], era = null }) {
       bounds = seen;
+      eras = past;
+      // Today first, then the eras from the latest back to the oldest, then all of them at once.
+      const option = (value: string, text: string) => {
+        const o = h('option', '', text);
+        o.value = value;
+        return o;
+      };
+      whenSel.replaceChildren(
+        option('', 'Today'),
+        ...eras.map((years, e) => option(String(e), years > 0 ? `${years.toLocaleString('en-US')} years ago` : 'Just before the present')).reverse(),
+        ...(eras.length ? [option('all', 'Every era, and today: a ZIP of pages')] : []),
+      );
+      whenSel.value = era !== null && era >= 0 && era < eras.length ? String(era) : '';
       viewArea.input.disabled = !bounds;
       viewNote.textContent = bounds ? describeBounds(bounds) : 'The view shows the whole world.';
       // Zoomed in, the view is what is wanted; the whole world otherwise.

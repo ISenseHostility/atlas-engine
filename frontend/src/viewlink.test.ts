@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeView, linkedViewOf, parseView, viewText, VIEW_MAX, type ViewNow } from './viewlink';
+import { describeView, linkedViewOf, overlayLetters, overlaySwitches, parseView, viewText, VIEW_MAX, type ViewNow } from './viewlink';
 
 const NOW: ViewNow = { layer: 'terrain', defaultLayer: 'terrain', night: false, clock: null, clockDay: 0, month: null, era: null, country: null, polity: null, pin: null };
 
@@ -34,10 +34,37 @@ describe('the view a link carries', () => {
     expect(parseView(`L${'a'.repeat(VIEW_MAX)}`)).toEqual({});
     expect(parseView('__L_')).toEqual({});
   });
+  it('carries the flat map, the overlays that are on and where the camera stands', () => {
+    // As a page opens: rivers, names and sights on, the globe, the camera where it starts.
+    const opening = overlaySwitches('nrs');
+    expect(overlayLetters(opening)).toBe('nrs');
+    const now = { ...NOW, overlays: opening, defaultOverlays: opening, flat: null, camera: null };
+    expect(viewText(linkedViewOf(now))).toBe('');
+    expect(viewText(linkedViewOf({ ...now, flat: 'mollweide' }))).toBe('Fm');
+    expect(viewText(linkedViewOf({ ...now, overlays: { ...opening, borders: true, roads: true, names: false } }))).toBe('Obdrs');
+    // Everything switched off is a word of its own, not the lack of one.
+    expect(viewText(linkedViewOf({ ...now, overlays: overlaySwitches('') }))).toBe('O');
+    expect(parseView('O').overlays).toBe('');
+    expect(viewText(linkedViewOf({ ...now, camera: [12.54, -33.21, 239.6] }))).toBe('V12.5x-33.2x240');
+    expect(viewText(linkedViewOf({ ...now, layer: 'tides', pin: [1, 2], flat: 'robinson', overlays: overlaySwitches('bkn'), camera: [-180, 90, 2400] }))).toBe('Ltides_P1x2_Fr_Obkn_V-180x90x2400');
+    for (const text of ['Fe', 'Fm_Obcdgklmnrstuw_V-179.9x-89.9x1', 'O_V0x0x100', 'Ltides_D12_T750_C3_P12.5x-33.25_Fm_Obnrs_V12.5x-33.2x240']) {
+      expect(viewText(parseView(text))).toBe(text);
+    }
+    expect(parseView('Fm_Obn_V12.5x-33.2x240')).toEqual({ flat: 'mollweide', overlays: 'bn', camera: [12.5, -33.2, 240] });
+    expect(overlaySwitches('bn')).toMatchObject({ borders: true, names: true, rivers: false, night: false });
+    // Letters out of order, twice, or of no switch, a projection there is none of, a camera off the planet: no word.
+    expect(parseView('Onb_Obb_Obz_Fx_Fmollweide_V200x0x100_V0x95x100_V0x0x0_V0x0x2401_V1x2_V1.25x2x100')).toEqual({});
+    // The longest view the page writes fits.
+    const longest = viewText({ layer: 'a'.repeat(24), day: 99999, clock: 0.999, month: 11, era: 9999, polity: 99999, pin: [-179.99, -89.99], flat: 'equirect', overlays: 'bcdgklmnrstuw', camera: [-179.9, -89.9, 2400] });
+    expect(longest.length).toBeGreaterThan(100);
+    expect(longest.length).toBeLessThanOrEqual(VIEW_MAX);
+    expect(viewText(parseView(longest))).toBe(longest);
+  });
   it('says what a link asks for', () => {
     const names = (id: string) => ({ tides: 'Tides' })[id];
     expect(describeView(parseView('Ltides_D12_T750_C3_P12.5x-33.25'), names)).toBe('the Tides layer, day 12 at 18:00, an open card and a pinned spot');
     expect(describeView(parseView('D1_T500'), names, 30)).toBe('day 1 at 15:00');
+    expect(describeView(parseView('Fm_Obn_V10x20x250'), names)).toBe('the flat map, its overlays and where the view stood');
     expect(describeView(parseView('Lnope'), names)).toBe('');
     expect(describeView({}, names)).toBe('');
   });

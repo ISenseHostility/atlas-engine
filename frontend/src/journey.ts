@@ -8,6 +8,7 @@ import { toHex } from './countries';
 import { formatKm } from './measure';
 import { nextHighWater } from './moons';
 import { formatWhole } from './ui/probe';
+import { heightText, metresText, tempText } from './units';
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
 
@@ -40,8 +41,8 @@ export const monthWords = (month: number): string => `month ${month + 1}, the no
 /** The ruler's rows about the journey through the year; none where the climate has no months or the season makes no difference. */
 export function seasonRows(p: JourneyProfile): [string, string, string][] {
   const rows: [string, string, string][] = [];
-  const climb = p.climbM >= 50 ? [`${formatWhole(p.climbM)} m of climbing`] : [];
-  if (p.highestM >= 400) climb.push(`highest at ${formatWhole(p.highestM)} m`);
+  const climb = p.climbM >= 50 ? [`${heightText(p.climbM)} of climbing`] : [];
+  if (p.highestM >= 400) climb.push(`highest at ${heightText(p.highestM)}`);
   const rivers = p.marks.filter((m) => m.kind === 'river');
   if (rivers.length) {
     const named = [...new Set(rivers.map((r) => r.name).filter(Boolean))];
@@ -107,12 +108,12 @@ export function profileSVG(p: JourneyProfile, width = 260, height = 96): string 
         `<line data-border="${esc(b?.relation ?? '')}" x1="${f(px)}" x2="${f(px)}" y1="${f(top)}" y2="${f(y(0))}" stroke="${colour}" stroke-width="1" stroke-dasharray="2 2"><title>${esc(b ? borderText(b) : `Into ${m.name}`)} · ${formatKm(m.km)}</title></line>`,
       );
     } else if (m.kind === 'top') {
-      parts.push(`<path d="M${f(px - 3)},${f(y(m.h) - 2)} L${f(px)},${f(y(m.h) - 7)} L${f(px + 3)},${f(y(m.h) - 2)} Z" fill="#f3a73b"><title>${esc(m.name || 'The highest point')} · ${formatWhole(m.h)} m</title></path>`);
+      parts.push(`<path d="M${f(px - 3)},${f(y(m.h) - 2)} L${f(px)},${f(y(m.h) - 7)} L${f(px + 3)},${f(y(m.h) - 2)} Z" fill="#f3a73b"><title>${esc(m.name || 'The highest point')} · ${heightText(m.h)}</title></path>`);
     } else {
-      parts.push(`<circle cx="${f(px)}" cy="${f(y(m.h))}" r="1.8" fill="#f6f1e3"><title>${esc(m.name)} · ${formatKm(m.km)} · ${formatWhole(m.h)} m</title></circle>`);
+      parts.push(`<circle cx="${f(px)}" cy="${f(y(m.h))}" r="1.8" fill="#f6f1e3"><title>${esc(m.name)} · ${formatKm(m.km)} · ${heightText(m.h)}</title></circle>`);
     }
   }
-  parts.push(text(left - 3, y(peak) + 6, `${formatWhole(peak)} m`, 'end'));
+  parts.push(text(left - 3, y(peak) + 6, heightText(peak), 'end'));
   parts.push(text(left - 3, y(0), '0', 'end'));
   parts.push(text(left, height - 3, '0', 'start'));
   parts.push(text(left + w, height - 3, formatKm(p.km), 'end'));
@@ -151,7 +152,7 @@ export function seasonSVG(p: JourneyProfile, width = 260, height = 64): string {
 
 // ---- the journey on the clock ---------------------------------------------------
 
-const degrees = (v: number): string => `${Math.round(v) < 0 ? '−' : ''}${Math.abs(Math.round(v))} °C`;
+const degrees = (v: number): string => tempText(v);
 
 /** The month of the year a day of the clock falls in, 0 to 11: the clock's first day is the northern spring equinox. */
 export function monthOfDay(calendar: Pick<Calendar, 'yearDays'> | undefined, day: number): number {
@@ -256,7 +257,7 @@ export function nowRows(p: JourneyProfile, now: JourneyNow, countryName: (id: nu
         ? now.calendar
           ? 'as soon as the ship is loaded: the water hardly moves here'
           : 'as soon as the ship is loaded'
-        : `on the high water, ${s.highM.toFixed(1)} m · ${hoursText(wait, now.dayHours)} after reaching the quay · the harbour’s own clock`;
+        : `on the high water, ${metresText(s.highM)} · ${hoursText(wait, now.dayHours)} after reaching the quay · the harbour’s own clock`;
     rows.push([s.port ? `Sails from ${s.port}` : 'Puts to sea', when, note]);
   });
   const borders = p.borders ?? [];

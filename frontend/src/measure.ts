@@ -4,6 +4,7 @@
 // Free of rendering, so it can be tested.
 
 import type { CityRow, CountryRow, Route, RouteLeg } from './api/client';
+import { distanceIn, distanceText } from './units';
 
 const RAD = Math.PI / 180;
 /** The radius in km of a planet the size of Earth: the default, and what an older server's worlds have. EarthRadiusKm on the server. */
@@ -115,8 +116,7 @@ export function densify(points: [number, number][], stepDeg = 1.5): [number, num
 
 /** "1,240 km"; below ten km, one decimal. */
 export function formatKm(km: number): string {
-  if (km < 10) return `${km.toFixed(1).replace(/\.0$/, '')} km`;
-  return `${Math.round(km).toLocaleString('en-US')} km`;
+  return distanceText(km);
 }
 
 /** How far a walker gets in a day, and a ship under sail, in km. */
@@ -187,17 +187,17 @@ export function routeRows(route: Route, straightKm: number, names: string[] = []
   if (!(sea > 0)) {
     return [
       ['By road', formatKm(route.km), note],
-      ['On foot', onFoot(route.km), `at ${WALK_KM_PER_DAY} km a day`],
+      ['On foot', onFoot(route.km), `at ${distanceText(WALK_KM_PER_DAY)} a day`],
     ];
   }
   if (!(road > 0)) {
     return [
       ['By sea', formatKm(route.km), note],
-      ['Under sail', journey(0, sea), `at ${SAIL_KM_PER_DAY} km a day`],
+      ['Under sail', journey(0, sea), `at ${distanceText(SAIL_KM_PER_DAY)} a day`],
     ];
   }
   return [
     ['By road and sea', wayKm(road, sea), note],
-    ['Journey', journey(road, sea), `on foot at ${WALK_KM_PER_DAY} km a day, under sail at ${SAIL_KM_PER_DAY}`],
+    ['Journey', journey(road, sea), `on foot at ${distanceText(WALK_KM_PER_DAY)} a day, under sail at ${Math.round(distanceIn(SAIL_KM_PER_DAY))}`],
   ];
 }

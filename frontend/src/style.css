@@ -460,6 +460,26 @@ input[type='range']::-moz-range-thumb {
   color: var(--ink-soft);
 }
 
+.menu-empty {
+  margin: 0;
+  padding: 6px 10px 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.menu button[aria-current='true'] b::after {
+  content: ' ●';
+  font-size: 9px;
+  vertical-align: 2px;
+  color: var(--amber);
+}
+
+.menu .menu-forget {
+  margin-top: 4px;
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 6px 6px;
+}
+
 #progress {
   position: absolute;
   left: 0;
@@ -3371,6 +3391,41 @@ input[type='range']::-moz-range-thumb {
   transform: translateY(-50%);
 }
 
+/* The names over the relief model: the pointer goes through to the model. */
+.region-over {
+  pointer-events: none;
+  cursor: default;
+}
+
+/* How high the relief model stands. */
+.region-relief {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.region-relief span {
+  color: var(--ink-soft);
+}
+
+.region-relief input {
+  width: 120px;
+}
+
+.region-relief output {
+  min-width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+
 .region-hint {
   margin: 12px 0 0;
   color: var(--ink-faint);
@@ -3428,6 +3483,15 @@ input[type='range']::-moz-range-thumb {
     top: auto;
     bottom: 44px;
     transform: none;
+  }
+
+  .region-relief {
+    left: 6px;
+    bottom: 6px;
+  }
+
+  .region-relief input {
+    width: 84px;
   }
 
   .region-readout {

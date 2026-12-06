@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"image/png"
 	"math"
 	"testing"
@@ -325,5 +326,113 @@ func TestPostcardShowsTheLandFromSpace(t *testing.T) {
 	}
 	if again := Postcard(6, geo.EarthRadiusKm, elev, 0, nil, nil, nil, nil); !bytes.Equal(b, again) {
 		t.Fatal("the same world gave another picture")
+	}
+}
+
+func TestClassesDrawsEachClassInItsColour(t *testing.T) {
+	const level = 3
+	g := grid.Get(level)
+	class := make([]uint8, g.N)
+	for i, p := range g.Pos {
+		if p.Z > 0 { // the northern half
+			class[i] = 1
+		}
+	}
+	palette := color.Palette{color.NRGBA{0, 0, 255, 255}, color.NRGBA{255, 0, 0, 255}}
+	data, err := Classes(level, class, palette, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := img.(*image.Paletted); !ok || img.Bounds().Dx() != 64 || img.Bounds().Dy() != 32 {
+		t.Fatalf("a %T of %v", img, img.Bounds())
+	}
+	if r, _, b, _ := img.At(32, 4).RGBA(); r == 0 || b != 0 {
+		t.Error("the north is not in the colour of its class")
+	}
+	if r, _, b, _ := img.At(32, 28).RGBA(); r != 0 || b == 0 {
+		t.Error("the south is not in the colour of its class")
+	}
+	if _, err := Classes(level, class, palette[:1], 64); err == nil {
+		t.Error("a class without a colour was drawn")
+	}
+	if _, err := Classes(level, class[:10], palette, 64); err == nil {
+		t.Error("too few cells were drawn")
+	}
+}
+
+func TestMercatorTiles(t *testing.T) {
+	// A world whose red is its longitude and whose green is its latitude, north bright.
+	const w, h = 1024, 512
+	src := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			src.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 256 / w), G: uint8(255 - y*256/h), B: 7, A: 255})
+		}
+	}
+	p := NewPyramid(src)
+	if len(p.mips) != 3 || p.mips[2].Rect.Dx() != 256 {
+		t.Fatalf("%d pictures, the coarsest %d wide", len(p.mips), p.mips[len(p.mips)-1].Rect.Dx())
+	}
+	if lat := TileLat(0, 0); math.Abs(lat-MercatorLimit) > 1e-9 {
+		t.Errorf("the top of the square is at %v°", lat)
+	}
+	if lat := TileLat(3, 4); math.Abs(lat) > 1e-9 {
+		t.Errorf("the middle of the square is at %v°", lat)
+	}
+	near := func(got color.NRGBA, r, g float64, what string) {
+		t.Helper()
+		if math.Abs(float64(got.R)-r) > 3 || math.Abs(float64(got.G)-g) > 3 || got.B != 7 || got.A != 255 {
+			t.Errorf("%s is %v, want red %.0f green %.0f", what, got, r, g)
+		}
+	}
+	whole, err := p.Tile(0, 0, 0)
+	if err != nil || whole.Rect.Dx() != TileSize || whole.Rect.Dy() != TileSize {
+		t.Fatalf("the tile of the whole world: %v", err)
+	}
+	// The equator runs through the middle, and the top row is 85° N, not the pole.
+	near(whole.NRGBAAt(128, 128), 128, 127, "the middle of the world")
+	near(whole.NRGBAAt(64, 0), 64, 255-(90-85)/180.0*256, "the top of the world")
+	// Mercator stretches the high latitudes: 60° N is well above a third of the way up.
+	row60 := 0
+	for y := 0; y < TileSize; y++ {
+		if TileLat(0, (float64(y)+0.5)/TileSize) < 60 {
+			row60 = y
+			break
+		}
+	}
+	if row60 < 70 || row60 > 80 {
+		t.Errorf("60° N is on row %d of the whole world", row60)
+	}
+	near(whole.NRGBAAt(10, row60), 10, 255-30.0/180*256, "60° N")
+	// The four tiles of zoom 1 are the quarters of the world, and x wraps round it.
+	ne, _ := p.Tile(1, 1, 0)
+	near(ne.NRGBAAt(0, 255), 128, 127, "the south-west corner of the north-east quarter")
+	wrapped, _ := p.Tile(1, 3, 0)
+	if !bytes.Equal(ne.Pix, wrapped.Pix) {
+		t.Error("a tile one world to the east is another picture")
+	}
+	deep, _ := p.Tile(4, 8, 8)
+	near(deep.NRGBAAt(0, 0), 128, 127, "the tile south-east of the middle at zoom 4")
+	for _, bad := range [][3]int{{-1, 0, 0}, {MaxTileZoom + 1, 0, 0}, {1, 0, 2}, {1, 0, -1}} {
+		if _, err := p.Tile(bad[0], bad[1], bad[2]); err == nil {
+			t.Errorf("tile %v was cut", bad)
+		}
+	}
+	for _, format := range []string{"jpg", "png"} {
+		data, err := EncodeTile(deep, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, kind, err := image.Decode(bytes.NewReader(data))
+		if err != nil || img.Bounds().Dx() != TileSize || (kind != "png" && kind != "jpeg") {
+			t.Errorf("a %s tile reads back as %s: %v", format, kind, err)
+		}
+	}
+	if _, err := EncodeTile(deep, "gif"); err == nil {
+		t.Error("a tile was packed as a gif")
 	}
 }

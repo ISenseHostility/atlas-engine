@@ -9,11 +9,14 @@ The Save menu has eight exports besides the `.planet` file:
 | Export | What you get |
 | --- | --- |
 | Picture of this view | A PNG of the planet as it is drawn now, names included, at twice its size on screen |
+| Video of the timeline | The drift or the history, whichever the timeline is on, replayed into a video. See [Video of the timeline](#video-of-the-timeline) |
 | Heightmap | A 16-bit greyscale PNG, equirectangular, at the texture size set under Display (4096 wide at least). Height against sea level, from −12,000 m (black) to +12,000 m (white): sea level is mid-grey and one step is 0.37 m |
 | Map drawing | An SVG, equirectangular, 10 units to a degree, with a group each for sea, land, countries, lakes, rivers, coast, sea routes, roads, borders, towns, ports, sights, deposits and names. River and range names follow their line on a `textPath` |
 | Map data | A GeoJSON `FeatureCollection` in degrees. Every feature has a `kind`: `land`, `lake`, `country`, `coast`, `lakeshore`, `border`, `river`, `road`, `sealane`, `capital`, `city`, `port`, `place` (a named piece of geography, with its `type`), `nameline` (the line a river's or range's name follows), `sight` (with its `type` and `note`) or `deposit` (with its `type`, ore, coal or salt, and its `note`) |
-| Atlas print | A page to print or hang up: a parchment, ink or hex-grid map, or one coloured by diplomacy, languages or the daily swing, on a sheet from A4 to A0, as SVG or PNG. See [Atlas print](#atlas-print) |
+| Atlas print | A page to print or hang up: a parchment, ink or hex-grid map, or one coloured by diplomacy, languages or the daily swing, on a sheet from A4 to A0, as SVG or PNG; of today, of any era of the history, or of every era in one ZIP. See [Atlas print](#atlas-print) |
 | Gazetteer | One HTML page, or Markdown, describing every country. See [Gazetteer](#gazetteer) |
+| World site | A ZIP of linked pages: one for every country with its maps, and for every faith, language and era. See [World site](#world-site) |
+| Map tiles | A ZIP of web map tiles for Leaflet, MapLibre and the like, with a page that shows them. See [Map tiles](#map-tiles) |
 | Everything | A `.world` file: all of the above but the picture and the atlas pages, and with them every array, table and text of every stage. See [The .world file](#the-world-file) |
 
 In the GeoJSON, land, lakes and countries are `MultiPolygon`s, ready to fill
@@ -57,6 +60,27 @@ A `.world` file opens again like a `.planet`, of which it is a superset: the
 terrain and the drift frames are read from it and the rest is worked out
 again from the settings. The app sends the server only that part of the
 file, about 13 MB of the 170, so the upload limit is no obstacle.
+
+### Video of the timeline
+
+**Video of the timeline** films the replay the timeline is turned to, the
+drift or the history, from its first stop to the finished world or the
+present, in the view as it stands: globe or flat map, the layer, the
+overlays and the camera are the ones on screen, and turning the planet while
+it records turns it in the video. Each stop is loaded before it is filmed,
+so the video never waits for a texture; stops go by at the timeline's
+**Speed**, the first held a moment and the last two and a half seconds.
+Written into the lower left corner of every frame are the seed, when the
+frame is (`1,400 years ago · 37 states`, `120 Myr`) and, for the history,
+the first three things that happened then. The names on the map are in the
+picture as they are in **Picture of this view**.
+
+The browser does the recording, so the file is what it can write: MP4
+(H.264) where it records that, as current Chrome, Edge and Safari do, and
+WebM otherwise, as in Firefox. The picture is the canvas, its longer side at
+most 1,920 pixels, at 30 frames a second. The tab has to stay in front
+while it records; **Esc**, or **Stop recording** in the Save menu, ends it
+early and saves what there is.
 
 ### Atlas print
 
@@ -109,6 +133,36 @@ are not the people of its country). The key is laid out
 like the page, so it takes the page's paper, area and number of hexes, and a
 number on the page is the same hex in the table.
 
+Every row also carries **tables for play**: the hazards that threaten the
+hex (volcano, earthquake, cyclone, flood), the quarrel over it if two
+countries claim it, the goods of the trade route through it, a d6 of
+**encounters** and up to four **rumours**. The first encounters are what
+the ground brings anywhere like it (forest, marsh, open sea…); the last are
+the hex's own, made from its town, river, road, ruin, minority people,
+hazards, the border quarrel, a road closed between two rivals and the goods
+that pass. The same hex of the same world always reads the same.
+**Encounter tables** in the dialog (`format=md`) saves them as a Markdown
+booklet, a heading a hex; open water with nothing of its own shares one
+table at the end. The tables use what the world has worked out: hazards,
+quarrels and trade are empty for a world generated short of them.
+
+### Tabletop pack
+
+An open [region](web-app.md) has **Tabletop pack** in its bar: a ZIP with
+everything a virtual tabletop wants of it.
+
+| In it | What it is |
+| --- | --- |
+| `region.png` | The region as drawn, names included, up to 3,072 pixels a side: a whole number of grid squares, each as wide as a hex of the region's hex map |
+| `region.dd2vtt` | The same as a Universal VTT scene: the picture inside it and the grid set. Fantasy Grounds reads it, and Foundry with an importer module |
+| `region.foundry.json` | The same as a Foundry VTT scene (version 10 and later) for **Import Data**: size, grid, and km to a square. The picture is uploaded beside it |
+| `hex-map.svg`, `hexkey.csv`, `hex-tables.md` | The region's hex page, its key, and the encounters and rumours of every hex |
+| `towns/` | The street plan of each of the 16 largest towns as a scene of its own, as `.png`, `.dd2vtt` and `.foundry.json`, with the drawing as `.svg`. A square is a round number of metres (5 m for a small town, 100 m for a great city), at most 60 to a side |
+| `README.txt` | What each file is, the grid of each scene, and how to bring it into Foundry, Fantasy Grounds, Roll20 or Owlbear Rodeo |
+
+The pack is put together in the browser from what the region view shows:
+the layer and the overlays that are on are the ones in the picture.
+
 The page comes as an SVG whose size is the paper's in mm, so any program
 prints it to scale, or as a PNG at 150 or 300 dpi, which the browser draws
 (an A1 page at 300 dpi is 9,933 × 7,016 pixels and takes a few seconds). The
@@ -119,6 +173,66 @@ Mountains are land at least 1,700 m above the sea, or 800 m where it drops
 
 With *Flags over the country names* ticked (the default) each country's flag
 stands above its name, where there is room.
+
+**A page of the past.** For a world with a history, **When** picks the time
+the page shows: today, any era of the history, or *Every era, and today*.
+A page of an era is the same sheet in the same look (parchment, ink or hex)
+with the states of then where the countries are: their borders, their names
+and flags, each one's seat marked as its capital, and the towns that stood,
+the ones that are gone today among them. The line under the title says how
+long ago it was. The ground, the rivers and the names of the seas and ranges
+are today's, since the history tells of people and not of the land; the roads
+and sea routes of the past are not known, so the page draws none and its key
+leaves them out. The dialog opens on the era the History timeline stands on.
+*Every era, and today* downloads a ZIP with one SVG page for each era, the
+oldest first (`01-1800-years-ago.svg`…), and the map of today last: a
+historical atlas of the world, to leaf through or to print. The thematic
+looks are of today only, and so is the hex key.
+
+### World site
+
+**World site** in the Save menu writes the world up as a small website and
+downloads it as `<seed>-site.zip`. Unpack it and open `index.html`: the
+pages are plain HTML with one stylesheet and no scripts, so the folder opens
+straight from a disk and can be put on any web server as it is.
+
+| Pages | What is on them |
+|---|---|
+| `index.html` | The world in a few lines, the parchment map of all of it, and the way to every other page |
+| `countries/` | A page a country: its flag, everything the gazetteer says of it with the names of its neighbours, trading partners, language and faith leading to their pages, a map of the world with the country lit and ringed, the climate chart of its capital, the page of the atlas cut to it, its towns, the tides at its harbours and all its rulers |
+| `faiths/` | A page a faith: when and where it began and what it broke away from, a map of where it is held today, the countries that hold it, the faiths that broke away from it, and what the history tells of it |
+| `languages/` | A page a language: its family and what it branched from, a map of where it is spoken, its words, the names of its months, and how it is spoken from country to country |
+| `history/` | A page for every era before the present: a map of the states of then, each in its colour with the names of the largest, what happened, and every state with its flag, seat, ruler, land and people. A state that is a country today leads to its page |
+| `more/` | The other chapters of the gazetteer: market towns, the calendar, disasters, holy places, ruins, diplomacy, ruling houses, your notes |
+| `maps/`, `flags/` | The pictures the pages show: the atlas pages as SVG, the plain maps as PNG, the flag of every state there ever was |
+
+A world that stopped before its faiths or its history has a site without
+those pages. For the usual 40 countries the ZIP is about 30 MB, nearly all of
+it the atlas page of each country; `maps=0` on the endpoint, or
+`--no-site-maps` on the command line, leaves those out and the rest is about
+1 MB. The command-line tool writes the site unpacked, under `site/`.
+
+### Map tiles
+
+**Map tiles** saves the world as the pyramid of square pictures web maps
+are made of, so it drops into Leaflet, MapLibre GL, OpenLayers or QGIS like
+any other tile set. The ZIP unpacks into a folder:
+
+| In it | What it is |
+| --- | --- |
+| `tiles/{z}/{x}/{y}.jpg` | The tiles: 256 pixels a side, Web Mercator (EPSG:3857), zoom 0 (the whole world on one tile) to 5 (1,024 tiles), `y` counted from the north (XYZ, not TMS). The picture is the flat map in biome colours with its hillshade, sea by depth |
+| `index.html` | A page that shows the tiles with Leaflet and draws the borders, rivers, roads and names over them, more of them the nearer the map is; a switch for each. It fetches Leaflet from unpkg.com |
+| `map.js` | What the page draws over the tiles, as `window.ATLAS_MAP`: `lines` is GeoJSON (borders, rivers with their order, roads), `names` a list of countries, capitals, towns and named geography with their place and size |
+| `tiles.json`, `style.json` | The tiles described as TileJSON 3.0.0, and a MapLibre GL style that draws them |
+| `README.txt` | The scheme, and the lines to paste into Leaflet or MapLibre |
+
+Longitude and latitude are the world's own. The tiles end at 85.05° north
+and south, as every web map does. Map software measures as on Earth; on a
+planet of another radius its distances are off by the ratio of the two,
+which the README gives. The endpoint takes `zoom` (0 to 6; each step is four
+times the tiles) and `format=png` for exact tiles instead of JPEG; zoom 5 as
+JPEG is about 8 MB. Deeper than the tiles go, a web map stretches them
+(`maxNativeZoom` in Leaflet): the world's cells are about as fine as zoom 4.
 
 ### Gazetteer
 

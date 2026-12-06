@@ -2,7 +2,7 @@ import { h, select } from './controls';
 import { ICONS } from './icons';
 
 /** How long each stop shows while playing, at 1×: drift frames go by fast, eras slowly enough to read what happened. */
-const STOP_MS = { drift: 140, history: 900 };
+export const STOP_MS = { drift: 140, history: 900 };
 
 /** A round step near a quarter of the span: 200 → 50, 24 → 5, 1000 → 250. */
 export function tickStep(span: number): number {
@@ -71,7 +71,7 @@ export class Timeline {
   private modeButtons = new Map<TimelineMode, HTMLButtonElement>();
   private events = h('ol', 'events');
   private timer: number | undefined;
-  private speed = 1;
+  private speedNow = 1;
   private tracks: Record<TimelineMode, Track> = {
     drift: { times: [], notes: [], events: [], value: 0 },
     history: { times: [], notes: [], events: [], value: 0 },
@@ -120,9 +120,9 @@ export class Timeline {
         [2, '2×'],
         [4, '4×'],
       ],
-      () => this.speed,
+      () => this.speedNow,
       (value) => {
-        this.speed = value;
+        this.speedNow = value;
         if (this.timer !== undefined) this.run();
       },
     );
@@ -143,6 +143,41 @@ export class Timeline {
 
   get mode(): TimelineMode {
     return this.current;
+  }
+
+  /** Whether there is anything to replay. */
+  get shown(): boolean {
+    return !this.root.hidden;
+  }
+
+  /** How many stops the track shown has before its last, which is the finished world or the present. */
+  get stops(): number {
+    return this.track.times.length;
+  }
+
+  /** How many times faster than usual the replay plays. */
+  get speed(): number {
+    return this.speedNow;
+  }
+
+  /** What the timeline says of the stop it stands on: when it is, and a few words on it. */
+  get caption(): string {
+    return this.label.textContent ?? '';
+  }
+
+  /** What happened at the stop the timeline stands on, as its list tells it; nothing for a drift frame. */
+  get happened(): string[] {
+    if (this.current !== 'history') return [];
+    return (this.track.events[this.index ?? this.track.times.length] ?? []).map((e) => e.text);
+  }
+
+  /** Moves to a stop of the track shown, as the scrubber would; a stop past the last is the finished world or the present. */
+  show(stop: number): void {
+    this.stop();
+    const track = this.track;
+    track.value = Math.max(0, Math.min(track.times.length, Math.round(stop)));
+    this.range.value = String(track.value);
+    this.emit();
   }
 
   private get track(): Track {
@@ -354,7 +389,7 @@ export class Timeline {
       this.track.value = next;
       this.emit();
       if (next >= this.track.times.length) this.stop();
-    }, STOP_MS[this.current] / this.speed);
+    }, STOP_MS[this.current] / this.speedNow);
     this.paintPlay();
   }
 

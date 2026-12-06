@@ -8,6 +8,7 @@ import { Timeline } from '../ui/timeline';
 import { Toolbar } from '../ui/toolbar';
 import type { App } from './app';
 import { download, el } from './dom';
+import { changeUnits } from './units';
 
 export interface Controls {
   pipeline: Pipeline;
@@ -88,6 +89,7 @@ export function createControls(app: App): Controls {
       if (final) app.run.queuePlan();
     },
     viewChanged,
+    unitsChanged: (units) => changeUnits(app, units),
     loadBiomeTable: () => biomeInput.click(),
     resetBiomeTable: () => {
       if (state.biomeTable === null) return;

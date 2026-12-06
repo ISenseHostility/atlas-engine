@@ -165,19 +165,7 @@ func gazetteer(seed string, master uint64, co *world.Countries, bi *world.Biomes
 	}
 
 	var lands []heraldry.Land
-	order := make([]int, len(co.Table))
-	for k := range order {
-		order[k] = k
-	}
-	slices.SortStableFunc(order, func(a, b int) int {
-		if co.Table[a].Population > co.Table[b].Population {
-			return -1
-		}
-		if co.Table[a].Population < co.Table[b].Population {
-			return 1
-		}
-		return 0
-	})
+	order := countryOrder(co)
 	lands = heraldry.CountryLands(co, bi)
 	for _, k := range order {
 		c := co.Table[k]

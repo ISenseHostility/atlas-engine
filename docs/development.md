@@ -111,6 +111,7 @@ frontend/src/
   erastate.ts       a state of the past: how the states of an era stood to each other, the tongues spoken then, and its card
   search.ts         every name in one list, and how a typed word ranks them
   region.ts         the regional zoom: its square on the planet, sizes, readout, scale bar and pan-and-zoom camera, and the regions kept with the recipe
+  relief3d.ts       the region as a relief model: its mesh, its relief, where a ray meets the ground and what a hill hides
   notes.ts          the notes pinned on the planet: read, write, add, change, find
   daytime.ts        the time of day: where the star stands at an hour, the local time, how brightly a country's lamps burn
   calendar.ts       the planet's calendar: its day, year, moons and months, and the tides in words
@@ -131,11 +132,15 @@ frontend/src/
   renames.ts        every renamable thing, and which one a click means
   lights.ts         the lamplight texture of the night side
   state.ts          the recipe in the address, and what a preset changes
-  viewlink.ts       what a link says of the view: the layer, the clock, the month, the era, the open card and the pin
+  viewlink.ts       what a link says of the view: the layer, the clock, the month, the era, the open card, the pin, globe or flat map, the overlays and the camera
+  tabletop.ts       the tabletop pack: grids for a region and a town, Universal VTT and Foundry scenes, the ZIP they go in
+  record.ts         a video of the timeline: the format, the size, how long each stop is held, the caption
+  recent.ts         the list of recent worlds kept in the browser: what is remembered, in what order, and how long ago
+  units.ts          metric or miles, feet and °F: every height, distance, area, temperature and rain the page writes
   zones.ts          share of the land each climate zone covers
   capture.ts        the planet view with its names as a PNG
   atlas.ts          atlas print: paper sizes, the part of the world on screen, the page as a PNG at a dpi
-  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout, finder, country card, measure panel, edit panel, region panel and region view, atlas print dialog
+  ui                top-bar wiring, pipeline list, settings panel, toolbar, timeline, legend, cursor readout, finder, country card, measure panel, edit panel, region panel and region view (flat, and region3d: the relief model in WebGL), atlas print dialog
 ```
 
 ## Tests

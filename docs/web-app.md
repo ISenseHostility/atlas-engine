@@ -22,7 +22,9 @@ habitability, country and plate there. The **Display** tab holds relief, shading
 (equirectangular, Mollweide, Robinson) and texture size. The timeline at the
 bottom replays the drift, or, switched to **History**, the centuries in which
 the countries rose, conquered each other, broke apart and gathered into
-empires (see [History](world.md#history)). The seed and settings live in the URL, so a link is
+empires (see [History](world.md#history)); **Save → Video of the timeline**
+films either replay as an MP4 or WebM (see
+[Exports](exports.md#video-of-the-timeline)). The seed and settings live in the URL, so a link is
 a recipe; the link button copies it.
 
 **Presets** in the top bar are starting points: *Earth-like* (the defaults),
@@ -120,8 +122,21 @@ named in the local language: peaks, falls, gorges, lakes and small islands,
 listed beside the map. Drag to pan, scroll or pinch to zoom, and point at the
 ground for its height, climate, biome, water and people. The layer buttons
 switch between terrain, biomes, temperature and rain; the switches show or
-hide the rivers, borders, towns, sights and names. **Picture** saves what is
-on screen at twice the raster's size, and **Heightmap** the ground as a 16-bit
+hide the rivers, borders, towns, sights and names. **3D** beside the layers turns the square into a
+**relief model**: a block of the ground with the layer's picture, the fields,
+borders, rivers, roads and tracks laid over it and the names standing on it.
+Drag to turn and tilt it, drag with the right button (or two fingers) to move
+over it, scroll or pinch to come closer, double-click a spot to look at it;
+the arrow keys turn it, + and − zoom and 0 shows the whole block again. A
+name behind a range is hidden until the range is out of the way. The
+**Relief** slider sets how many times higher than true the ground is drawn,
+from true to scale to 40 times: a region opens at the step that lifts its
+highest ground to about a twelfth of its width. The sea lies flat and a lake
+at the level of its water. Pointing at the ground reads it as on the flat
+map, a click on a town opens its street plan, and Find turns the model to
+what it found. **Flat** goes back to the map. **Picture** saves what is
+on screen at twice the raster's size (of the model, the view as it stands,
+names included), and **Heightmap** the ground as a 16-bit
 PNG. **Planet** or Escape goes back. A region is built from the world, not
 saved with it: the same square of the same world always comes out the same.
 
@@ -153,7 +168,12 @@ of km across (the smallest that puts at most 32 down the page), numbered
 column and row. With the hex map picked, **Hex key CSV** and **Hex key
 JSON** save a table of every numbered hex: terrain, relief, fields, country,
 river, road or track, bridge, settlement, sights, the ruin in it and the
-people of another language than the country's own that lives there. The open region is part of the link, so a shared link opens
+people of another language than the country's own that lives there, with a
+d6 of encounters and the rumours told of it; **Hex tables** saves those as a
+booklet. **Tabletop pack** saves the region for a virtual tabletop: a ZIP
+with the map and the street plan of each town as scenes with the grid set,
+for Foundry and as Universal VTT, the hex map, its key and its tables (see
+[Exports](exports.md#tabletop-pack)). The open region is part of the link, so a shared link opens
 on it. **Keep** stores the square under a name with the recipe; the regional
 zoom's panel lists the kept regions (24 at most) and opens them again.
 
@@ -200,6 +220,16 @@ ramps for temperature and rain), and *Patterns* lays small glyphs over the
 category layers (pines on taiga, palms on rainforest, tufts on grassland, dots
 on desert, snowflakes on ice, waves on wetland, hatching and the like), so a
 class can be told by its shape as well as its colour. The key shows them.
+
+**Units.** Under Display, *Units* switches the page between metric and
+miles, feet and °F (with rain in inches and areas in square miles). It
+changes what is written, at once and everywhere on the page: the readout
+under the cursor, the map keys, the climate charts, the cards, the finder,
+the ruler and its journeys, the scale bar and the facts of a region. The
+choice is kept in this browser (`localStorage`, under `atlas-engine:units`),
+not in the link: a link opens in the units of whoever opens it. The
+generator's settings stay metric, and so does everything saved: atlas pages,
+the gazetteer, the hex key, the tabletop pack and the data files.
 
 **Orbit.** *Eccentricity* (0 to 0.4, default 0) and *Perihelion* (the
 season of the closest approach, advanced) are Climate settings. The year is
@@ -300,6 +330,24 @@ still with reduced motion), cast shadows offset away from the star, and hide
 the town lights on the night side. With Night on, the edge of the day glows
 warm, on the ground and in the air at the limb.
 
+## Recent worlds
+
+**Recent** in the top bar lists the last twelve worlds generated in this
+browser, newest first, each with its seed, how many countries it has and how
+long ago it was. Picking one opens its link: the recipe, and the view as it
+was left (the layer, globe or flat map, the overlays, the camera, the open
+card), so closing the tab does not lose your place. A world the server still
+holds is drawn at once; otherwise press Generate and it grows again, the same
+world from the same recipe.
+
+The list is kept in the browser's own storage (`localStorage`, under
+`atlas-engine:recent-worlds`) and nowhere else: there are no accounts, and
+the server never sees it. It holds links and nothing more, so a world
+sculpted by hand whose link runs past 16,000 letters is left out; save that
+one as a file. **Forget these** empties the list. In a private window, or
+with storage switched off, there is no list and everything else works as
+before.
+
 ## Shared links
 
 The recipe is the query string of the address (`/?seed=vesper&landPct=40`),
@@ -312,17 +360,21 @@ is what Discord, Slack and other chat apps show under a pasted link.
 address says what the page shows, in a `view` setting that no stage reads (so
 it never draws anything again): the layer, the clock's day and hour when the
 night side is on, the month on the scrubber, the era the history stands on,
-the card that is open (a country's, or a state's of the past) and the pinned
-spot. So you can send someone "this harbour at spring tide": turn on the
+the card that is open (a country's, or a state's of the past), the pinned
+spot, whether the world is shown as a globe or as a flat map and in which
+projection, the overlays that are switched on, and where the camera stands.
+So you can send someone "this harbour at spring tide": turn on the
 night side, set the clock to the day and the hour, open the country's card
 for its tides, click the harbour and press **Copy link**; the status line
 says what the link will open on. The address follows what you do after a
-moment, and Copy link brings it up to date at once. The layer, the clock and
-the month are in place as soon as the page opens; the card, the era and the
-pin wait for their world to be there, as an open region does.
+moment, and Copy link brings it up to date at once. The layer, the clock,
+the month, the flat map, the overlays and the camera are in place as soon as
+the page opens; the card, the era and the pin wait for their world to be
+there, as an open region does. A link that says where the camera stood opens
+its card and pin without flying to them: the view is the one that was sent.
 
 `view` is a few short words joined by `_`, for example
-`view=Ltides_D12_T750_C3_P12.5x-33.25`:
+`view=Ltides_D12_T750_C3_P12.5x-33.25_Fm_Obnrs_V12.5x-33.2x240`:
 
 | Word | Says |
 | --- | --- |
@@ -333,12 +385,14 @@ pin wait for their world to be there, as an open region does.
 | `C` | the id of the country whose card is open |
 | `S` | with `E`: the state of that era whose card is open, by the number of its polity |
 | `P` | the pinned spot, longitude `x` latitude in degrees; a named place there gets its name back |
+| `F` | the flat map, and its projection: `Fe` equirectangular, `Fm` Mollweide, `Fr` Robinson. Left out for the globe |
+| `O` | the overlays that are on, a letter each, in this order: `b` borders, `c` clouds, `d` roads, `g` grid, `k` night side, `l` sea routes, `m` resources, `n` names, `r` rivers, `s` sights, `t` trade, `u` currents, `w` wind. Left out while they are as a page opens with them (`nrs`); `O` alone is all of them off |
+| `V` | the camera: the longitude `x` latitude in the middle of the view, in degrees, `x` how near it is in hundredths. On the globe that is the camera's distance against the one the whole planet fits at (`100` the whole planet, `50` half as far out); on the flat map the zoom (`100` the whole world, `400` four times as large). Left out while the camera is where a page opens with it |
 
-A word that is not understood is left out, a view longer than 120 letters is
+A word that is not understood is left out, a view longer than 200 letters is
 none, and the server keeps only letters, digits, `.`, `-` and `_`. What the
-link does not carry: where the camera stands (it flies to the card or the
-pin), the globe or the flat map, the overlays that are switched on, and the
-tools that are out.
+link does not carry: the tools that are out, the relief and shading set
+under Display, and the texture size.
 
 The picture is an orthographic view centred on the middle of the land. The
 server generates the world for it when it is not cached: one picture at a

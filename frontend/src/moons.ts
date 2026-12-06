@@ -4,6 +4,7 @@
 // for the day, and the clock at longitude 0 for the part of it. Free of
 // rendering, so it can be tested.
 
+import { metresText } from './units';
 import type { Calendar } from './api/client';
 import { clockText, sunLongitude, wrapDay } from './daytime';
 
@@ -209,7 +210,7 @@ export function tideNow(calendar: Pick<Calendar, 'moons'> | undefined, port: Tid
   return { m: Math.max(0, m), rising: tideHeight(calendar, port, time + 1 / 1440) > m };
 }
 
-const metres = (m: number): string => `${m.toFixed(1)} m`;
+const metres = (m: number): string => metresText(m);
 
 /** "High water 03:10 and 15:35 · low water 09:20 and 21:45", by the harbour's own clock. */
 export function tideTableText(turns: TideTurn[], dayHours: number): string {

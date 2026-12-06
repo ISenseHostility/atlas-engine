@@ -7,6 +7,9 @@ import { setupClicks } from './app/clicks';
 import { createControls } from './app/controls';
 import { createDisplay } from './app/display';
 import { createLink } from './app/link';
+import { createRecent } from './app/recent';
+import { storedUnits } from './app/units';
+import { setUnits } from './units';
 import { setupKeys } from './app/keys';
 import { createPlaces } from './app/places';
 import { createProbe } from './app/probe';
@@ -24,6 +27,8 @@ import { GROUPS, groupsFor } from './ui/stages';
  * (each in its own file under app/) and paints the world the address names.
  */
 async function boot(): Promise<void> {
+  // The units picked last time, before anything is written.
+  setUnits(storedUnits());
   fillIcons();
   const status = createStatus();
   const { setStatus, setPill } = status;
@@ -53,6 +58,7 @@ async function boot(): Promise<void> {
   app.run = createRun(app);
   app.controls = createControls(app);
   app.link = createLink(app, app.linkedView);
+  app.recent = createRecent(app);
   setupTopBar(app);
   setupSaveMenu(app);
   setupKeys(app);

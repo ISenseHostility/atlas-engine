@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,6 +63,9 @@ type AtlasWorld struct {
 	// people of its country ("" where they are). Nil for a world without them.
 	Ruins      []HexNote
 	MinorityAt func(cell int32) string
+	// When says the page shows the world of another time, in the words the
+	// line under its title ends with: "1,200 years ago". "" for today.
+	When string
 }
 
 // ErrNoWorld is what Atlas answers for options that are fine but no world
@@ -526,6 +530,15 @@ func niceBelow(v float64) float64 {
 
 // subtitle says what the page shows.
 func (d *atlasDraw) subtitle() string {
+	s := d.whereShown()
+	if d.aw.When != "" {
+		s += ", " + d.aw.When
+	}
+	return s
+}
+
+// whereShown says which part of the world the page shows.
+func (d *atlasDraw) whereShown() string {
 	pg := d.pg
 	if pg.spanLon >= 360 && pg.spanLat >= 180 {
 		return "A map of the whole world"
@@ -1375,7 +1388,7 @@ func (d *atlasDraw) key(items []keyItem, left, right, y float64) {
 // handDrawnKey is the key of the parchment and ink pages.
 func (d *atlasDraw) handDrawnKey() []keyItem {
 	u, p := d.pg.u, d.pal
-	return []keyItem{
+	items := []keyItem{
 		{"Capital", func(b *strings.Builder, x, y, _ float64) {
 			fmt.Fprintf(b, `<circle cx="%s" cy="%s" r="%s" fill="%s" stroke="%s" stroke-width="%s"/><circle cx="%s" cy="%s" r="%s" fill="%s"/>`,
 				mm(x), mm(y), mm(0.62*u), p.land, p.ink, mm(0.17*u), mm(x), mm(y), mm(0.3*u), p.border)
@@ -1406,6 +1419,11 @@ func (d *atlasDraw) handDrawnKey() []keyItem {
 		{"Marsh", func(b *strings.Builder, x, y, s float64) { marsh(b, x, y+0.5*u, 0.6*s) }},
 		{"Desert", func(b *strings.Builder, x, y, s float64) { dune(b, x, y+0.4*u, 0.7*s) }},
 	}
+	// A page of the past has no roads to explain.
+	if len(d.aw.Countries.Roads) == 0 {
+		items = slices.DeleteFunc(items, func(k keyItem) bool { return k.name == "Road" })
+	}
+	return items
 }
 
 // handDrawnPage writes the parchment or ink page.

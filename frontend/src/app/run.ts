@@ -111,6 +111,8 @@ export function createRun(app: App): Run {
       app.tools.openLinkedRegion();
       // And one that names a card, an era or a pinned spot shows them.
       app.link.openLinked();
+      // A world that is all there is one to come back to.
+      app.recent?.remember();
     }
     const changed = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) === 'changed');
     const failed = GROUPS.filter((g) => app.controls.pipeline.groupStatus(g.id) === 'failed');
@@ -219,7 +221,8 @@ export function createRun(app: App): Run {
         state.eraIndex = null;
         app.controls.timeline.showFinal();
         setStatus(`Done in ${seconds} s.`, 'info', 6);
-        void replan();
+        // Planned again, the manifests are those of this world: then it is one to come back to.
+        void replan().then(() => app.recent.remember());
         app.display.queueDisplay();
         break;
       }

@@ -17,6 +17,10 @@ import { WEALTH_RANGE, wealthLegend } from '../trade';
 import { hexToRGB, Mode, plateColor } from '../shading';
 import type { Layer } from '../textures';
 import { formatWhole } from '../ui/probe';
+import { areaUnit, densityIn, heightText, rainText, speedText, tempSpanText, tempText, unitSystem } from '../units';
+
+/** A height in km on a map key: feet where the reader picked them. */
+const tall = (km: number): string => (unitSystem() === 'imperial' ? heightText(km * 1000) : `${km} km`);
 import { yearsAgo } from '../ui/timeline';
 import { landShares } from '../zones';
 import type { App } from './app';
@@ -94,12 +98,12 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       const landStats = manifest(source === 'surface' ? 'sealevel' : source)?.stats as { landPct?: number; iceSeaDropM?: number } | undefined;
       const landPct = landStats?.landPct;
       // With the ice counted, the sea stands lower by what the sheets hold.
-      const iceDrop = landStats?.iceSeaDropM ? ` · sea ${Math.round(landStats.iceSeaDropM)} m lower for the ice` : '';
+      const iceDrop = landStats?.iceSeaDropM ? ` · sea ${heightText(landStats.iceSeaDropM)} lower for the ice` : '';
       const land = landPct === undefined ? '' : ` · ${landPct.toFixed(1)}% land${iceDrop}`;
       const title = month === null ? `Height above sea level${land}` : `Height above sea level · snow and sea ice of month ${month + 1}`;
       drawLegend = () =>
         // Colour stops sit where landColor() in shading.glsl puts them, on a 0 to 6 km scale.
-        legend.ramp(title, ['#547f45 0%', '#80994f 5%', '#bdb370 15%', '#a1825e 30%', '#85706a 53%', '#dbdbdb 80%', '#f7f7f7 100%'], ['coast', '2 km', '4 km', '6 km']);
+        legend.ramp(title, ['#547f45 0%', '#80994f 5%', '#bdb370 15%', '#a1825e 30%', '#85706a 53%', '#dbdbdb 80%', '#f7f7f7 100%'], ['coast', tall(2), tall(4), tall(6)]);
       break;
     }
     case 'biomes': {
@@ -315,9 +319,12 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       uniforms.uRange.value.set(0, peak);
       // The scale is logarithmic: its middle is the square root of its top.
       const middle = Math.sqrt(1 + peak) - 1;
-      const perKm2 = (v: number) => (v >= 10 ? formatWhole(v) : v.toFixed(1));
+      const perArea = (perKm2: number) => {
+        const v = densityIn(perKm2);
+        return v >= 10 ? formatWhole(v) : v.toFixed(1);
+      };
       drawLegend = () =>
-        legend.ramp(`People per km² · ${formatPeople(stats.population ?? 0)} in all`, ['#1a1729', '#4d2161', '#9e336b', '#eb7845', '#ffe699'], ['0', perKm2(middle), perKm2(peak)]);
+        legend.ramp(`People per ${areaUnit()} · ${formatPeople(stats.population ?? 0)} in all`, ['#1a1729', '#4d2161', '#9e336b', '#eb7845', '#ffe699'], ['0', perArea(middle), perArea(peak)]);
       break;
     }
     case 'wealth': {
@@ -401,7 +408,7 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
         legend.ramp(
           `Tidal range · ${tideText(tideStats.tideMeanM ?? 0)} on average, ${tideText(tideStats.tideMaxM ?? 0)} at most`,
           ['#ccede6', '#73cccc', '#298cbf', '#4047a6', '#bf338c'],
-          ['0', '2 m', '4 m', '6 m', '8 m'],
+          ['0', ...[2, 4, 6, 8].map((m) => heightText(m))],
           calendar ? calendarLines(calendar) : [],
         );
       break;
@@ -440,7 +447,7 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       dataInfo = { min: 0, max: 4000, log: false };
       uniforms.uRange.value.set(0, 3000);
       const icePct = (manifest(climate)?.stats as { icePct?: number } | undefined)?.icePct ?? 0;
-      drawLegend = () => legend.ramp(`Ice sheets · ${icePct.toFixed(1)}% of the land`, ['#94c7ed', '#ffffff'], ['thin', '1.5 km', '3 km thick']);
+      drawLegend = () => legend.ramp(`Ice sheets · ${icePct.toFixed(1)}% of the land`, ['#94c7ed', '#ffffff'], ['thin', tall(1.5), `${tall(3)} thick`]);
       break;
     }
     case 'swing': {
@@ -456,7 +463,7 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
         legend.ramp(
           'Daily swing · from the cold before dawn to the warm afternoon',
           ['#fde8a3', '#f59e5c', '#c74d6e', '#6b2e85', '#1f174d'],
-          ['0', '9 °C', '18 °C'],
+          ['0', tempSpanText(9), tempSpanText(18)],
           ['Steady at sea and on wet coasts, wide in dry air far inland and in the mountains'],
         );
       break;
@@ -482,12 +489,12 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       }
       const inMonth = month === null ? '' : ` in month ${month + 1}`;
       drawLegend = temp
-        ? () => legend.ramp(`Temperature${inMonth}`, RAMPS.temperature[view.palette], ['−40 °C', '0 °C', '40 °C'])
+        ? () => legend.ramp(`Temperature${inMonth}`, RAMPS.temperature[view.palette], [tempText(-40), tempText(0), tempText(40)])
         : () =>
             legend.ramp(
               month === null ? 'Rain and snow, per year' : `Rain and snow${inMonth}`,
               RAMPS.precipitation[view.palette],
-              month === null ? ['none', '1,000 mm', '4,000 mm'] : monthRainLabels(),
+              month === null ? ['none', rainText(1000), rainText(4000)] : monthRainLabels(),
             );
       break;
     }
@@ -499,7 +506,7 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       }
       mode = Mode.flow;
       drawLegend = () =>
-        legend.ramp(view.layer === 'wind' ? 'Wind speed' : 'Current strength', ['#1a2138', '#265c94', '#4dadb3', '#eddb80', '#fafaf2'], ['calm', view.layer === 'wind' ? '20 m/s' : 'strong']);
+        legend.ramp(view.layer === 'wind' ? 'Wind speed' : 'Current strength', ['#1a2138', '#265c94', '#4dadb3', '#eddb80', '#fafaf2'], ['calm', view.layer === 'wind' ? speedText(20) : 'strong']);
       break;
     }
     case 'age': {

@@ -86,7 +86,7 @@ describe('atlas-engine, with its engine', { skip: built ? false : 'the engine is
     const r = await run([
       '--seed', 'e2e', ...SMALL, '--moons', '2', '--hold-sea-level',
       '--save', 'planet,recipe', '--preview', '--map', 'png,svg,geojson', '--size', '512', '--heightmap', '--heightmap-size', '2048',
-      '--atlas', 'parchment,hex', '--paper', 'a4', '--hexes', '24', '--hexkey', 'csv', '--gazetteer', 'md',
+      '--atlas', 'parchment,hex', '--paper', 'a4', '--hexes', '24', '--hexkey', 'csv,md', '--gazetteer', 'md', '--site', '--tiles', '1',
       '--layers', 'biome,temperature0*', '--textures', 'erosion.elevation', '--data', '--flags',
       '--zoom', '10,20,300,512', '--zoom-atlas', 'ink',
       '-o', out, '--json',
@@ -103,7 +103,7 @@ describe('atlas-engine, with its engine', { skip: built ? false : 'the engine is
     const paths = result.files.map((f) => f.path);
     for (const want of [
       'e2e.planet', 'e2e.planet.json', 'preview.png', 'map.png', 'map.svg', 'map.geojson', 'heightmap.png',
-      'atlas-parchment.svg', 'atlas-hex.svg', 'hexkey.csv', 'gazetteer.md',
+      'atlas-parchment.svg', 'atlas-hex.svg', 'hexkey.csv', 'hex-tables.md', 'gazetteer.md', 'site/index.html', 'site/style.css', 'site/maps/world.svg', 'webmap/index.html', 'webmap/map.js', 'webmap/tiles/0/0/0.jpg', 'webmap/tiles/1/1/1.jpg',
       'layers/biomes.biome.png', 'layers/climate.temperature01.png', 'layers/climate.temperature09.png',
       'textures/erosion.elevation.png', 'textures/index.json',
       'data/countries.json', 'data/chronicle.json', 'data/rivers.json', 'data/roads.json',
@@ -119,6 +119,11 @@ describe('atlas-engine, with its engine', { skip: built ? false : 'the engine is
     assert.match(readFileSync(join(out, 'atlas-parchment.svg'), 'utf8'), /Drawn by Atlas Engine/);
     assert.equal(JSON.parse(readFileSync(join(out, 'map.geojson'), 'utf8')).type, 'FeatureCollection');
     assert.match(readFileSync(join(out, 'gazetteer.md'), 'utf8'), /^# /);
+    // The site: a page for every country, each linked from the front page.
+    const front = readFileSync(join(out, 'site', 'index.html'), 'utf8');
+    const pages = paths.filter((p) => p.startsWith('site/countries/'));
+    assert.equal(pages.length, result.world.countries);
+    for (const p of pages) assert.ok(front.includes(`href="${p.slice('site/'.length)}"`), `${p} is not linked from the front page`);
     // The picture of a layer is in colours; the texture is the data, in 16-bit grey.
     assert.equal(readFileSync(join(out, 'textures/erosion.elevation.png'))[24], 16);
     assert.notEqual(readFileSync(join(out, 'layers/biomes.biome.png'))[25], 0);

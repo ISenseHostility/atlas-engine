@@ -3,6 +3,7 @@ package export
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -222,6 +223,9 @@ func (d *atlasDraw) hexPage() {
 	smp := &sampler{pg: pg, g: d.g, cls: d.cls, aw: d.aw}
 	h := d.newHexGrid(smp)
 	sub := fmt.Sprintf("A hex map, %d hexes across · one hex is %s km from side to side, north to south", h.cols, kmText(d.hexKm(h)))
+	if d.aw.When != "" {
+		sub += " · the world " + d.aw.When
+	}
 	d.header(sub)
 	w.WriteString(d.css())
 	w.WriteString("<defs>\n")
@@ -453,6 +457,10 @@ func (d *atlasDraw) hexPage() {
 			fmt.Fprintf(b, `<path d="M%sh%s" stroke="%s" stroke-width="%s" stroke-dasharray="%s %s"/>`, pt(x-s/2, y), mm(s), p.road, mm(0.22*u), mm(0.7*u), mm(0.45*u))
 		}},
 	)
+	// A page of the past has no roads to explain.
+	if len(d.aw.Countries.Roads) == 0 {
+		items = slices.DeleteFunc(items, func(k keyItem) bool { return k.name == "Road" })
+	}
 	d.key(items, pg.fx+barW+3*u, pg.fx+pg.fw-creditW-3*u, footY+0.5*u)
 	w.WriteString("</svg>\n")
 }

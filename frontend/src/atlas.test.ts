@@ -84,6 +84,21 @@ describe('atlas options', () => {
     expect(atlasFileName('vesper', { ...o, style: 'languages' }, 'svg')).toBe('vesper-languages-a2.svg');
   });
 
+  it('asks for a page of the past by its era, in the looks that have a past', () => {
+    const era = new URL(atlasURL('k1', { ...o, style: 'parchment', era: 3 }), 'http://x');
+    expect(era.searchParams.get('era')).toBe('3');
+    expect(new URL(atlasURL('k1', { ...o, era: 'all' }), 'http://x').searchParams.get('era')).toBe('all');
+    expect(new URL(atlasURL('k1', { ...o, era: 0 }), 'http://x').searchParams.get('era')).toBe('0');
+    // Today, and the thematic looks, which are of today only.
+    for (const today of [{ ...o }, { ...o, era: null }, { ...o, era: -1 }, { ...o, era: 2.5 }, { ...o, style: 'diplomacy' as const, era: 3 }]) {
+      expect(new URL(atlasURL('k1', today), 'http://x').searchParams.has('era')).toBe(false);
+    }
+    expect(atlasFileName('vesper', { ...o, era: 3 }, 'svg')).toBe('vesper-hex-a2-era3.svg');
+    expect(atlasFileName('vesper', { ...o, era: 3 }, 150)).toBe('vesper-hex-a2-era3-150dpi.png');
+    expect(atlasFileName('vesper', { ...o, era: 'all' }, 'svg')).toBe('vesper-hex-a2-eras.zip');
+    expect(atlasFileName('vesper', { ...o, style: 'swing', era: 3 }, 'svg')).toBe('vesper-swing-a2.svg');
+  });
+
   it('asks for the key to the same hexes as the page', () => {
     const page = new URL(atlasURL('k1', o), 'http://x');
     const key = new URL(hexKeyURL('k1', o, 'json'), 'http://x');

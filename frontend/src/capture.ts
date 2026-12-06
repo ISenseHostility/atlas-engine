@@ -12,9 +12,20 @@ export function capturePicture(canvas: HTMLCanvasElement, labels: ShownLabel[]):
   const ctx = shot.getContext('2d');
   if (!ctx) return Promise.reject(new Error('This browser cannot save the picture.'));
   ctx.drawImage(canvas, 0, 0);
+  drawNames(ctx, labels, canvas.width / Math.max(canvas.clientWidth, 1));
+  return new Promise((resolve, reject) => {
+    shot.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not write the picture.'))), 'image/png');
+  });
+}
 
-  // The names are page text laid over the canvas: redraw each as it is styled there.
-  const scale = canvas.width / Math.max(canvas.clientWidth, 1);
+/**
+ * Draws the names over a copy of the picture. They are page text laid over
+ * the canvas: each is redrawn as it is styled there. scale is how many
+ * pixels of the copy a pixel of the page is.
+ */
+export function drawNames(ctx: CanvasRenderingContext2D, labels: ShownLabel[], scale: number): void {
+  ctx.save();
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   for (const { node, x, y, glyphs } of labels) {
     const style = getComputedStyle(node);
@@ -51,7 +62,5 @@ export function capturePicture(canvas: HTMLCanvasElement, labels: ShownLabel[]):
     ctx.fillText(text, left, top);
     ctx.fillText(text, left, top);
   }
-  return new Promise((resolve, reject) => {
-    shot.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not write the picture.'))), 'image/png');
-  });
+  ctx.restore();
 }
