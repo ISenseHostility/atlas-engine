@@ -1,0 +1,64 @@
+name: publish to npm
+
+# Run by hand from the Actions tab. It builds the engine for every platform
+# from the latest commit on main, runs the tests of the command-line tool
+# against the engine it built, and publishes the seven packages: the engine
+# for each platform first, then atlas-engine-cli.
+#
+# The version is the one in cli/package.json; a package whose version is on
+# npm already is left alone, so a run that broke off can be started again.
+#
+# Needs one repository secret: NPM_TOKEN, an npm access token that may
+# publish atlas-engine-cli and the atlas-engine-cli-<platform> packages.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only show what would be published
+        type: boolean
+        default: true
+      tag:
+        description: The npm tag to publish under
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Build the engine for every platform
+        working-directory: cli
+        run: npm run build:all
+      - name: Test the tool against the engine
+        working-directory: cli
+        run: npm test
+      - name: Publish
+        working-directory: cli
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          NPM_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node scripts/publish.mjs --tag "$NPM_TAG" --dry-run
+          else
+            if [ -z "$NODE_AUTH_TOKEN" ]; then
+              echo "::error::The NPM_TOKEN secret is not set."
+              exit 1
+            fi
+            node scripts/publish.mjs --tag "$NPM_TAG"
+          fi

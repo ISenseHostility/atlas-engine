@@ -85,9 +85,19 @@ func (s *Server) postcard(ctx context.Context, p pipeline.Params) ([]byte, error
 }
 
 // preview serves the picture for a link: the planet of the recipe in the
-// query string, 1200 × 630.
+// query string, 1200 × 630. With key=… it is the planet a cached stage
+// belongs to instead, which a recipe in a query cannot always say: an opened
+// file and a biome table of one's own do not travel in one.
 func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	p, _ := pipeline.FromQuery(r.URL.Query())
+	if key := r.URL.Query().Get("key"); key != "" {
+		e, ok := s.runner.Cache().Get(key)
+		if !ok {
+			writeErr(w, http.StatusNotFound, "this world is not in the cache any more; generate it again, then ask for its picture")
+			return
+		}
+		p = e.Params
+	}
 	png, err := s.postcard(r.Context(), p)
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -153,8 +163,8 @@ func linkTags(base string, p pipeline.Params) string {
 	}
 	return tag("name", "description", about) +
 		tag("property", "og:type", "website") +
-		tag("property", "og:site_name", "Planet generator") +
-		tag("property", "og:title", seed+" · Planet generator") +
+		tag("property", "og:site_name", "Atlas Engine") +
+		tag("property", "og:title", seed+" · Atlas Engine") +
 		tag("property", "og:description", about) +
 		tag("property", "og:url", page) +
 		tag("property", "og:image", picture) +

@@ -113,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/explore", s.explore)
 	mux.HandleFunc("GET /api/export", s.export)
 	mux.HandleFunc("GET /api/export/heightmap", s.exportHeightmap)
+	mux.HandleFunc("GET /api/export/picture", s.exportPicture)
 	mux.HandleFunc("GET /api/export/vector", s.exportVector)
 	mux.HandleFunc("GET /api/export/atlas", s.exportAtlas)
 	mux.HandleFunc("GET /api/export/gazetteer", s.exportGazetteer)
@@ -414,13 +415,25 @@ func (s *Server) layer(w http.ResponseWriter, r *http.Request) {
 		}
 		size = n
 	}
+	// picture=1 asks for the layer in colours, to be looked at as it is; the
+	// layer itself is data the page shades, and looks like nothing on its own.
+	picture := r.URL.Query().Get("picture") == "1"
 	name := fmt.Sprintf("%s@%d", layer, size)
+	if picture {
+		name = "picture:" + name
+	}
 	if png, ok := s.runner.Cache().Layer(e.Key, name); ok {
 		writePNG(w, png)
 		return
 	}
 	v, err, _ := s.render.Do(e.Key+"/"+name, func() (any, error) {
-		png, err := render.Render(e.Out, e.Params.RadiusKm(), layer, size)
+		var png []byte
+		var err error
+		if picture {
+			png, err = render.DebugPNG(e.Out, e.Params.RadiusKm(), layer, size, s.seaAt(e))
+		} else {
+			png, err = render.Render(e.Out, e.Params.RadiusKm(), layer, size)
+		}
 		if err == nil {
 			s.runner.Cache().PutLayer(e.Key, name, png)
 		}
@@ -431,6 +444,30 @@ func (s *Server) layer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writePNG(w, v.([]byte))
+}
+
+// seaAt is the sea level a stage's ground is drawn against: that of the last
+// stage up to it, in run order, that fitted one and is still cached; 0 before
+// any did.
+func (s *Server) seaAt(e *pipeline.Entry) float32 {
+	keys := s.runner.Pipeline().Keys(e.Params)
+	sea := float32(0)
+	for _, stage := range s.runner.Pipeline().Order() {
+		if c, ok := s.runner.Cache().Get(keys[stage]); ok {
+			switch o := c.Out.(type) {
+			case *world.Drift:
+				sea = o.SeaLevel
+			case *world.SeaLevel:
+				sea = o.SeaLevel
+			case *world.Erosion:
+				sea = o.SeaLevel
+			}
+		}
+		if stage == e.Stage {
+			break
+		}
+	}
+	return sea
 }
 
 func levelOf(cells int) int {
@@ -797,6 +834,44 @@ func (s *Server) heightmap(p pipeline.Params, er *world.Erosion, size int) ([]by
 		return nil, err
 	}
 	return v.([]byte), nil
+}
+
+// exportPicture downloads the world drawn flat, as a .planet file's own
+// picture shows it: biome colours over shaded relief, with the lakes.
+// GET /api/export/picture?key=…&size=2048.
+func (s *Server) exportPicture(w http.ResponseWriter, r *http.Request) {
+	size := 2048
+	if q := r.URL.Query().Get("size"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || !layerSizes[n] {
+			writeErr(w, http.StatusBadRequest, "size must be 256, 512, 1024, 2048, 4096 or 8192")
+			return
+		}
+		size = n
+	}
+	p, need, ok := s.exported(w, r)
+	if !ok {
+		return
+	}
+	er, _ := need("erosion").(*world.Erosion)
+	hy, _ := need("hydrology").(*world.Hydrology)
+	bi, _ := need("biomes").(*world.Biomes)
+	if er == nil || hy == nil || bi == nil {
+		writeErr(w, http.StatusInternalServerError, "could not rebuild this world for export; generate it again, then download")
+		return
+	}
+	key := s.runner.Pipeline().Keys(p)["biomes"]
+	name := fmt.Sprintf("flat@%d", size)
+	png, cached := s.runner.Cache().Layer(key, name)
+	if !cached {
+		v, _, _ := s.render.Do(key+"/"+name, func() (any, error) {
+			png := render.Preview(size, er.Level, p.RadiusKm(), er.Elevation, er.SeaLevel, er.Ocean, bi.Biome, bi.Table, hy.Lake)
+			s.runner.Cache().PutLayer(key, name, png)
+			return png, nil
+		})
+		png = v.([]byte)
+	}
+	attach(w, "image/png", fmt.Sprintf("%s-map-%d.png", fileStem(p.Seed), size), png)
 }
 
 // exportVector downloads the finished map as lines and points: GeoJSON for

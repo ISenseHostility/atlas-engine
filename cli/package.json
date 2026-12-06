@@ -1,0 +1,55 @@
+{
+  "name": "atlas-engine-cli",
+  "version": "0.1.0",
+  "description": "Atlas Engine from the command line: grow a whole planet from a seed, with its terrain, climate, rivers, countries, languages and history, and save it as maps, atlas pages, data and a gazetteer.",
+  "keywords": [
+    "worldbuilding",
+    "world-generator",
+    "map-generator",
+    "fantasy-map",
+    "procedural-generation",
+    "planet",
+    "terrain",
+    "heightmap",
+    "hex-map",
+    "tabletop",
+    "rpg",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "ISenseHostility",
+  "homepage": "https://github.com/ISenseHostility/atlas-engine/tree/main/cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ISenseHostility/atlas-engine.git",
+    "directory": "cli"
+  },
+  "bugs": {
+    "url": "https://github.com/ISenseHostility/atlas-engine/issues"
+  },
+  "type": "module",
+  "bin": {
+    "atlas-engine": "bin/atlas-engine.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.4.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:all": "node scripts/build.mjs --all",
+    "test": "node --test",
+    "release": "node scripts/publish.mjs"
+  },
+  "optionalDependencies": {
+    "atlas-engine-cli-darwin-arm64": "0.1.0",
+    "atlas-engine-cli-darwin-x64": "0.1.0",
+    "atlas-engine-cli-linux-arm64": "0.1.0",
+    "atlas-engine-cli-linux-x64": "0.1.0",
+    "atlas-engine-cli-win32-arm64": "0.1.0",
+    "atlas-engine-cli-win32-x64": "0.1.0"
+  }
+}

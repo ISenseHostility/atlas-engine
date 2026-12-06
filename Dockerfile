@@ -16,11 +16,11 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=web /src/backend/internal/web/dist ./internal/web/dist
-RUN CGO_ENABLED=0 go build -tags embed -trimpath -ldflags="-s -w" -o /planet-server ./cmd/server
+RUN CGO_ENABLED=0 go build -tags embed -trimpath -ldflags="-s -w" -o /atlas-engine-server ./cmd/server
 
 # 3. Runtime: nothing but the binary. No disk state; the cache is memory only.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /planet-server /planet-server
+COPY --from=build /atlas-engine-server /atlas-engine-server
 EXPOSE 8080
-ENTRYPOINT ["/planet-server"]
+ENTRYPOINT ["/atlas-engine-server"]
 CMD ["-addr", ":8080"]

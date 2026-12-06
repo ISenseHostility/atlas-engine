@@ -373,7 +373,7 @@ func (d *atlasDraw) header(subtitle string) {
 	fmt.Fprintf(d.w, `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="%smm" height="%smm" viewBox="0 0 %s %s">
 <title>%s</title>
-<desc>%s. Drawn by Planet Map Generator from the seed %s; this map is in the public domain.</desc>
+<desc>%s. Drawn by Atlas Engine from the seed %s; this map is in the public domain.</desc>
 `, mm(pg.W), mm(pg.H), mm(pg.W), mm(pg.H), esc(d.title), esc(subtitle), esc(d.aw.Seed))
 }
 
@@ -1321,7 +1321,7 @@ func (d *atlasDraw) scaleBar(x, y float64) float64 {
 func (d *atlasDraw) credit(x, y float64) float64 {
 	size := 1.6 * d.pg.u
 	l1 := "Seed: " + d.aw.Seed
-	l2 := "Drawn by Planet Map Generator · public domain"
+	l2 := "Drawn by Atlas Engine · public domain"
 	fmt.Fprintf(d.w, `<g id="credit"><text class="credit" x="%s" y="%s" font-size="%s" text-anchor="end">%s</text><text class="credit" x="%s" y="%s" font-size="%s" text-anchor="end">%s</text></g>`+"\n",
 		mm(x), mm(y+size), mm(size), esc(l1), mm(x), mm(y+2.5*size), mm(size), esc(l2))
 	return math.Max(textWidth(l1, size, 0, false), textWidth(l2, size, 0, false))

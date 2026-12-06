@@ -10,3 +10,6 @@ frontend/dist/
 .playwright-mcp/
 .claude/compact-notes/
 .claude/last-test-*
+# the engine built for npm, one package per platform (cli/scripts/build.mjs)
+cli/npm/
+cli/*.tgz
