@@ -175,6 +175,9 @@ type DriftStats struct {
 	Resamples      int     `json:"resamples"`
 	ContinentalPct float64 `json:"continentalPct"`
 	TotalMyr       float64 `json:"totalMyr"`
+	// Gathered is how close together the continents lie at the end, 0 to 1:
+	// near 1 for one landmass, near 0 for continents all round the planet.
+	Gathered float64 `json:"gathered"`
 }
 
 type Drift struct {
@@ -195,6 +198,27 @@ type Drift struct {
 type Surface struct {
 	Level     int
 	Elevation []float32
+	// Shape is what the shaping of the continents did, nil when the settings
+	// asked for none. Not part of the hash: the terrain already is.
+	Shape *ShapeStats
+}
+
+// ShapeStats counts what the shaping of the continents did to the terrain
+// the drift left.
+type ShapeStats struct {
+	// Continents is how many landmasses of a continent's size the shaped
+	// surface holds, at the sea level that fits it.
+	Continents int `json:"continents"`
+	// Parted are the seaways cut through a continent, Joined the isthmuses
+	// raised between two, and Drowned the continents sunk to their heights.
+	Parted  int `json:"parted"`
+	Joined  int `json:"joined"`
+	Drowned int `json:"drowned"`
+	// InlandSeas and Archipelagos are those made, and Sunk the tectonic
+	// cells of lowland the fragmentation lowered.
+	InlandSeas   int `json:"inlandSeas"`
+	Archipelagos int `json:"archipelagos"`
+	Sunk         int `json:"sunk"`
 }
 
 // CurrentBasis holds what the ocean-current solve needs that depends only on

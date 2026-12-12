@@ -18,7 +18,9 @@ globe to explore, maps to print, and data to build on.
 - **Terrain from tectonics.** Plates carry the continents for 200 million
   years: rifts open, sea floor sinks at trenches, ranges rise where plates
   meet, hotspots leave island chains. Erosion then cuts valleys and lays
-  plains.
+  plains. Or say what you want: how many continents, how broken up, with
+  how many archipelagos and inland seas, at which moment of the
+  supercontinent cycle.
 - **A climate that follows the land.** Winds, ocean currents, rain shadows,
   monsoons and ice, month by month, from the planet's tilt, day and star.
   Rivers and lakes follow the rain, and biomes follow both.

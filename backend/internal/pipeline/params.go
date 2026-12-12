@@ -42,6 +42,10 @@ type Params struct {
 	SinkAge            float64 `json:"sinkAge"`
 	Hotspots           int     `json:"hotspots"`
 	IslandHeight       float64 `json:"islandHeight"`
+	// CyclePhase says which moment of the supercontinent cycle the world is
+	// taken at: 0 the end of the drift, 1 when the continents lay most
+	// scattered, 2 when they had gathered again after that.
+	CyclePhase int `json:"cyclePhase"`
 
 	// surface
 	SurfaceLevel    int     `json:"surfaceLevel"`
@@ -52,6 +56,14 @@ type Params struct {
 	// as the sculpt package writes them; "" for none.
 	Sketch  string `json:"sketch"`
 	Brushes string `json:"brushes"`
+	// The shaping of the continents, on the terrain the drift leaves: how
+	// many continents there are to be (0 leaves them as they drifted), how
+	// far their lowlands are broken into sounds and islands, and how many
+	// island chains and inland seas are added.
+	Continents    int     `json:"continents"`
+	Fragmentation float64 `json:"fragmentation"`
+	Archipelagos  int     `json:"archipelagos"`
+	InlandSeas    int     `json:"inlandSeas"`
 
 	// climate
 	AxialTilt    float64 `json:"axialTilt"`
@@ -209,12 +221,17 @@ var specs = []ParamSpec{
 	{Key: "sinkAge", Label: "Sea floor sinks after (Myr)", Stage: "drift", Kind: "number", Min: 60, Max: 400, Step: 10, Default: 180.0, Hint: "sea floor older than this starts down a trench of its own, also off a quiet coast: lower closes oceans sooner. Earth's oldest sea floor is about 180 Myr"},
 	{Key: "hotspots", Label: "Hotspots", Stage: "drift", Kind: "int", Min: 0, Max: 24, Step: 1, Default: 6, Advanced: true, Hint: "mantle plumes that leave island chains"},
 	{Key: "islandHeight", Label: "Island height", Stage: "drift", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.5, Hint: "how high hotspot and island-arc volcanoes build; 0 keeps them all under water"},
+	{Key: "cyclePhase", Label: "Supercontinent cycle", Stage: "drift", Kind: "int", Min: 0, Max: 2, Step: 1, Default: 0, Hint: "which moment of the drift the world is taken at: 0 its end, 1 when the continents lay most scattered, 2 when they had gathered again after that. The drift runs its whole length and the timeline stops at the moment taken; give it 400 Myr or more for the continents to gather again"},
 
 	{Key: "surfaceLevel", Label: "Surface grid level", Stage: "surface", Kind: "int", Min: 7, Max: 9, Step: 1, Default: 8, Advanced: true, Hint: "8 ≈ 28 km cells; 9 is 4× slower"},
 	{Key: "detailAmplitude", Label: "Detail noise amplitude", Stage: "surface", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.0},
 	{Key: "detailOctaves", Label: "Detail noise octaves", Stage: "surface", Kind: "int", Min: 1, Max: 10, Step: 1, Default: 6},
 	{Key: "coastDetail", Label: "Coastline detail", Stage: "surface", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.6, Hint: "0 follows the tectonic cells; higher values break their edges into bays, capes and islands"},
 
+	{Key: "continents", Label: "Continents", Stage: "surface", Kind: "int", Min: 0, Max: 12, Step: 1, Default: 0, Hint: "how many continents the world is to have: 0 leaves them as the drift made them. A great landmass is parted by a seaway through its lowlands, two that lie near are joined by an isthmus, and one too many far out at sea is drowned to its heights. A continent is a landmass of 5 million km² or more"},
+	{Key: "fragmentation", Label: "Fragmentation", Stage: "surface", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0, Hint: "how far the lowlands of the continents are broken up by sounds and straits, leaving their heights as peninsulas and islands; 0 leaves the coasts as the drift made them. Land % still holds: the sea falls to make up for what is drowned"},
+	{Key: "archipelagos", Label: "Archipelagos", Stage: "surface", Kind: "int", Min: 0, Max: 12, Step: 1, Default: 0, Hint: "chains of islands raised in the open sea, well away from the continents"},
+	{Key: "inlandSeas", Label: "Inland seas", Stage: "surface", Kind: "int", Min: 0, Max: 6, Step: 1, Default: 0, Hint: "deep basins sunk into the interiors of the largest continents, each a sea of its own with no way out to the ocean"},
 	{Key: "sketch", Label: "Sketch", Stage: "surface", Kind: "text", Default: "", Hidden: true},
 	{Key: "brushes", Label: "Brushes", Stage: "surface", Kind: "text", Default: "", Hidden: true},
 

@@ -321,6 +321,9 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		m["frames"] = frames(o.Level, o.Frames)
 	case *world.Surface:
 		m["level"] = o.Level
+		if o.Shape != nil {
+			m["stats"] = o.Shape
+		}
 	case *world.SeaLevel:
 		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
 	case *world.Climate:

@@ -8,8 +8,8 @@ The pipeline stage by stage: what each one works out, what its settings do, and 
 | --- | --- | --- |
 | 1 | supercontinent | seed, land % (unless the crust lock is set), cratons, roughness, tectonic level, planet radius |
 | 2 | plates | block and plate counts, rift wiggle, slab speeds, the age sea floor sinks at |
-| 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab speeds, the age sea floor sinks at, hotspots, island height |
-| 4 | surface | surface level, detail noise, coastline detail, the sketch and brush strokes |
+| 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab speeds, the age sea floor sinks at, hotspots, island height, the moment of the supercontinent cycle |
+| 4 | surface | surface level, detail noise, coastline detail, the sketch and brush strokes, how many continents, their fragmentation, archipelagos and inland seas |
 | 5 | sealevel | land % (or the sketch's) |
 | 6 | climate1 | axial tilt, star strength, monsoon, day length, eccentricity, perihelion |
 | 7 | erosion | iterations, K, m, talus angle, sea level change |
@@ -103,6 +103,34 @@ The drift's statistics (in a `.planet` file's manifest, and printed by
 `planetgen`) count them: `rifts`, `trenches`, `marginsFailed`, `backArcs`.
 `planetgen -through drift -timeline 9` draws nine frames of a run side by
 side, with the plate boundaries, as `drift_timeline.png`.
+
+### Asking for the continents you want
+
+The drift makes what its forces make. Five settings say what is wanted
+of it directly, so a world with five continents and an inland sea is not a
+matter of trying seeds. All are 0 by default, which leaves the world
+exactly as the drift made it.
+
+| Setting | What it does |
+| --- | --- |
+| Supercontinent cycle | Which moment of the drift the world is taken at: 0 its end, 1 when the continents lay **most scattered**, 2 when they had **gathered again** after that. The drift runs its whole length, the moment is picked from its snapshots, and the timeline ends there. How gathered the continents are is one number, `gathered` in the drift's statistics: 1 with all the land in one place, 0 with it spread evenly round the globe. A cycle wants time: *Steps* × *Myr per step* of 400 Myr or more |
+| Continents | How many continents the world is to have, 1 to 12. A landmass too many is **joined** to its nearest neighbour by an isthmus, or, far out at sea, **drowned** to its heights, which stay as islands; a landmass too few is made by **parting** a great one with a seaway through its lowlands, which widens into gulfs here and there. A continent is a landmass of 5 million km² or more: Australia is one, Greenland an island |
+| Fragmentation | 0 to 1: how far the lowlands are broken up by sounds and straits, leaving the heights between them as peninsulas and islands |
+| Archipelagos | Chains of six to eleven islands raised along an arc in the open sea, well away from the continents and from each other |
+| Inland seas | Deep basins sunk into the interiors of the largest continents, as far from any coast as the land allows: each a sea of its own, like the Caspian |
+
+The shaping is done on the tectonic grid, on the drift's terrain, before
+the surface adds its detail, so the coasts of a seaway are as ragged as any
+other and the climate, the rivers and the countries all see the world as
+shaped. *Land %* still holds: the sea is fitted again to what was sunk or
+raised. The count of continents is checked on the finished surface, at the
+sea level that fits it, and where a strait fell dry or a neck of land
+drowned in the detail the shaping is done again (up to four times) with a
+wider margin. The surface's statistics say what was done: `continents`,
+`parted`, `joined`, `drowned`, `inlandSeas`, `archipelagos` and `sunk`
+(cells of lowland the fragmentation sank). A seaway needs a landmass of
+12 million km² to part, so a small world or one of little land may hold
+fewer continents than asked for; the statistics say how many it has.
 
 ## Climate
 

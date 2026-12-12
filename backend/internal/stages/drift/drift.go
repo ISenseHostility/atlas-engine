@@ -31,7 +31,7 @@ func (Stage) Deps() []string { return []string{"plates"} }
 func (Stage) ParamKeys() []string {
 	return []string{"planetRadius", "driftSteps", "myrPerStep", "subductionStrength", "collisionStrength",
 		"driftErosion", "snapshotInterval", "hotspots", "islandHeight", "sinkAge",
-		"speedMin", "speedMax", "heldLandPct"}
+		"speedMin", "speedMax", "heldLandPct", "cyclePhase"}
 }
 
 // Tunables. Distances are km, rates per Myr.
@@ -1160,6 +1160,10 @@ func (st Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, 
 	steps := p.DriftSteps
 	myr := 0.0
 	lastEvents := 0.0
+	// The supercontinent cycle: with a moment of it asked for, every
+	// snapshot is kept beside how gathered the continents then lay, and the
+	// world is taken from the one that fits.
+	var moments []moment
 	for step := 1; step <= steps; step++ {
 		// Between steps: are new plate boundaries born?
 		if step == 1 || myr-lastEvents >= eventMyr-1e-9 {
@@ -1192,6 +1196,10 @@ func (st Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, 
 		if step%p.SnapshotInterval == 0 || step == steps {
 			cur = s.fields()
 			emit(cur, myr)
+			if p.CyclePhase != 0 {
+				moments = append(moments, moment{fields: cur, table: s.table(cur, pl.Table), stats: s.stats,
+					myr: myr, frames: len(frames), gathered: Gathered(g, cur.Crust)})
+			}
 		}
 		progress(float64(step)/float64(steps), fmt.Sprintf("step %d/%d", step, steps))
 	}
@@ -1203,12 +1211,22 @@ func (st Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, 
 	if steps == 0 || out.Plate == nil {
 		out = s.fields()
 	}
+	// The moment of the cycle the world is taken at: the drift ran on past
+	// it, and the timeline ends there.
+	var table []world.PlateInfo
+	if k := cycleMoment(moments, p.CyclePhase); k >= 0 && k < len(moments)-1 {
+		m := moments[k]
+		out, table, myr, frames = m.fields, m.table, m.myr, frames[:m.frames]
+		s.stats = m.stats
+	}
 	// Copy so the output never aliases the upstream stage's slices.
 	out = &world.Drift{Level: g.Level,
 		Plate: append([]uint16(nil), out.Plate...), Crust: append([]uint8(nil), out.Crust...),
 		Thickness: append([]float32(nil), out.Thickness...), Elevation: append([]float32(nil), out.Elevation...),
 		Age: append([]float32(nil), out.Age...), Orogeny: append([]uint8(nil), out.Orogeny...)}
-	out.Table = s.table(out, pl.Table)
+	if out.Table = table; table == nil {
+		out.Table = s.table(out, pl.Table)
+	}
 	omega := make([]geo.Vec3, len(out.Table))
 	for i, row := range out.Table {
 		omega[i] = row.Omega()
@@ -1225,6 +1243,63 @@ func (st Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, 
 	s.stats.Particles = s.count()
 	s.stats.ContinentalPct = 100 * cont / (4 * math.Pi)
 	s.stats.TotalMyr = myr
+	s.stats.Gathered = math.Round(1000*Gathered(g, out.Crust)) / 1000
 	out.Stats = s.stats
 	return out, nil
+}
+
+// moment is the world at one snapshot of a drift whose cycle is watched.
+type moment struct {
+	fields   *world.Drift
+	table    []world.PlateInfo
+	stats    world.DriftStats
+	myr      float64
+	frames   int // the frames drawn up to and with it
+	gathered float64
+}
+
+// Gathered is how close together the continents lie, from 0 to 1: the
+// length of the mean of the places continental crust covers. One landmass
+// round a point is near 1, and continents spread all round the planet near 0.
+func Gathered(g *grid.Grid, crust []uint8) float64 {
+	var sum geo.Vec3
+	area := 0.0
+	for c, k := range crust {
+		if k == world.Continental {
+			a := float64(g.Area[c])
+			sum = sum.Add(g.Pos[c].Scale(a))
+			area += a
+		}
+	}
+	if area == 0 {
+		return 0
+	}
+	return sum.Len() / area
+}
+
+// cycleMoment picks the snapshot a phase of the supercontinent cycle asks
+// for: 1 the one in which the continents lay most scattered, 2 the one after
+// it in which they had gathered most again. -1 for the end of the drift:
+// phase 0, a drift with no snapshot, or one whose continents were still
+// scattering when it ended.
+func cycleMoment(moments []moment, phase int) int {
+	if phase == 0 || len(moments) == 0 {
+		return -1
+	}
+	apart := 0
+	for k, m := range moments {
+		if m.gathered < moments[apart].gathered {
+			apart = k
+		}
+	}
+	if phase == 1 {
+		return apart
+	}
+	again := -1
+	for k := apart + 1; k < len(moments); k++ {
+		if again < 0 || moments[k].gathered > moments[again].gathered {
+			again = k
+		}
+	}
+	return again
 }
