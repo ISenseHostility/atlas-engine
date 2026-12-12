@@ -1040,6 +1040,36 @@ struggle, and how firmly it stands (*settled*, *uneasy* or *on the edge*)
 comes of how lately its house changed, the disputes of the last century,
 how near its strongest rival faction is, and its wealth.
 
+### Diplomacy
+
+The chronicle scores every pair of neighbours, from sworn enemies to the
+closest of allies, and says why: shared speech and faith, trade, land one
+took from the other, claims, a common foe. The lore turns the scores into
+what states make of them.
+
+| Treaty | Between | Says |
+|---|---|---|
+| **Vassalage** | A friendly neighbour with under a third of the other's people, which came out of it, depends on it for a good, or is of one people with it and has a rival at its door. A state has one overlord at most. | The tribute, paid in what the vassal sells most of. |
+| **Alliance** | Allies. | Sealed by a marriage where both are ruled by houses; aimed at the largest rival the two share, unnamed. |
+| **Defensive pact** | Friends with a rival in common. | Whom it is against. |
+| **Trade agreement** | A country and its best customer, where it is among that country's three best too and they are not at odds. | Which good goes each way. |
+| **Truce** | Rivals who fought within 150 years. | Its term, and that both are rearming. |
+
+Every treaty has a name, is dated after both parties were founded and
+after the last war between them, and gives the chronicle's reasons. Most
+say **what may break it**: a claim the alliance is silent on, different
+faiths, the same strategic good sold in the same markets, a vassal
+unsteady at home, a dependence the seller uses at every renewal. Allies
+who once fought are said to have an alliance younger than the grudge.
+
+**Rivalries** list their causes: the land or mine one claims from the
+other, how often they have fought and when last, a schism or rival
+faiths, one having broken away from the other, and a strategic good both
+sell to the same buyers. **Leagues** are the chronicle's blocs with what
+holds each together: fear of a named country, one faith, kinship of
+speech, or trade. Each country has a **posture**: a great power with
+vassals, a vassal, aligned, at peace, wary, alone or surrounded.
+
 ### Religion and myth
 
 The faiths stage says where each faith began and which province followed

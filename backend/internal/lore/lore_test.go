@@ -1,6 +1,7 @@
 package lore_test
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -497,5 +498,103 @@ func TestCountriesLiveByWhatTheyHave(t *testing.T) {
 			e := c.Entries[k]
 			t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
 		}
+	}
+}
+
+// Treaties are between countries that can have signed them: no alliance
+// between rivals, no vassal larger than its overlord or under two, no
+// treaty older than either party, and a truce only where there was a war.
+func TestTreatiesFollowTheRelations(t *testing.T) {
+	l, in := theLore(t)
+	d := l.Diplomacy
+	if d == nil || len(d.Treaties) == 0 {
+		t.Fatal("nothing has been signed")
+	}
+	kind := func(a, b int) string {
+		for _, r := range in.Chronicle.Diplomacy.Relations {
+			if (r.A == a && r.B == b) || (r.A == b && r.B == a) {
+				return r.Kind
+			}
+		}
+		return ""
+	}
+	kinds, strained, names := map[string]int{}, 0, map[string]bool{}
+	overlord := map[int]int{}
+	for i, tr := range d.Treaties {
+		kinds[tr.Kind]++
+		if tr.ID != i+1 || tr.Name == "" || tr.Terms == "" || tr.A == tr.B || tr.YearsAgo < 1 || names[tr.Name] {
+			t.Errorf("a treaty is not whole, or its name is taken: %+v", tr)
+		}
+		names[tr.Name] = true
+		if tr.Strain != "" {
+			strained++
+		}
+		for _, c := range []int{tr.A, tr.B} {
+			if f := in.Chronicle.Lineage[c-1].FoundedYearsAgo; tr.YearsAgo > f && f > 0 {
+				t.Errorf("%s was signed %d years ago by a country founded %d years ago", tr.Name, tr.YearsAgo, f)
+			}
+			if !slices.Contains(d.Countries[c-1].Treaties, tr.ID) {
+				t.Errorf("%s is not among the treaties of country %d", tr.Name, c)
+			}
+		}
+		rel := kind(tr.A, tr.B)
+		switch tr.Kind {
+		case lore.TreatyAlliance:
+			if rel != world.RelationAlly {
+				t.Errorf("%s is an alliance between countries that are %q", tr.Name, rel)
+			}
+		case lore.TreatyDefence:
+			if rel != world.RelationFriend || tr.Against == 0 || kind(tr.A, tr.Against) != world.RelationRival || kind(tr.B, tr.Against) != world.RelationRival {
+				t.Errorf("%s is a pact against no common rival: %+v", tr.Name, tr)
+			}
+		case lore.TreatyTrade:
+			if rel == world.RelationRival || rel == world.RelationTense {
+				t.Errorf("%s is a trade agreement between countries that are %s", tr.Name, rel)
+			}
+		case lore.TreatyVassal:
+			if in.Countries.Table[tr.B-1].Population > in.Countries.Table[tr.A-1].Population || overlord[tr.B] != 0 || d.Countries[tr.B-1].Overlord != tr.A {
+				t.Errorf("%s: a vassal larger than its overlord, or under two", tr.Name)
+			}
+			overlord[tr.B] = tr.A
+		case lore.TreatyTruce:
+			if rel != world.RelationRival {
+				t.Errorf("%s is a truce between countries that are %s", tr.Name, rel)
+			}
+		}
+	}
+	for _, rv := range d.Rivalries {
+		if len(rv.Causes) == 0 || rv.Text == "" {
+			t.Errorf("a rivalry over nothing: %+v", rv)
+		}
+	}
+	binds := map[string]int{}
+	for _, lg := range d.Leagues {
+		binds[lg.Binds]++
+		if lg.Text == "" || len(lg.Members) < 2 {
+			t.Errorf("a league that is not whole: %+v", lg)
+		}
+	}
+	posture := map[string]int{}
+	for _, st := range d.Countries {
+		posture[st.Posture]++
+	}
+	if kinds[lore.TreatyAlliance]+kinds[lore.TreatyDefence] == 0 || kinds[lore.TreatyTrade] == 0 || len(d.Rivalries) == 0 {
+		t.Errorf("treaties %v, %d rivalries", kinds, len(d.Rivalries))
+	}
+	t.Logf("treaties %v (%d strained), %d rivalries, leagues %v, postures %v", kinds, strained, len(d.Rivalries), binds, posture)
+	shown := map[string]bool{}
+	for i := range d.Treaties {
+		if tr := &d.Treaties[i]; !shown[tr.Kind] {
+			shown[tr.Kind] = true
+			t.Logf("%s (%s, %d and %d, %d years ago). %s %s | %s", tr.Name, tr.Kind, tr.A, tr.B, tr.YearsAgo, tr.Terms, tr.Strain, tr.Why)
+		}
+	}
+	for k, rv := range d.Rivalries {
+		if k < 3 {
+			t.Log(rv.Text)
+		}
+	}
+	for _, lg := range d.Leagues {
+		t.Log(lg.Text)
 	}
 }
