@@ -47,6 +47,8 @@ type Lore struct {
 	Tech *Tech `json:"tech"`
 	// Governments is how each country is ruled, by country id - 1.
 	Governments []Government `json:"governments"`
+	// Religions is what each faith holds, by faith id - 1.
+	Religions []Religion `json:"religions"`
 
 	Stats Stats `json:"stats"`
 
@@ -54,10 +56,12 @@ type Lore struct {
 	an *annals
 	gr *ground
 	// by is the moments each state was part of, in order.
-	by     map[int][]int
-	namer  *countries.StateNamer
-	tongue []countries.Tongue // by culture id - 1
-	spoken []bool
+	by map[int][]int
+	// ofCulture and ofCountry are the lie of each one's land, by id.
+	ofCulture, ofCountry []profile
+	namer                *countries.StateNamer
+	tongue               []countries.Tongue // by culture id - 1
+	spoken               []bool
 }
 
 // Stats counts what the lore holds.
@@ -113,9 +117,11 @@ func Build(in Input) *Lore {
 	}
 	l.an = newAnnals(in.History)
 	l.gr = newGround(in.History, in.Countries)
+	l.profiles()
 	l.tellSagas()
 	l.tellTech()
 	l.tellGovernments()
+	l.tellReligions()
 	l.Stats.Moments, l.Stats.Sagas = len(l.Moments), len(l.Sagas)
 	return l
 }
@@ -126,7 +132,7 @@ func (l *Lore) Chapters() []Chapter {
 		return nil
 	}
 	var out []Chapter
-	for _, c := range []Chapter{l.sagaChapter(), l.governChapter(), l.techChapter()} {
+	for _, c := range []Chapter{l.sagaChapter(), l.governChapter(), l.mythChapter(), l.techChapter()} {
 		if len(c.Entries) > 0 {
 			out = append(out, c)
 		}
@@ -150,7 +156,7 @@ func (l *Lore) Country(id int) []Section {
 		return nil
 	}
 	var out []Section
-	for _, s := range []Section{l.governSection(id), l.techSection(id), l.sagaSection(id)} {
+	for _, s := range []Section{l.governSection(id), l.mythSection(id), l.techSection(id), l.sagaSection(id)} {
 		if len(s.Facts)+len(s.Lines) > 0 {
 			out = append(out, s)
 		}
@@ -273,7 +279,7 @@ func upper(s string) string {
 // lowerStart puts a sentence in the middle of another: its first word goes
 // in lower case when it is no name.
 func lowerStart(s string) string {
-	for _, w := range []string{"The ", "In ", "A ", "An ", "After ", "At ", "On ", "When ", "Its ", "It "} {
+	for _, w := range []string{"The ", "In ", "A ", "An ", "After ", "At ", "On ", "When ", "Its ", "It ", "That ", "Having ", "Before ", "Once "} {
 		if strings.HasPrefix(s, w) {
 			return strings.ToLower(s[:1]) + s[1:]
 		}

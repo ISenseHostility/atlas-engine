@@ -328,3 +328,68 @@ func TestGovernmentsAreReadOffTheRulers(t *testing.T) {
 		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
 	}
 }
+
+// Every faith has gods, a tale of the beginning, a founder, a book, rites
+// and a prophecy; one that parted from another keeps its gods; and what
+// happened to the faiths is read off the map.
+func TestFaithsHaveWhatAFaithHas(t *testing.T) {
+	l, in := theLore(t)
+	if len(l.Religions) != len(in.Faiths.Faiths) || len(l.Religions) == 0 {
+		t.Fatalf("%d religions for %d faiths", len(l.Religions), len(in.Faiths.Faiths))
+	}
+	kinds, events := map[string]int{}, map[string]int{}
+	creations := map[string]bool{}
+	for i, r := range l.Religions {
+		f := in.Faiths.Faiths[i]
+		kinds[r.Kind]++
+		creations[r.Creation] = true
+		if r.Kind == "" || r.Creation == "" || len(r.Pantheon) == 0 || len(r.Figures) == 0 || len(r.Texts) == 0 || len(r.Rituals) < 2 || len(r.Prophecies) == 0 || len(r.Events) == 0 {
+			t.Errorf("%s is not whole: %d gods, %d figures, %d books, %d rites, %d prophecies, %d events", r.Name, len(r.Pantheon), len(r.Figures), len(r.Texts), len(r.Rituals), len(r.Prophecies), len(r.Events))
+		}
+		for _, d := range r.Pantheon {
+			if d.Name == "" || d.Meaning == "" || d.Domain == "" {
+				t.Errorf("%s: a god is not whole: %+v", r.Name, d)
+			}
+		}
+		if f.Parent != 0 && f.Parent != f.ID {
+			parent := l.Religions[f.Parent-1]
+			names := map[string]bool{}
+			for _, d := range parent.Pantheon {
+				names[d.Name] = true
+			}
+			for _, d := range r.Pantheon {
+				if !names[d.Name] {
+					t.Errorf("%s parted from %s and honours %s, whom the old faith does not know", r.Name, parent.Name, d.Name)
+				}
+			}
+			if len(r.Texts) <= len(parent.Texts) {
+				t.Errorf("%s has no book of its own", r.Name)
+			}
+		}
+		for k, e := range r.Events {
+			events[e.Kind]++
+			if k > 0 && r.Events[k-1].YearsAgo < e.YearsAgo {
+				t.Errorf("%s: its past is out of order", r.Name)
+			}
+		}
+		if r.PeakProvinces < f.Provinces {
+			t.Errorf("%s holds %d provinces and never held more than %d", r.Name, f.Provinces, r.PeakProvinces)
+		}
+	}
+	if len(kinds) < 2 || len(creations) < 3 || events["founded"] == 0 || events["mission"]+events["conquest"] == 0 {
+		t.Errorf("kinds %v, %d tales of the beginning, events %v", kinds, len(creations), events)
+	}
+	t.Logf("kinds %v, events %v", kinds, events)
+	c, _ := l.Chapter("religion")
+	e := c.Entries[0]
+	t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+	for id := 1; id <= len(in.Countries.Table); id++ {
+		for _, s := range l.Country(id) {
+			if s.Key == "religion" {
+				t.Logf("%v\n%s", s.Facts, strings.Join(s.Lines, "\n"))
+				return
+			}
+		}
+	}
+	t.Error("no country has a word on what it believes")
+}

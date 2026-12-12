@@ -1040,6 +1040,46 @@ struggle, and how firmly it stands (*settled*, *uneasy* or *on the edge*)
 comes of how lately its house changed, the disputes of the last century,
 how near its strongest rival faction is, and its wealth.
 
+### Religion and myth
+
+The faiths stage says where each faith began and which province followed
+which in every era. The lore gives each what a faith has.
+
+- **Gods.** How many is read off the name the faith goes by: a *Way* is a
+  teaching without gods and honours two powers, a *Light* has two powers,
+  the light and the dark, a *Faith* or a *Rite* has four to six gods, and
+  the rest have one. Which powers they are is read off the land of the
+  people it began among: a sea goddess on a coast, a smith in the
+  mountains, a winter crone in the cold, a walker of the trackless places
+  in the desert. Each is named in that people's language, and the name
+  says something: *Thaglem*, "deep mother".
+- **How the world began.** A tale of that same land: the sea and a
+  sleeper under it, a first furrow, a first tree, a spring in the sand,
+  ice over a fire. A monster of the country may have been there first.
+- **A founder**, **books** (a *true word*, and for a faith older than five
+  centuries an *old law*), **rites** kept in named months of that people's
+  calendar, the pilgrimage along the chronicle's pilgrim road, and one or
+  two **prophecies** about what troubles it today: a holy city lost to
+  another faith, a mountain of fire, the sea.
+- **Holy places** are the chronicle's, each with what is told of it.
+
+A faith that **parted** from another keeps its gods, its tale and its
+books and changes what it makes of them, by its name: a *Reformed* faith
+threw out the images and the tithe, a *Free* one has no priests, one *of*
+a state makes the ruler its head, and one named for a direction raises
+another god above the rest. It has a reformer and a book of its own.
+
+**What happened to it** is read off the map of every era. A town that
+changed its faith in the years a state of that faith took it was won by
+the sword: a *conquest* for the one faith and a *persecution* for the
+other. Two or more towns that changed with no change of ruler were won by
+preaching, a *mission*. The first time a faith is held among another
+people is an *exchange*, and it takes something from them. A faith that
+held six provinces and lost a quarter of them within six eras has a
+*reformation*, with the reformer named. Each country's card says what its
+faith holds, and how those of other faiths fare: left alone, watched where
+the temple holds the state, taxed and barred in a theocracy.
+
 ### Technology
 
 Six arts are followed through the eras, state by state: agriculture,
