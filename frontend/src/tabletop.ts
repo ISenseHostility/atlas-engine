@@ -106,7 +106,7 @@ export function fileSlug(name: string, fallback = 'place'): string {
 }
 
 /** What the pack says of itself: what each file is, and how it gets into a tabletop. */
-export function packReadme(o: { title: string; sizeKm: number; region: SceneGrid; towns: { name: string; file: string; grid: SceneGrid }[]; tables: boolean }): string {
+export function packReadme(o: { title: string; sizeKm: number; region: SceneGrid; towns: { name: string; file: string; grid: SceneGrid; contents?: boolean }[]; tables: boolean }): string {
   const lines = [
     `Tabletop pack: ${o.title}`,
     '',
@@ -124,6 +124,7 @@ export function packReadme(o: { title: string; sizeKm: number; region: SceneGrid
     lines.push('', 'towns/                The street plan of each town as a scene of its own:');
     for (const t of o.towns) lines.push(`  ${t.file}  ${t.name}: a square is ${t.grid.distance} ${t.grid.units}, ${t.grid.cells} squares a side`);
     lines.push('  Each comes as .png, .dd2vtt and .foundry.json like the region, and as .svg, the drawing itself.');
+    if (o.towns.some((t) => t.contents)) lines.push("  The .md beside a plan lists the town's inns, shops and temples by the numbers on the plan, and a few people worth knowing.");
   }
   lines.push(
     '',

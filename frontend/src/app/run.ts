@@ -222,7 +222,11 @@ export function createRun(app: App): Run {
         app.controls.timeline.showFinal();
         setStatus(`Done in ${seconds} s.`, 'info', 6);
         // Planned again, the manifests are those of this world: then it is one to come back to.
-        void replan().then(() => app.recent.remember());
+        void replan().then(() => {
+          app.recent.remember();
+          // A first visit: the tour tells this world's story.
+          app.tour.offer();
+        });
         app.display.queueDisplay();
         break;
       }

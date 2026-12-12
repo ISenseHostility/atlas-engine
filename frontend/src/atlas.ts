@@ -40,6 +40,8 @@ export interface AtlasOptions {
   title: string;
   /** Each country's flag over its name. */
   flags?: boolean;
+  /** The names of countries and towns in the scripts of their peoples, and the flags lettered so. */
+  script?: boolean;
   /**
    * The world of another time: the number of an era of the history, the
    * oldest being 0, or 'all' for a page of every era and one of today, in a
@@ -67,6 +69,7 @@ export function atlasURL(key: string, o: AtlasOptions): string {
   const title = o.title.trim();
   if (title) q.set('title', title);
   if (o.flags) q.set('flags', '1');
+  if (o.script) q.set('script', '1');
   const era = atlasEra(o);
   if (era !== null) q.set('era', String(era));
   return `/api/export/atlas?${q}`;

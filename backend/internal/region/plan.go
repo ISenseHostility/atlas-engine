@@ -120,6 +120,13 @@ type Plan struct {
 	Quarter string `json:"quarter,omitempty"`
 	// Note says in a sentence or two what kind of town it is.
 	Note string `json:"note"`
+	// Race is the race of the town's people as a sentence names them, ""
+	// for humans: a people builds after its kind.
+	Race string `json:"race,omitempty"`
+	// Venues are its inns, its shops and its temples by name, each where it
+	// stands, and Notables a few people worth knowing.
+	Venues   []PlanVenue  `json:"venues"`
+	Notables []PlanPerson `json:"notables"`
 }
 
 type vec struct{ x, y float64 }
@@ -283,6 +290,7 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 		wealth = 100
 	}
 	people := math.Max(t.Population, 300)
+	m := mannerOf(t)
 
 	// ---- size -----------------------------------------------------------------
 	// About 200 people live on a hectare inside the walls.
@@ -350,12 +358,7 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 		return nil, false
 	}
 	onQuay := func(p vec) bool { return sea && math.Abs(p.dot(seaN)-quay) < 0.5 }
-	switch {
-	case (people >= 6000 || t.Capital) && wealth >= 75, people >= 2500 && wealth >= 130:
-		pl.Walls = WallStone
-	case people >= 2000 || t.Capital:
-		pl.Walls = WallPalisade
-	}
+	pl.Walls = wallsOf(people, wealth, t.Capital, m)
 	if pl.Walls != "" {
 		// The wall stands open along the quay.
 		var run []Point
@@ -479,6 +482,10 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 	area, _ := shoelace(town)
 	area = math.Abs(area)
 	want := max(10, min(170, int(math.Round(people/230))))
+	if m.blocks > 0 {
+		// A people builds closer or wider than humans do.
+		want = max(8, min(200, int(math.Round(float64(want)*m.blocks))))
+	}
 	gap := 0.72 * math.Sqrt(area/float64(want))
 	lo, hi := vec{math.Inf(1), math.Inf(1)}, vec{math.Inf(-1), math.Inf(-1)}
 	for _, p := range town {
@@ -589,6 +596,9 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 				name = "The Citadel"
 			}
 		}
+		if m.keep != "" {
+			name = m.keep
+		}
 		place("keep", name, blocks[i].at)
 	}
 	temples := 1 + min(2, int(people/30000))
@@ -597,8 +607,11 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 		if i := nearest(polar(a).mul(R*(0.3+0.15*float64(k))), true); i >= 0 {
 			district[i] = DistrictTemple
 			name := "Temple"
+			if m.temple != "" {
+				name = m.temple
+			}
 			if k == 0 && people >= 15000 {
-				name = "Great Temple"
+				name = "Great " + name
 			}
 			place("temple", name, blocks[i].at)
 		}
@@ -618,6 +631,11 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 			district[i] = DistrictMerchant
 		case castle && wealth >= 110 && rr < 0.75 && b.at.unit().dot(keepDir) > 0.6:
 			district[i] = DistrictNoble
+		case m.outer == DistrictDelving && rr > 0.5 && b.at.unit().dot(keepDir) > 0.2:
+			// Cut into the higher ground.
+			district[i] = DistrictDelving
+		case m.outer != "" && m.outer != DistrictDelving && rr > 0.62:
+			district[i] = m.outer
 		case rr > 0.7 && wealth < 95:
 			district[i] = DistrictPoor
 		default:
@@ -857,6 +875,13 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 	if pl.Quarter != "" {
 		pl.Note += fmt.Sprintf(" The %s keep a quarter of their own, with their own speech in its streets.", pl.Quarter)
 	}
+	if m.note != "" {
+		pl.Note += " " + m.note
+	}
+	// What is in it, each house where it belongs.
+	contents := contentsOf(t, r.seed, peopleNamer(r.countries, r.seed))
+	contents.place(pl)
+	pl.Race, pl.Venues, pl.Notables = contents.Race, contents.Venues, contents.Notables
 	return pl, true
 }
 

@@ -85,14 +85,20 @@ func TestGazetteerExport(t *testing.T) {
 	}
 	_, fullMD := get(t, ts.URL+"/api/export/gazetteer?format=md&key="+all["chronicle"])
 	for _, want := range []string{"**Its rulers** (", "**Tides at its harbours**", " years ago", "## Beasts and plants", "- **Beasts:** the ", "- **Plants:** the ",
-		"## Monsters", "- **Monsters:** the ", "## Peoples", "- **Race:** ", "**Humans**: "} {
+		"## Monsters", "- **Monsters:** the ", "## Peoples", "- **Race:** ", "**Humans**: ", "## Herds and crops", "- **Herds and crops:** ", "## Lairs", " First kept by the ",
+		// What is in each capital, how the world writes, and what it sees in its stars.
+		"- **Inns of ", "- **Shops of ", "- **Temples of ", "- **People of ", "## Writing", " Written by the ", "## The night sky", ": the figures of their kin, which they call ", " The pale band across the sky is "} {
 		if !strings.Contains(string(fullMD), want) {
 			t.Errorf("the Markdown gazetteer lacks %q", want)
 		}
 	}
-	// Asked for without monsters and fantasy races, the book has neither.
+	// Asked for without monsters, the book has none, nor their lairs. The
+	// races had a hand in the history that made this map, and stay.
 	_, plainMD := get(t, ts.URL+"/api/export/gazetteer?format=md&monsters=0&races=0&key="+all["chronicle"])
-	for _, not := range []string{"## Monsters", "- **Monsters:** ", "## Peoples", "- **Race:** "} {
+	if !strings.Contains(string(plainMD), "## Peoples") {
+		t.Error("asked for without its races, the book of a world whose history made its map lost them")
+	}
+	for _, not := range []string{"## Monsters", "- **Monsters:** ", "## Lairs", "- **Lairs:** "} {
 		if strings.Contains(string(plainMD), not) {
 			t.Errorf("the plain Markdown gazetteer has %q", not)
 		}

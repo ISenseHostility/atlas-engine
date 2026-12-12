@@ -33,6 +33,53 @@ type Race struct {
 	likes map[uint8]float64
 }
 
+// Bearing is how a race bears itself among the states of a history: how
+// readily it goes to war, how hard its land is to take, and what its
+// conquests are called.
+type Bearing struct {
+	Race      string
+	War, Hold float64
+	Raid      string
+}
+
+// bearings is how each race but the humans bears itself.
+var bearings = map[string]Bearing{
+	"elf":        {War: 0.7, Hold: 1.5},
+	"dwarf":      {War: 0.8, Hold: 2.2},
+	"orc":        {War: 1.7, Hold: 0.9, Raid: "overran"},
+	"halfling":   {War: 0.4, Hold: 1.3},
+	"goblin":     {War: 1.3, Hold: 0.7, Raid: "swarmed over"},
+	"gnome":      {War: 0.6, Hold: 1.2},
+	"giant":      {War: 0.9, Hold: 1.8, Raid: "broke"},
+	"lizardfolk": {War: 0.9, Hold: 1.3},
+	"centaur":    {War: 1.4, Hold: 0.8, Raid: "rode down"},
+	"catfolk":    {War: 1, Hold: 1},
+	"birdfolk":   {War: 0.8, Hold: 1.4},
+	"minotaur":   {War: 1.3, Hold: 1.2, Raid: "stormed"},
+	"faun":       {War: 0.6, Hold: 0.9},
+}
+
+// Bearings is how each culture bears itself, by culture id (0, no culture,
+// bears itself as the humans do).
+func Bearings(folks []Folk) []Bearing {
+	out := make([]Bearing, len(folks)+1)
+	for i := range out {
+		out[i] = Bearing{Race: Human, War: 1, Hold: 1}
+	}
+	for _, f := range folks {
+		if f.Culture < 1 || f.Culture > len(folks) {
+			continue
+		}
+		b, ok := bearings[f.Race]
+		if !ok {
+			b = Bearing{War: 1, Hold: 1}
+		}
+		b.Race = f.Race
+		out[f.Culture] = b
+	}
+	return out
+}
+
 // Human is the key of the race every world has.
 const Human = "human"
 

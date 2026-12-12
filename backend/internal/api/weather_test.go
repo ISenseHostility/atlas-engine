@@ -119,4 +119,6 @@ func TestWeatherForecastLayerAndJourney(t *testing.T) {
 	}
 	// The same world has its beasts and plants.
 	checkWildlife(t, ts, keys)
+	// And its writing, its night sky and the lairs on a region of it.
+	checkSkyAndScripts(t, ts, keys)
 }

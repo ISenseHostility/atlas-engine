@@ -140,9 +140,12 @@ countries claim it, the goods of the trade route through it, a d6 of
 season (a d6 whose faces are shared out by how often each kind of day comes
 there, with the usual afternoon and night). The **wildlife** column lists
 the beasts and plants of the hex by the names its people give them, and one
-or two of them are met among the encounters. With **Monsters** on, the
+or two of them are met among the encounters; what has been hunted out of
+the hex is left out, and the herds and crops kept there follow in the same
+column. With **Monsters** on, the
 monsters of the hex are in the column too, one of them is met among the
-encounters, and one time in two a rumour is told of it. The first encounters are what
+encounters, and one time in two a rumour is told of it; a **lair** in the
+hex is among its sights, and one within 120 km is told of in a rumour. The first encounters are what
 the ground brings anywhere like it (forest, marsh, open sea…); the last are
 the hex's own, made from its town, river, road, ruin, minority people,
 hazards, the border quarrel, a road closed between two rivals and the goods
@@ -163,7 +166,7 @@ everything a virtual tabletop wants of it.
 | `region.dd2vtt` | The same as a Universal VTT scene: the picture inside it and the grid set. Fantasy Grounds reads it, and Foundry with an importer module |
 | `region.foundry.json` | The same as a Foundry VTT scene (version 10 and later) for **Import Data**: size, grid, and km to a square. The picture is uploaded beside it |
 | `hex-map.svg`, `hexkey.csv`, `hex-tables.md` | The region's hex page, its key, and the encounters and rumours of every hex |
-| `towns/` | The street plan of each of the 16 largest towns as a scene of its own, as `.png`, `.dd2vtt` and `.foundry.json`, with the drawing as `.svg`. A square is a round number of metres (5 m for a small town, 100 m for a great city), at most 60 to a side |
+| `towns/` | The street plan of each of the 16 largest towns as a scene of its own, as `.png`, `.dd2vtt` and `.foundry.json`, with the drawing as `.svg`. A square is a round number of metres (5 m for a small town, 100 m for a great city), at most 60 to a side. Beside each, a `.md` page of what is in the town: its inns, shops and temples by the numbers they have on the plan, each with its keeper and a line to read out, and the people worth knowing |
 | `README.txt` | What each file is, the grid of each scene, and how to bring it into Foundry, Fantasy Grounds, Roll20 or Owlbear Rodeo |
 
 The pack is put together in the browser from what the region view shows:
@@ -179,6 +182,12 @@ Mountains are land at least 1,700 m above the sea, or 800 m where it drops
 
 With *Flags over the country names* ticked (the default) each country's flag
 stands above its name, where there is room.
+
+With *Countries and towns in their own scripts* ticked (`script=1`) the name
+of each country, capital and city is drawn in the script of its language,
+with the name in plain letters small under it so the page can still be
+read. Seas, ranges, rivers and sights keep plain letters. The flags on the
+page then carry their country's name in its script as well.
 
 **A page of the past.** For a world with a history, **When** picks the time
 the page shows: today, any era of the history, or *Every era, and today*.
@@ -260,10 +269,19 @@ the market towns, the calendar with each culture's months, the disasters, the
 holy places and pilgrim routes, the ruins, the towns with a past, the
 **beasts and plants** of the world realm by realm (each kind with the name
 its people give it, what the name says, where it lives and what people have
-of it), and your own notes. With **Monsters** on, each country also lists
+of it), and your own notes. Each country lists its **herds and crops**, and a
+**Herds and crops** chapter says who first kept each and who keeps it now;
+a kind that has been hunted out says where it is gone from. Each country
+also lists what is in its capital: the **inns**, the **shops**, the
+**temples** and the **people** worth knowing. A **Writing** chapter names
+the script of each language family and who writes in it, and **The night
+sky** tells what each people sees in the stars, by its own names. With
+**Monsters** on, each country also lists
 the monsters that range widest in it and the book has a **Monsters**
-chapter, each with what is said of it; with **Fantasy races** on, each
-country says what race its people are and a **Peoples** chapter tells of
+chapter, each with what is said of it, and a **Lairs** chapter with the tale
+of each lair; with **Fantasy races** on, each
+country says what race its people are, with the share of each where it holds
+more than one, and a **Peoples** chapter tells of
 every race the world has and which cultures are of it. The
 HTML page is self-contained (flags and charts are drawn inline) and prints on
 plain paper; **Gazetteer as text** is the same in Markdown, without the

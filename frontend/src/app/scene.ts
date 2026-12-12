@@ -7,6 +7,8 @@ import { greatCircle, routeLegs } from '../measure';
 import { monthDeclination } from '../months';
 import { ArrowOverlay, PathOverlay, RingOverlay, type Ring } from '../overlays/arrows';
 import { chronicleLabels } from '../chronicle';
+import { LAIR_COLOR, lairLabels } from '../lairs';
+import { bestiaryNow } from './folk';
 import { advance, clockOfSun, sunLongitude } from '../daytime';
 import { clockTime, moonsNow, moonText, phaseIconSVG, type MoonNow } from '../moons';
 import { moonShade, moonShadeText, shadowNow } from '../eclipses';
@@ -175,6 +177,9 @@ export function createScene(app: App): Scene {
       pilgrimOverlay.clear();
     }
     if (withRuins) for (const r of chronicle!.ruins) rings.push({ lon: r.lon, lat: r.lat, color: '#cbbd9f', radius: 0.4 });
+    // The lairs of the monsters, with the sights of the world as it is today.
+    const lairs = finished && !past && view.sights && political?.countries ? (bestiaryNow(app)?.lairs ?? []) : [];
+    for (const l of lairs) rings.push({ lon: l.lon, lat: l.lat, color: LAIR_COLOR, radius: 0.45 });
     if (withMinorities) for (const m of chronicle!.tongues!.minorities) rings.push({ lon: m.lon, lat: m.lat, color: toHex(cultureColor(m.culture)), radius: 0.6 });
     // The user's own pins, on every layer of the finished planet.
     const pins = final ? app.tools.notesNow() : [];
@@ -207,8 +212,8 @@ export function createScene(app: App): Scene {
     const withDeposits = !!political?.deposits?.length && finished && view.deposits;
     if (withBorders) capitalOverlay.build(states, townsNow, proj, resolution);
     else capitalOverlay.clear();
-    const relics = `${withHoly || withRuins || withMinorities ? world.keys.chronicle : ''}/${withHoly}/${withRuins}/${withMinorities}/${pins.length ? String(app.params.notes) : ''}`;
-    if (political && (withBorders || withPlaces || withSights || withDeposits || withHoly || withRuins || withMinorities || pins.length)) {
+    const relics = `${withHoly || withRuins || withMinorities ? world.keys.chronicle : ''}/${withHoly}/${withRuins}/${withMinorities}/${pins.length ? String(app.params.notes) : ''}/${lairs.length}/${lairs[0]?.name ?? ''}`;
+    if (political && (withBorders || withPlaces || withSights || withDeposits || withHoly || withRuins || withMinorities || pins.length || lairs.length)) {
       // The same list for the same world, era and switches, so the names are only rebuilt when one of those changes.
       const key = `${political.key}/${era ?? 'now'}`;
       if (named?.key !== key || named.political !== withBorders || named.places !== withPlaces || named.sights !== withSights || named.deposits !== withDeposits || named.relics !== relics) {
@@ -221,7 +226,7 @@ export function createScene(app: App): Scene {
           // Deposits are named for the countries of today.
           withDeposits && !past ? political.deposits! : [],
         );
-        labels.push(...noteLabels(pins), ...chronicleLabels(chronicle, withRuins, withHoly, withMinorities));
+        labels.push(...noteLabels(pins), ...chronicleLabels(chronicle, withRuins, withHoly, withMinorities), ...lairLabels(lairs));
         named = { key, political: withBorders, places: withPlaces, sights: withSights, deposits: withDeposits, relics, labels };
       }
       labelOverlay.set(named.labels);

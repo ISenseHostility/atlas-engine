@@ -1,7 +1,8 @@
-import { api, fantasyTag, type Forecast, type Species } from '../api/client';
+import { api, fantasyTag, type Forecast, type WildlifeAt } from '../api/client';
 import { wildlifeRows } from '../wildlife';
+import { lairBrief, lairNear, pastRows } from '../lairs';
 import { raceOf, withRace } from '../races';
-import { peoplesNow } from './folk';
+import { bestiaryNow, peoplesNow } from './folk';
 import { dayText, forecastCaption, forecastSVG, skyName } from '../weather';
 import { chartCaption, chartSpot, climateChartSVG, swingText, type ClimateChart } from '../climatechart';
 import { countryReadout, formatPeople, placeNear, sightNear } from '../countries';
@@ -162,13 +163,13 @@ export function createProbe(app: App): ProbeReadout {
   }
 
   // ---- what lives at the spot, asked for like the charts ----
-  const livings = new Map<string, Species[]>();
+  const livings = new Map<string, WildlifeAt>();
   let livingTimer: number | undefined;
   let livingWanted = '';
   /** The beasts and plants for the readout: at once when known, else asked for once the pointer rests (undefined meanwhile). */
-  function probeWildlife(lonDeg: number, latDeg: number): Species[] | undefined {
+  function probeWildlife(lonDeg: number, latDeg: number): WildlifeAt | undefined {
     const key = world.keys.countries;
-    if (!key || !manifest('countries')?.countries) return [];
+    if (!key || !manifest('countries')?.countries) return { species: [] };
     const spot = `${key}${fantasyTag()}/${chartSpot(lonDeg, latDeg)}`;
     if (livings.has(spot)) return livings.get(spot)!;
     if (livingWanted !== spot) {
@@ -177,8 +178,8 @@ export function createProbe(app: App): ProbeReadout {
       livingTimer = window.setTimeout(() => {
         if (livingWanted !== spot) return;
         api.wildlifeAt(key, lonDeg, latDeg).then(
-          (at) => at.species,
-          () => [] as Species[],
+          (at) => at,
+          (): WildlifeAt => ({ species: [] }),
         ).then((list) => {
           if (livings.size > 500) livings.delete(livings.keys().next().value!);
           livings.set(spot, list);
@@ -223,7 +224,10 @@ export function createProbe(app: App): ProbeReadout {
     }
     // What lives there, on the layers that are about it.
     if ((view.layer === 'realms' || view.layer === 'biomes') && state.frameIndex === null && atPresent()) {
-      for (const row of wildlifeRows(probeWildlife(lon / RAD, lat / RAD) ?? [])) rows.push(row);
+      const living = probeWildlife(lon / RAD, lat / RAD);
+      for (const row of wildlifeRows(living?.species ?? [])) rows.push(row);
+      // What people keep there, what they hunted out, and the lair they speak of.
+      for (const row of pastRows(living)) rows.push(row);
     }
     if (state.probeData.zone && height >= 0) {
       const id = sampleCategory(state.probeData.zone, lon, lat);
@@ -308,6 +312,9 @@ export function createProbe(app: App): ProbeReadout {
     if (view.sights && state.frameIndex === null) {
       const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
       if (sight) rows.push(['Sight', sight]);
+      // A lair is marked with the sights of the world as it is today.
+      const lair = atPresent() ? lairNear(bestiaryNow(app)?.lairs, (lon * 180) / Math.PI, (lat * 180) / Math.PI) : undefined;
+      if (lair) rows.push(['Lair', lairBrief(lair)]);
     }
     {
       const pins = app.tools.notesNow();

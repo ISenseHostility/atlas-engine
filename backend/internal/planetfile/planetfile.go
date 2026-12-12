@@ -257,6 +257,7 @@ func Read(r io.ReaderAt, size int64) (*World, *Manifest, error) {
 	if err := json.Unmarshal(mj, &man); err != nil {
 		return nil, nil, fmt.Errorf("manifest.json: %w", err)
 	}
+	asSaved(mj, &man.Params)
 	if (man.Format != "planet" && man.Format != WorldFormat) || man.FormatVersion != FormatVersion {
 		return nil, nil, fmt.Errorf("unsupported file format %q version %d (this server reads version %d)", man.Format, man.FormatVersion, FormatVersion)
 	}
@@ -393,6 +394,23 @@ func checkFinite(name string, f []float32) error {
 	return nil
 }
 
+// asSaved sets a setting a file does not carry to what the engine did before
+// the setting existed, where that is not the setting's default. A world
+// saved before the history could make the map says nothing of it: it opens
+// with its map drawn first, which is the map it was saved with, and not on
+// the borders a history played today would leave.
+func asSaved(raw []byte, p *pipeline.Params) {
+	var f struct {
+		Params map[string]json.RawMessage `json:"params"`
+	}
+	if json.Unmarshal(raw, &f) != nil || f.Params == nil {
+		return
+	}
+	if _, ok := f.Params["freeHistory"]; !ok {
+		p.FreeHistory = 0
+	}
+}
+
 // ---- recipe -----------------------------------------------------------------
 
 type recipe struct {
@@ -421,6 +439,7 @@ func ReadRecipe(raw []byte) (pipeline.Params, string, error) {
 	if r.Format != "planet-recipe" || r.FormatVersion != FormatVersion {
 		return pipeline.Params{}, "", fmt.Errorf("unsupported recipe format %q version %d", r.Format, r.FormatVersion)
 	}
+	asSaved(raw, &r.Params)
 	warn := ""
 	if r.Engine != EngineVersion || r.Arch != runtime.GOARCH {
 		warn = fmt.Sprintf("This recipe was made by engine %s on %s; this server runs engine %s on %s, so the regenerated world may differ slightly.",

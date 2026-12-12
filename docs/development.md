@@ -86,7 +86,9 @@ backend/
     stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries nature trade (twice: before the history, and last) history faiths chronicle
     travel          a journey between two towns: the heights along it, the days it takes in each month, and the log of it day by day through the weather and the tides
     wildlife        the beasts and plants of a finished world: realms, habitats and the kinds of each, named in the local language, and the monsters where the recipe has them; no stage either
-    folk            the races of a world's peoples: which culture is of which, read off the land it lives on; no stage either
+    folk            the races of a world's peoples: which culture is of which, read off the land it lives on, how each bears itself in the history, and the mix of races in a country; no stage either
+    script          the writing of each language family: a sign for every letter in one of five styles, and a name written in it as SVG; no stage either
+    sky             the night sky: the stars, the figures each language family sees in them and each culture names, and the chart of the sky over a place at an hour; no stage either
     weather         the weather of any day at any place, from the seed and the final climate; no stage and nothing stored
     tect            the forces on the plates: slab pull, trench suction, ridge push, drag, collision, the swell (shared by plates and drift)
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
@@ -97,7 +99,7 @@ backend/
     region          the regional zoom: a square of the world on a fine raster, its erosion, water, climate, biomes, sights and pictures, its villages and tracks from a lattice fixed to the planet, its fields and bridges, its towns' street plans, its atlas pages and the key to its hexes
     api             HTTP handlers, the WebSocket progress stream, link pictures and page tags
     web             the embedded frontend build (build tag `embed`)
-  testdata/golden   per-stage output hashes for three fixed seeds
+  testdata/golden   per-stage output hashes for three fixed seeds, and for one of them with its map drawn before its history (terra-classic)
 cli/                the atlas-engine command, as it is published on npm (atlas-engine-cli)
   bin src           the program: plain JavaScript, no dependencies. It reads the settings from the engine, runs a job, and saves what was asked for
   scripts           build.mjs builds the server for each platform into npm/<platform>/, a package each; publish.mjs publishes them and the tool
@@ -122,7 +124,11 @@ frontend/src/
   eclipses.ts       eclipses of the star and of the moons: when they fall, where a moon's shadow lies and what a place sees of it
   diplomacy.ts      how countries stand to each other: the layer's colours, the key and the card's lines
   tongues.ts        languages, dialects and minorities: the layer's colours, the key and the card's lines
-  townplan.ts       a town's street plan as an SVG
+  townplan.ts       a town's street plan as an SVG, and what is in the town: its named houses by kind, and the page of them
+  lairs.ts          the lairs of the monsters: their marks and names on the map, in the search and the readout, and what people keep and have hunted out at a place
+  script.ts         a name in the script of its language, as an SVG
+  sky.ts            the sky chart's choices: the towns it can be asked for, the day and the hour in words, what a people tells of its sky
+  tour.ts           the guided tour: the stops of a world's story, and which events of its history are worth one
   climatechart.ts   the climate chart of a place, with its band from cold nights to warm afternoons
   chronicle.ts      the chronicle: a country's history in lines, a town's past, ruins and holy places, the months' names
   journey.ts        a journey's elevation profile and its days by month, as pictures
@@ -164,6 +170,87 @@ renames every country of every seed):
 cd backend && go test ./internal/stages -run Golden -update
 ```
 
+The countries stage is `stages.Countries` (`stages/today.go`), which wraps
+the stage in `stages/countries`: with *History makes the map* on it draws,
+plays the history and draws again, and the history stage hands on what it
+played. The tests in `stages/today_test.go` hold that the two agree, and the
+`terra-classic` golden holds the older path, with the switch off, to what it
+always gave.
+
 Golden hashes are recorded on amd64. Go may fuse multiply-adds on arm64, so
 results can differ across architectures; a full `.planet` file stores the
 computed terrain and is unaffected, and a recipe import warns.
+
+## Future work
+
+Three things that are worth doing and are not done. None changes what a
+world is; all three make the project easier to work on or to use.
+
+### Split the largest files
+
+Five files have grown past the point where one can be held in the head:
+
+| File | Lines | A way to cut it |
+| --- | --- | --- |
+| `frontend/src/style.css` | 4,320 | One sheet to a part of the page (top bar, pipeline, toolbar, card, region view, dialogs, tour), imported from a short `style.css` that keeps the variables and the resets. Vite joins them again at build |
+| `frontend/src/api/client.ts` | 1,534 | The types into files by subject (`types/countries.ts`, `types/history.ts`, `types/wildlife.ts`, `types/region.ts`), leaving the calls in `client.ts` |
+| `backend/internal/export/atlas.go` | 1,508 | It is already half split (`atlas_hex.go`, `atlas_terrain.go`, `atlas_theme.go`, `atlas_glyphs.go`, `atlas_era.go`). What remains is the page layout, the labels and the key: a file each |
+| `frontend/src/ui/regionview.ts` | 1,499 | One class does the flat view, the 3D view, the side lists, the exports and the tabletop pack. The exports and the pack come out first, as functions that take what the view shows |
+| `backend/internal/api/api.go` | 1,234 | The routes stay; the handlers move beside their subject, as `wildlife.go`, `regions.go`, `sky.go` and `flags.go` already have |
+
+Each is a move with no change in behaviour, so the tests that exist are the
+check. Do them one at a time, each in a change of its own, and do not mix a
+split with an edit.
+
+### Make the docs readable
+
+The docs are complete and hard to read:
+
+- `web-app.md` is long paragraphs in which a feature is one sentence among
+  twenty. It wants a heading to a tool, a short paragraph, and a list of
+  what the tool's buttons do.
+- There are three pictures in all. Most sections describe something on
+  screen and would be shorter with a screenshot: the card, the region view,
+  a street plan, the sky chart, each atlas look.
+- *Not built yet* in `world.md` is a single sentence of some sixty lines.
+  It wants to be a list, a gap to a line, grouped by the stage it belongs
+  to, so that a gap can be found and struck off when it is closed.
+- The API table in `api.md` has rows a thousand characters wide. The long
+  ones want a section of their own under the table, with the fields in a
+  list and an example reply.
+
+Nothing needs to be written anew: it is the same text, cut up and given
+headings. A pass per file, starting with `web-app.md`, which is read most.
+
+### A smaller .world file
+
+A `.world` file of the default world is about 170 MB. Nearly all of it is
+arrays stored raw, one number to a cell of the surface grid (655,362 cells
+at the default level), and most of those are the climate's twelve months,
+which the file holds for both passes of the climate. Three things would
+bring it down, in the order they are worth trying:
+
+1. **Make the first passes optional.** `climate1` and `trade1` are the
+   passes the pipeline needs on the way and the map never shows. Leaving
+   them out unless asked for (`&passes=1`, and a tick in the Save menu)
+   takes out close to half the climate, with no change to the format.
+2. **Pack the numbers as tightly as they need.** A country id fits in a
+   byte or two, a height in 16 bits at a metre's step, a temperature in 16
+   bits at a hundredth of a degree. The layers the web app is served are
+   already packed this way (`render`). The manifest lists every array with
+   its `dtype`; it would also give the scale and the offset, so that a
+   reader gets the same values to the stated step.
+3. **Order the cells so that neighbours compress.** Deflate does poorly on
+   icosphere order. Writing each array as the difference from the cell
+   before, along an order of the grid that keeps neighbours together, makes
+   the same bytes compress several times better. This is the largest gain
+   and the one that asks most of whoever reads the file.
+
+The file is read by other software, not by the app (which takes only the
+`.planet` inside it), so nothing in the app breaks; but 2 and 3 change what
+a reader finds, so the format version has to rise, `README.txt` in the file
+has to say how to unpack an array, and the choice between a small file and
+a plain one may be worth leaving to whoever saves it.
+`TestWorldFileHoldsEverything` in `planetfile/worldfile_test.go` reads
+every array of a saved world back and is the place to hold a packed file to
+the values it was packed from.

@@ -27,6 +27,22 @@ films either replay as an MP4 or WebM (see
 [Exports](exports.md#video-of-the-timeline)). The seed and settings live in the URL, so a link is
 a recipe; the link button copies it.
 
+**Tour** in the top bar (the compass; on a narrow window it has no word
+beside it) tells the story of the world on screen, and is the quickest way
+to learn the page. It flies from the first continent through
+the drift, the climate and the biomes, to the first states of the history,
+three of its turning points where they happened, the countries of today
+with the card of the most populous, and the lair of the worst monster.
+Each stop sets the layer, the timeline and the view, and says in a few
+lines what you are looking at. The tour runs by itself, about two minutes
+in all; **Next** and **Back** (or the arrow keys) step through it, the
+pause button holds it, and **End tour** or Escape puts the layer and the
+switches back as they were and the timeline at today. Where the system asks for
+reduced motion it does not run by itself. On a world that is not grown yet
+it says to press Generate; one grown only part of the way gets the stops it
+has. The button is ringed until the tour has been seen once, and the first
+finished world says so in the status line.
+
 **Presets** in the top bar are starting points: *Earth-like* (the defaults),
 *Water world*, *Ice age*, *One supercontinent* and *Many small countries*.
 Picking one sets every setting to its default and then lays the preset's own
@@ -170,7 +186,17 @@ and the same tracks between them. Click a town for its **street plan**: its
 walls, districts, market, harbour and bridges, laid out on the river, the
 coast, the slope and the roads the world has at the town and sized by its
 people and its wealth. A town has one plan: it is the same in whatever
-square, of whatever size, the town is opened. The plan saves as an SVG. A region of a world whose history and
+square, of whatever size, the town is opened. The plan saves as an SVG.
+Under the plan is **what is in the town**: its inns and taverns, shops and
+workshops, temples and shrines, each with its keeper and a line about it
+and numbered where it stands on the plan, and a few people worth knowing.
+**Save what is in town** writes them as a Markdown page. A town of another
+race than human is built its own way, and the plan says how (see
+[Peoples](world.md#peoples-wealth-moons-and-the-chronicle)). With
+**Monsters** on, the **lairs** in the square are marked ※ with the Sights
+switch, listed beside the map and found by Find. On the planet a lair is a
+red ring with the same switch, and its name shows from as close in as a
+town's does. A region of a world whose history and
 chronicle have run **knows the past**: the chronicle's lost towns and fallen
 capitals lie in it as **ruins**, dashed rings on the map with the Sights
 switch, listed beside it and read out under the pointer with how many lived
@@ -190,7 +216,8 @@ people of another language than the country's own that lives there, with a
 d6 of encounters and the rumours told of it; **Hex tables** saves those as a
 booklet. **Tabletop pack** saves the region for a virtual tabletop: a ZIP
 with the map and the street plan of each town as scenes with the grid set,
-for Foundry and as Universal VTT, the hex map, its key and its tables (see
+for Foundry and as Universal VTT, a page of what is in each town, the hex
+map, its key and its tables (see
 [Exports](exports.md#tabletop-pack)). The open region is part of the link, so a shared link opens
 on it. **Keep** stores the square under a name with the recipe; the regional
 zoom's panel lists the kept regions (24 at most) and opens them again.
@@ -351,6 +378,10 @@ what it is in brackets. A country's card lists the kinds that range widest
 in it under *Beasts and plants*; point at a name for what it says in the
 people's language and what they have of the creature. The same kinds are met
 in the encounter tables of the hex key and are written up in the gazetteer.
+The card also lists the country's **herds** and **crops**, what has been
+**hunted out** of it, and the **lairs** in it; the readout says what is
+kept and what is hunted out at the pointer and names a lair near by (see
+[what people did to them](world.md#peoples-wealth-moons-and-the-chronicle)).
 
 **Monsters and fantasy races.** Two switches under **Countries**, both on
 in a new world. **Monsters** adds dragons, trolls, krakens and the like to
@@ -364,9 +395,30 @@ people is, and a country's card has a **Race** row; point at it for how
 they are built, how long they live and what they live in. **Kinds per
 place**, beside them, sets how many beasts, plants and monsters each sort
 of country has in a realm: 1 is two to four beasts, a plant or two and one
-to three monsters, a new world has 2 (twice that), and 4 is the most. None
-of the three generates anything again: the map stays as it is and only
-what is said of it changes, at once.
+to three monsters, a new world has 2 (twice that), and 4 is the most.
+**Monsters** and **Kinds per place** generate nothing again: the map stays
+as it is and only what is said of it changes, at once. So does **Fantasy
+races** while *History makes the map* (under History) is off. With it on,
+which it is in a new world, the races take part in the history that makes
+the borders, so the switch marks the countries stage *Changed* and the new
+races show after the next Generate. A country that holds a second race in
+numbers has a **Races** row with the share of each.
+
+**Writing.** A country's card has a **Writing** section: its name in the
+script of its language, and the name of the script. Point at it for how
+the script is written. **Write it on the flag** puts the name across the
+foot of the flag, on this card and every other; the choice is kept in the
+browser. The atlas dialog has **Countries and towns in their own scripts**
+for a printed page.
+
+**Night sky.** The star button beside the tools, or *night sky* after the
+capital on a card, opens a chart of the sky over a town: the stars that are
+up, the figures its people see in them with their names, the road the star
+takes through the year, and the moons at their phases. Pick any town of the
+world, whose names to use, the day of the year and the hour there. Under
+the chart is what that people tells of its sky. **Tonight on the clock**
+sets the day and hour of the page's clock, and **Save as SVG** saves the
+chart.
 
 **Weather.** The **Weather of the day** layer draws the sky of the clock's
 day over the whole planet: overcast, fog, showers, rain, heavy rain,

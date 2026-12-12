@@ -155,8 +155,31 @@ func (l *hexLore) fill(f *export.HexFacts, lon, lat, hexKm float64) {
 			}
 		}
 	}
-	for _, sp := range l.beasts.At(cell) {
-		f.Wildlife = append(f.Wildlife, export.HexSpecies{Name: sp.Name, Common: sp.Common, Plant: sp.Plant, Monster: sp.Monster, Danger: sp.Danger, Meet: sp.Meet(), Told: sp.Told()})
+	if l.beasts != nil {
+		// The hex's own ground, which may be finer than the world's: a
+		// mountain in a plain has the mountain's beasts.
+		hab := l.beasts.Ground(cell, f.Terrain, f.Water)
+		for _, sp := range l.beasts.In(cell, hab) {
+			f.Wildlife = append(f.Wildlife, export.HexSpecies{Name: sp.Name, Common: sp.Common, Plant: sp.Plant, Monster: sp.Monster, Danger: sp.Danger, Meet: sp.Meet(), Told: sp.Told()})
+		}
+		if !f.Water {
+			for _, sp := range l.beasts.StockAt(cell, hab) {
+				kept := export.HexSpecies{Name: sp.Name, Common: sp.Common, Plant: sp.Plant, Domestic: true}
+				if !sp.Plant {
+					kept.Meet = sp.Meet()
+				}
+				f.Wildlife = append(f.Wildlife, kept)
+			}
+		}
+		// A lair in the hex, or near enough to be talked of.
+		if near := l.beasts.LairsNear(c, math.Max(lairTalkKm, 0.55*hexKm)/l.radius); len(near) > 0 {
+			lair := near[0]
+			here := geo.Dist(c, grid.Get(l.co.Level).Pos[lair.Cell])*l.radius <= 0.55*hexKm
+			f.Lair = &export.HexLair{Name: lair.Name, Title: lair.Title, Tale: lair.Tale, Here: here}
+			if here {
+				f.Sights = append(f.Sights, "the lair of "+lair.Title)
+			}
+		}
 	}
 	reach := l.chord(0.55 * hexKm)
 	most := -1.0
@@ -176,6 +199,9 @@ func (l *hexLore) fill(f *export.HexFacts, lon, lat, hexKm float64) {
 		f.Rivals = l.rivals[f.Country]
 	}
 }
+
+// lairTalkKm is how far from a lair it is talked of.
+const lairTalkKm = 120.0
 
 // weatherFaces is the die a hex's weather is rolled on.
 const weatherFaces = 6
@@ -242,6 +268,6 @@ var tableAbout = map[string]string{
 	"trade":      "the good most carried along the trade route through the hex: a road on land, a sea lane on water",
 	"encounters": "a d6 of encounters, the commonplace first and the hex's own last; in the CSV they are parted by |",
 	"rumours":    "what is told of the hex",
-	"wildlife":   "the beasts and plants that live in the hex, each by the name its people give it and, in brackets, what it is; empty where the world's climate is not at hand",
+	"wildlife":   "the beasts and plants that live in the hex, then the herds and crops its people keep there, each by the name its people give it and, in brackets, what it is; what people have hunted out of the place is left out; empty where the world's climate is not at hand",
 	"weather":    "the day's weather as a d6 for each season, its faces shared out by how often each kind of day comes; empty for a world without a climate month by month",
 }

@@ -302,71 +302,15 @@ func (r *Region) placeWorld(w World) {
 	if c == nil {
 		return
 	}
-	// A town's wealth, by its site: the capitals in table order, then the cities.
-	wealth := func(site int) float64 {
-		if w.Trade == nil || site >= len(w.Trade.Towns) {
-			return 0
-		}
-		return math.Round(w.Trade.Towns[site].Wealth)
-	}
-	// What the chronicle tells of a town, by the cell it stands on.
-	province := map[int32]int{}
-	if w.History != nil {
-		for k, p := range w.History.Provinces {
-			province[p.Town] = k
-		}
-	}
-	past := func(t *Town, cell int32) {
-		t.province = -1
-		k, ok := province[cell]
-		if !ok || w.Chronicle == nil || k >= len(w.Chronicle.Towns) {
-			return
-		}
-		tp := w.Chronicle.Towns[k]
-		t.province = k
-		t.culture = w.History.Provinces[k].Culture
-		t.FoundedYearsAgo, t.Ancient, t.Past = tp.FoundedYearsAgo, tp.Ancient, tp.Text
-		if tp.PeakYearsAgo > 0 && tp.PeakPeople > tp.People {
-			t.PeakPeople, t.PeakYearsAgo = math.Round(tp.PeakPeople), tp.PeakYearsAgo
-		}
-		for _, era := range w.History.Eras {
-			if k < len(era.Towns) && era.Towns[k] > 0 {
-				t.firstPeople = era.Towns[k]
-				break
-			}
-		}
-	}
-	// The ground under a town is the world's, so its plan is the same in every region.
-	var gr *grounds
-	if w.Erosion != nil && w.Hydrology != nil {
-		gr = newGrounds(w)
-	}
-	ground := func(t *Town, cell int32) {
-		if gr != nil {
-			t.ground = gr.of(cell, t.Site, t.Port)
-			t.strangers, t.strangerShare = gr.strangers(cell, t.culture)
-		}
-	}
-	nameOf := map[int]string{}
-	for k, row := range c.Table {
-		nameOf[row.ID] = row.Name
-		if x, y, ok := r.PixelDeg(row.CapitalLon, row.CapitalLat); ok && r.Inside(x, y) {
-			t := Town{Name: row.CapitalName, Country: row.Name, Capital: true, Port: row.CapitalPort,
-				Population: row.CapitalPopulation, X: x, Y: y, Wealth: wealth(k), Site: k, country: row.ID}
-			past(&t, row.Capital)
-			ground(&t, row.Capital)
+	towns := newTownReader(w)
+	for site := 0; site < towns.count(); site++ {
+		t, lon, lat := towns.town(site)
+		if x, y, ok := r.PixelDeg(lon, lat); ok && r.Inside(x, y) {
+			t.X, t.Y = x, y
 			r.Towns = append(r.Towns, t)
 		}
 	}
-	for k, city := range c.Cities {
-		if x, y, ok := r.PixelDeg(city.Lon, city.Lat); ok && r.Inside(x, y) {
-			t := Town{Name: city.Name, Country: nameOf[city.Country], Port: city.Port,
-				Population: city.Population, X: x, Y: y, Wealth: wealth(len(c.Table) + k), Site: len(c.Table) + k, country: city.Country}
-			past(&t, city.Cell)
-			ground(&t, city.Cell)
-			r.Towns = append(r.Towns, t)
-		}
-	}
+	nameOf := towns.nameOf
 	r.placeRuins(w)
 	r.Roads = r.lines(c.Roads)
 	r.Lanes = r.lines(c.Lanes)

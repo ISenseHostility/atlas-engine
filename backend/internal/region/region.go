@@ -34,6 +34,12 @@ type World struct {
 	// for a world whose history is not written.
 	History   *world.History
 	Chronicle *world.Chronicle
+	// Faiths tells what the people of each town hold to; nil when not
+	// worked out.
+	Faiths *world.Faiths
+	// Races is the key of the race of each culture, by culture id - 1; nil
+	// in a world of humans. A people builds and farms after its kind.
+	Races []string
 }
 
 // Region is one square of the planet worked out on a fine raster. Fields are
@@ -130,6 +136,15 @@ type Town struct {
 	ground        setting
 	strangers     int
 	strangerShare float64
+	// folk is the culture of the town's own people, known without a history
+	// too, and race the key of their race, "" in a world of humans.
+	folk int
+	race string
+	// good is the good its market deals most in, faith the faith its people
+	// hold with the others of its country after it, and ruler who rules the
+	// country from it; each "" where the world does not say.
+	good, faith, ruler string
+	otherFaiths        []string
 }
 
 // Ruin is a place people once lived and left, as the chronicle tells it.
@@ -186,7 +201,10 @@ type Stats struct {
 	// What the region is furnished with: villages, km² of fields, bridges.
 	Villages int     `json:"villages"`
 	FarmKm2  float64 `json:"farmKm2"`
-	Bridges  int     `json:"bridges"`
+	// WoodKeptKm2 is the forest left standing where another people would
+	// have cleared fields: elves and fauns do not fell the wood they live in.
+	WoodKeptKm2 float64 `json:"woodKeptKm2,omitempty"`
+	Bridges     int     `json:"bridges"`
 	// Ruins is how many places the history left empty here.
 	Ruins int `json:"ruins"`
 	// BiomePct is the share of the region each biome covers, by biome id.

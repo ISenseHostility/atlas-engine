@@ -31,6 +31,10 @@ type Input struct {
 	Climate   *world.Climate
 	Countries *world.Countries
 	Monsters  bool
+	// History is the history the lairs of the monsters are told with: a
+	// lair may be a town it lost. nil reads the history the map was made
+	// of, where there is one.
+	History *world.History
 	// Richness is how many kinds a sort of country has in a realm: at 1
 	// two to four beasts, a plant or two and one to three monsters, at 2
 	// twice that. 0 is 1.
@@ -82,9 +86,22 @@ type Species struct {
 	// Countries are the countries it lives in, the largest range first,
 	// five at most.
 	Countries []int `json:"countries"`
+	// Hunted marks a kind people hunt out of the country they live in, and
+	// HuntedPct the share of its range it is gone from. GoneFrom are the
+	// countries it lived in and is hunted out of, four at most.
+	Hunted    bool  `json:"hunted,omitempty"`
+	HuntedPct int   `json:"huntedPct,omitempty"`
+	GoneFrom  []int `json:"goneFrom,omitempty"`
+	// Domestic marks a herd people keep or a crop they sow; Culture is then
+	// the people who tamed it, and Kept the cultures that keep it, in the
+	// order it came to them.
+	Domestic bool  `json:"domestic,omitempty"`
+	Kept     []int `json:"kept,omitempty"`
 
 	hab        uint8
 	meet, told string
+	// lives is the ground a herd or a crop can be kept on.
+	lives []uint8
 }
 
 // Bestiary is the beasts and plants of a world.
@@ -95,6 +112,18 @@ type Bestiary struct {
 	Realm   []uint8
 	Habitat []uint8
 	Species []Species
+	// Tame marks the cells the great and the dangerous beasts are hunted
+	// out of; nil where the people are not counted.
+	Tame []bool
+	// Stock is the herds people keep and the crops they sow, and Lairs
+	// where the worst of the monsters keep themselves.
+	Stock []Species
+	Lairs []Lair
+	co    *world.Countries
+	// temp is how warm each cell's year is, °C.
+	temp []float32
+	// keeps is the stock of each culture, by culture id.
+	keeps [][]int32
 	// place is the kinds of each habitat of each realm, by realm id.
 	place     [][habCount][]int32
 	byCountry map[int][]int32
@@ -165,6 +194,9 @@ func (s *Species) Line(realm func(id int) string) string {
 	case s.People != "":
 		line += fmt.Sprintf(" The name is %s.", s.People)
 	}
+	if s.HuntedPct >= 5 {
+		line += fmt.Sprintf(" People have hunted it out of %d%% of its country.", s.HuntedPct)
+	}
 	return line
 }
 
@@ -180,10 +212,10 @@ func listOf(names []string) string {
 
 // At is the kinds that live at a cell.
 func (b *Bestiary) At(cell int32) []*Species {
-	if b == nil || int(cell) >= len(b.Realm) {
+	if b == nil || cell < 0 || int(cell) >= len(b.Realm) {
 		return nil
 	}
-	return b.pick(b.place[b.Realm[cell]][b.Habitat[cell]])
+	return b.In(cell, b.Habitat[cell])
 }
 
 // Of is the kinds that live in a country, the widest ranging in it first:
@@ -226,6 +258,38 @@ const (
 	habCells = 8
 )
 
+// HabitatMap is the habitat of every cell, as a bestiary has it, without
+// the bestiary: nil when the outputs do not belong together. The climate
+// may be nil, and the seas are then told apart by latitude alone.
+func HabitatMap(bi *world.Biomes, er *world.Erosion, cl *world.Climate) []uint8 {
+	if bi == nil || er == nil || bi.Level != er.Level {
+		return nil
+	}
+	g := grid.Get(bi.Level)
+	n := g.N
+	if len(bi.Biome) != n || len(er.Ocean) != n {
+		return nil
+	}
+	biome := map[uint8]string{}
+	for _, d := range bi.Table {
+		biome[uint8(d.ID)] = d.Name
+	}
+	known := cl != nil && cl.Level == bi.Level && len(cl.TempA) == n
+	out := make([]uint8, n)
+	for c := 0; c < n; c++ {
+		var mean float64
+		if known {
+			mean = float64(cl.TempA[c]+cl.TempB[c]) / 2
+		} else {
+			_, la := geo.LonLat(g.Pos[c])
+			s := math.Sin(la)
+			mean = 28 - 50*s*s
+		}
+		out[c] = habitatOf(biome[bi.Biome[c]], er.Ocean[c] != 0, float64(float32(mean)))
+	}
+	return out
+}
+
 // Build reads the bestiary of a world; nil when the outputs do not belong
 // together.
 func Build(in Input) *Bestiary {
@@ -254,7 +318,8 @@ func Build(in Input) *Bestiary {
 		s := math.Sin(lat(c))
 		return 28 - 50*s*s
 	}
-	b := &Bestiary{Level: bi.Level, Realm: make([]uint8, n), Habitat: make([]uint8, n), byCountry: map[int][]int32{}}
+	b := &Bestiary{Level: bi.Level, Realm: make([]uint8, n), Habitat: make([]uint8, n), byCountry: map[int][]int32{}, co: co}
+	b.Tame = tameCells(co, g, radius)
 
 	// ---- habitats ----------------------------------------------------------
 	biome := map[uint8]string{}
@@ -262,6 +327,7 @@ func Build(in Input) *Bestiary {
 		biome[uint8(d.ID)] = d.Name
 	}
 	temp := make([]float32, n)
+	b.temp = temp
 	for c := 0; c < n; c++ {
 		temp[c] = float32(meanC(c))
 		b.Habitat[c] = habitatOf(biome[bi.Biome[c]], er.Ocean[c] != 0, float64(temp[c]))
@@ -802,8 +868,23 @@ func Build(in Input) *Bestiary {
 		}
 	}
 
+	// ---- what people have done to them ----------------------------------------------
+	nm := naming{tongueOf: tongueOf, people: cultureName, used: used}
+	for s := range b.Species {
+		b.Species[s].Hunted = b.Tame != nil && huntable(&b.Species[s])
+	}
+	b.domesticate(in, g, km2, temp, nm)
+	if in.Monsters {
+		b.findLairs(in, g, nm)
+	} else {
+		b.Lairs = []Lair{}
+	}
+
 	// ---- where each kind lives -----------------------------------------------------
 	ranges := make([]map[int]float64, len(b.Species))
+	// The ground each hunted kind is gone from, in all and by country.
+	lost := make([]float64, len(b.Species))
+	lostIn := make([]map[int]float64, len(b.Species))
 	type held struct {
 		id   int32
 		area float64
@@ -821,7 +902,18 @@ func Build(in Input) *Bestiary {
 				id = int(k)
 			}
 		}
+		tame := b.Tame != nil && b.Tame[c]
 		for _, s := range here {
+			if tame && b.Species[s].Hunted {
+				lost[s] += a
+				if id != 0 {
+					if lostIn[s] == nil {
+						lostIn[s] = map[int]float64{}
+					}
+					lostIn[s][id] += a
+				}
+				continue
+			}
 			b.Species[s].AreaKm2 += a
 			if id != 0 {
 				if ranges[s] == nil {
@@ -850,6 +942,16 @@ func Build(in Input) *Bestiary {
 	}
 	for s := range b.Species {
 		sp := &b.Species[s]
+		if lost[s] > 0 {
+			sp.HuntedPct = int(math.Round(100 * lost[s] / (lost[s] + sp.AreaKm2)))
+			gone := map[int]float64{}
+			for id, a := range lostIn[s] {
+				if ranges[s][id] <= goneShare*(a+ranges[s][id]) {
+					gone[id] = a
+				}
+			}
+			sp.GoneFrom = ranked(gone, 4)
+		}
 		sp.AreaKm2 = math.Round(sp.AreaKm2)
 		if ranges[s] != nil {
 			sp.Countries = ranked(ranges[s], 5)

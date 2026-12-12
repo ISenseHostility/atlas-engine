@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"planet/internal/pipeline"
 	"planet/internal/stages"
 	"planet/internal/stages/stagetest"
 	"planet/internal/world"
@@ -12,7 +13,20 @@ import (
 // keysChanged lists the stages whose cache key a setting changes.
 func keysChanged(t *testing.T, key string, v float64) map[string]bool {
 	t.Helper()
-	base := stagetest.Small()
+	return keysChangedIn(t, stagetest.Small(), key, v)
+}
+
+// classic is the small world with its map drawn first and the history
+// fitted to it.
+func classic() pipeline.Params {
+	p := stagetest.Small()
+	p.FreeHistory = 0
+	return p
+}
+
+// keysChangedIn is keysChanged for a recipe of the caller's.
+func keysChangedIn(t *testing.T, base pipeline.Params, key string, v float64) map[string]bool {
+	t.Helper()
 	pipe := stages.New()
 	k0, k1 := pipe.Keys(base), pipe.Keys(with(t, base, key, v))
 	out := map[string]bool{}
@@ -186,9 +200,14 @@ func TestMoonsRaiseTheTides(t *testing.T) {
 	}
 	// The moons are the nature stage's own: nothing before it is drawn again, nor the trade of open borders.
 	for _, key := range []string{"moons", "moonMonth"} {
-		got := keysChanged(t, key, 3)
+		got := keysChangedIn(t, classic(), key, 3)
 		if len(got) == 0 || !got["nature"] || got["countries"] || got["climate"] || got["trade1"] {
 			t.Fatalf("%s changed the keys of %v", key, got)
+		}
+		// The history is played among the dangers of the land, the tides
+		// with them: where it makes the map, the map follows the moons.
+		if got = keysChanged(t, key, 3); !got["nature"] || !got["countries"] || got["climate"] {
+			t.Fatalf("with the history making the map, %s changed the keys of %v", key, got)
 		}
 	}
 }

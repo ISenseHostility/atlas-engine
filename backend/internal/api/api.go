@@ -34,6 +34,7 @@ import (
 	"planet/internal/pipeline"
 	"planet/internal/planetfile"
 	"planet/internal/render"
+	"planet/internal/script"
 	"planet/internal/stages"
 	"planet/internal/stages/biomes"
 	"planet/internal/stages/climate"
@@ -115,6 +116,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/wildlife", s.wildlife)
 	mux.HandleFunc("GET /api/stages/{key}/wildlife/layer", s.wildlifeLayer)
 	mux.HandleFunc("GET /api/stages/{key}/peoples", s.peoples)
+	mux.HandleFunc("GET /api/stages/{key}/scripts", s.scripts)
+	mux.HandleFunc("GET /api/stages/{key}/sky", s.sky)
 	mux.HandleFunc("GET /api/stages/{key}/journey", s.journey)
 	mux.HandleFunc("GET /api/stages/{key}/flags/{id}", s.flag)
 	mux.HandleFunc("GET /api/stages/{key}/reigns", s.reigns)
@@ -138,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/regions/{id}/atlas", s.regionAtlas)
 	mux.HandleFunc("GET /api/regions/{id}/towns/{n}/plan", s.regionTownPlan)
 	mux.HandleFunc("GET /api/regions/{id}/hexkey", s.regionHexKey)
+	mux.HandleFunc("GET /api/regions/{id}/lairs", s.regionLairs)
 	mux.HandleFunc("GET /api/export/hexkey", s.exportHexKey)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "no such endpoint") })
 	if s.static != nil {
@@ -817,7 +821,11 @@ func withFantasy(p pipeline.Params, r *http.Request) pipeline.Params {
 		}
 	}
 	set("monsters", &p.Monsters)
-	set("races", &p.FantasyRaces)
+	// Where the history made the map the races had a hand in it: the world
+	// keeps those it was made with.
+	if !p.HistoryMakesMap() {
+		set("races", &p.FantasyRaces)
+	}
 	if v, err := strconv.ParseFloat(q.Get("kinds"), 64); err == nil && v == v {
 		p.SpeciesRichness = min(max(v, 0.5), 4)
 	}
@@ -1045,12 +1053,18 @@ func (s *Server) exportAtlas(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var written *script.Set
+	if q.Get("script") == "1" {
+		written = script.Build(p.MasterSeed(), co)
+		aw.Letters = lettersOf(written, co)
+	}
 	var lands []heraldry.Land
 	if o.Flags {
 		lands = heraldry.CountryLands(co, bi)
 		aw.Flags = make([]string, len(co.Table))
-		for k := range co.Table {
-			aw.Flags[k] = heraldry.Decide(heraldry.ForCountry(p.MasterSeed(), co, lands, k)).Inner()
+		for k, c := range co.Table {
+			// On a page in the world's scripts each flag bears its country's name.
+			aw.Flags[k] = heraldry.Decide(heraldry.ForCountry(p.MasterSeed(), co, lands, k)).Inner() + flagBand(written.Of(c.Culture), c.Name)
 		}
 	}
 	// pastPage draws the world as it stood in era e: the states of then for

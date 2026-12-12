@@ -4022,3 +4022,311 @@ input[type='range']::-moz-range-thumb {
 .card-kind-danger {
   border-bottom-color: var(--amber);
 }
+
+/* ---- what is in a town: its named houses and its people ------------------- */
+
+.plan-buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.plan-contents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 4px 22px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.plan-contents h3 {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.plan-venues,
+.plan-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-venues li,
+.plan-people li {
+  position: relative;
+  margin: 0 0 6px;
+  padding-left: 26px;
+}
+
+.plan-people li {
+  padding-left: 0;
+}
+
+/* The number a house has on the plan, in the colour of its mark there. */
+.plan-venues li::before {
+  content: attr(value);
+  position: absolute;
+  top: 1px;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+  background: var(--venue, #555);
+  border-radius: 50%;
+}
+
+.plan-contents small {
+  color: var(--ink-soft);
+}
+
+/* ---- a country's name in its own script ------------------------------------ */
+
+.card-writing {
+  margin: 12px 0 0;
+}
+
+.card-script {
+  margin: 6px 0 2px;
+  color: var(--ink);
+  cursor: help;
+}
+
+.card-script svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.card-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+/* ---- the night sky --------------------------------------------------------- */
+
+.sky-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px 18px 14px;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--rule-hi);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+}
+
+.sky-dialog::backdrop {
+  background: rgb(5 8 13 / 0.6);
+}
+
+.sky-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 12px 0;
+}
+
+.sky-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sky-label {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.sky-label small {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.sky-field input[type='text'],
+.sky-field select {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--rule-hi);
+  border-radius: 6px;
+}
+
+.sky-field input[type='range'] {
+  width: 100%;
+}
+
+.sky-figure {
+  aspect-ratio: 760 / 860;
+  max-height: min(66dvh, 720px);
+  margin: 0 auto;
+  background: #070b1c;
+  border: 1px solid var(--rule-hi);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.sky-figure img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sky-lore {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.sky-lore dt {
+  color: var(--ink-soft);
+}
+
+.sky-lore dd {
+  margin: 0;
+}
+
+.sky-dialog .hint {
+  max-width: 44ch;
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .sky-controls,
+  .sky-lore {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- the guided tour ------------------------------------------------------- */
+
+/* The tour has not been seen: its button asks to be. */
+#tour[data-fresh] {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 0 rgb(243 167 59 / 0.5);
+  animation: tour-fresh 2.4s ease-out infinite;
+}
+
+/* Where the top bar is tight the tour is its compass alone, so the status beside the seed keeps its words. */
+@media (max-width: 1560px) {
+  #tour .btn-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+#tour[aria-pressed='true'] {
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-color: var(--amber);
+}
+
+@keyframes tour-fresh {
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px rgb(243 167 59 / 0);
+  }
+}
+
+.tour-panel {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--edge-bottom, 12px) + 118px);
+  z-index: 6;
+  width: min(460px, calc(100% - 24px));
+  padding: 14px 16px 12px;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--glass);
+  border: 1px solid var(--rule-hi);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.5);
+  backdrop-filter: blur(10px);
+  transform: translateX(-50%);
+}
+
+.tour-panel h2 {
+  margin: 4px 0 6px;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.tour-text {
+  max-width: none;
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.tour-progress {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--rule);
+}
+
+.tour-progress span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--amber);
+}
+
+.tour-panel[data-held='true'] .tour-progress span {
+  background: var(--ink-faint);
+}
+
+.tour-buttons,
+.tour-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #tour[data-fresh] {
+    animation: none;
+  }
+
+  .tour-progress {
+    display: none;
+  }
+}
+
+@media (max-height: 620px) {
+  .tour-panel {
+    bottom: calc(var(--edge-bottom, 12px) + 64px);
+  }
+}

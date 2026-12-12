@@ -240,6 +240,14 @@ func TestRecipeWithoutCountrySettings(t *testing.T) {
 	if p.Seed != "old" || p.CountryCount != 40 || p.SeaReach != 300 {
 		t.Fatalf("an old recipe must take the country defaults: seed %q, count %d, sea reach %v", p.Seed, p.CountryCount, p.SeaReach)
 	}
+	// It was saved on a map drawn before its history: it keeps that map.
+	if p.FreeHistory != 0 || p.HistoryMakesMap() {
+		t.Fatal("a recipe that says nothing of the history making the map must open with its map drawn first")
+	}
+	said := []byte(`{"format":"planet-recipe","formatVersion":1,"engine":"1.0.0","arch":"amd64","params":{"seed":"new","freeHistory":1}}`)
+	if p, _, err := planetfile.ReadRecipe(said); err != nil || p.FreeHistory != 1 {
+		t.Fatalf("a recipe that asks for the history to make the map must get it (err=%v, freeHistory %d)", err, p.FreeHistory)
+	}
 }
 
 // A .planet file saved before the countries stage existed still opens, and

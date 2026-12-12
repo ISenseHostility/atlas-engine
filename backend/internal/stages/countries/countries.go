@@ -32,6 +32,38 @@ func (Stage) ParamKeys() []string {
 
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
+	l, level := landOf(in, p)
+	s := settingsFrom(p)
+	s.count = min(s.count, world.MaxCountries)
+
+	caps, seats, cities, placed, spacingKm := townsPlaced(l, s)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	hearths := growCultures(l, s)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	progress(0.2, "cultures spread, capitals and cities placed")
+	// The map follows from the world and the hand edits alone; the seed only
+	// chooses the names.
+	out, speech := assemble(l, s, caps, seats, cities, hearths, spacingKm, level, r)
+	markPlaced(out, placed)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	progress(0.7, "borders drawn")
+	furnish(l, s, out, speech)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	progress(1, "done")
+	return out, nil
+}
+
+// landOf reads the stage's inputs into the land it works on, and gives the
+// level of its grid.
+func landOf(in pipeline.Inputs, p pipeline.Params) (*land, int) {
 	dr := in.Get("drift").(*world.Drift)
 	er := in.Get("erosion").(*world.Erosion)
 	hy := in.Get("hydrology").(*world.Hydrology)
@@ -71,30 +103,5 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 	if len(rs.Ore) == g.N {
 		l.ore, l.coal, l.salt, l.soil, l.sites = rs.Ore, rs.Coal, rs.Salt, rs.Soil, rs.Sites
 	}
-	s := settingsFrom(p)
-	s.count = min(s.count, world.MaxCountries)
-
-	caps, seats, cities, placed, spacingKm := townsPlaced(l, s)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	hearths := growCultures(l, s)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	progress(0.2, "cultures spread, capitals and cities placed")
-	// The map follows from the world and the hand edits alone; the seed only
-	// chooses the names.
-	out, speech := assemble(l, s, caps, seats, cities, hearths, spacingKm, er.Level, r)
-	markPlaced(out, placed)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	progress(0.7, "borders drawn")
-	furnish(l, s, out, speech)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	progress(1, "done")
-	return out, nil
+	return l, er.Level
 }

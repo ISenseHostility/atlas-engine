@@ -16,6 +16,8 @@ export interface Controls {
   settings: Settings;
   toolbar: Toolbar;
   timeline: Timeline;
+  /** A switch or the layer of the view was set from outside the toolbar: everything that shows it follows. */
+  viewChanged(key: keyof ViewState): void;
 }
 
 /** The controls around the planet: the pipeline and its settings panel, the toolbar, the timeline and the zoom buttons. */
@@ -87,7 +89,8 @@ export function createControls(app: App): Controls {
   const settings = new Settings(el('settings'), schema, params, defaults, view, viewDefaults, {
     paramsChanged: (final, key) => {
       if (terrainKeys.has(key)) state.importId = null;
-      // Monsters, fantasy races and the kinds to a place change no stage: only what is said of the beasts and the peoples.
+      // Monsters and the kinds to a place change no stage: only what is said of the beasts. Nor do the fantasy races
+      // of a map drawn first; where the history makes the map they have a hand in it, and the plan below says so.
       if (final && (key === 'monsters' || key === 'fantasyRaces' || key === 'speciesRichness')) {
         app.display.queueDisplay();
         app.probe.queueProbe();
@@ -219,5 +222,5 @@ export function createControls(app: App): Controls {
     }
   });
 
-  return { pipeline, settings, toolbar, timeline };
+  return { pipeline, settings, toolbar, timeline, viewChanged };
 }

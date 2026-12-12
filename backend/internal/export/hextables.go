@@ -46,8 +46,11 @@ type HexFacts struct {
 	// Weather is the hex's weather as a die to roll for each season, a line
 	// a season; nil for a world without months.
 	Weather []string
-	// Wildlife is the beasts and plants that live in the hex.
+	// Wildlife is the beasts and plants that live in the hex, and the herds
+	// and crops kept there.
 	Wildlife []HexSpecies
+	// Lair is the lair of a monster in the hex or near it, nil for none.
+	Lair *HexLair
 }
 
 // HexSpecies is one kind of beast or plant of a hex.
@@ -58,6 +61,8 @@ type HexSpecies struct {
 	Plant        bool
 	// Monster marks a thing out of a tale.
 	Monster bool
+	// Domestic marks a herd the people of the hex keep or a crop they sow.
+	Domestic bool
 	// Danger runs from 0, harmless, to 3, deadly.
 	Danger int
 	// Meet is how travellers come on it and Told what is said of it, each a
@@ -67,6 +72,15 @@ type HexSpecies struct {
 
 // Called is a kind as a list names it: "veshkar (grey antelope)".
 func (s HexSpecies) Called() string { return s.Name + " (" + s.Common + ")" }
+
+// HexLair is the lair of a monster in a hex or near it.
+type HexLair struct {
+	// Name is the place and Title the monster with it: "the red dragon of
+	// Kelmar Crag". Tale is what is told of it, and Here says the lair is
+	// in the hex itself.
+	Name, Title, Tale string
+	Here              bool
+}
 
 // HexDispute is land two countries quarrel over.
 type HexDispute struct {
@@ -306,6 +320,14 @@ func HexTables(seed uint64, f HexFacts) (encounters, rumours []string) {
 		tell(d.pick("They did not leave "+f.Ruin+" empty-handed, they say, and not everything was carried away",
 			"No one from here sleeps at "+f.Ruin+"; ask why and they change the subject"))
 	}
+	if l := f.Lair; l != nil {
+		if l.Here {
+			add(d.pick("Scorched ground, old bones and no birdsong: this is the country of "+l.Title,
+				"Bounty hunters camped short of "+l.Name+", arguing over who goes in first",
+				"A cairn of offerings beside the track, left for "+l.Title+" by people who would rather not meet it"))
+		}
+		tell(l.Tale)
+	}
 	if q := f.Dispute; q != nil {
 		what := q.Name
 		if q.Deposit != "" {
@@ -385,9 +407,13 @@ func HexTables(seed uint64, f HexFacts) (encounters, rumours []string) {
 	// live there, met one hex in two each so that a whole plain does not
 	// read alike, and the dangerous ones talked of.
 	var wild []string
-	var beasts, plants, monsters []HexSpecies
+	var beasts, plants, monsters, kept []HexSpecies
 	for _, s := range f.Wildlife {
 		switch {
+		case s.Domestic:
+			if s.Meet != "" {
+				kept = append(kept, s)
+			}
 		case s.Monster:
 			monsters = append(monsters, s)
 		case s.Plant:
@@ -409,6 +435,9 @@ func HexTables(seed uint64, f HexFacts) (encounters, rumours []string) {
 		if s.Told != "" && d.n(3) == 0 {
 			tell(s.Told)
 		}
+	} else if len(kept) > 0 && len(f.Wildlife) > 0 && d.pick("herd", "none", "none") == "herd" {
+		// Where no plant is met, a herd of the people's may be.
+		wild = append(wild, kept[d.n(len(kept))].Meet)
 	}
 
 	// A monster of the place is met as well, and talked of more than not.
@@ -499,12 +528,19 @@ func HexTablesMarkdown(title, about string, entries []HexEntry) []byte {
 				fmt.Fprintf(&b, "- %s\n", line)
 			}
 		}
-		if len(e.Wildlife) > 0 {
-			names := make([]string, len(e.Wildlife))
-			for i, s := range e.Wildlife {
-				names[i] = s.Called()
+		var wild, kept []string
+		for _, s := range e.Wildlife {
+			if s.Domestic {
+				kept = append(kept, s.Called())
+			} else {
+				wild = append(wild, s.Called())
 			}
-			fmt.Fprintf(&b, "\nBeasts and plants: %s.\n", strings.Join(names, ", "))
+		}
+		if len(wild) > 0 {
+			fmt.Fprintf(&b, "\nBeasts and plants: %s.\n", strings.Join(wild, ", "))
+		}
+		if len(kept) > 0 {
+			fmt.Fprintf(&b, "\nHerds and crops: %s.\n", strings.Join(kept, ", "))
 		}
 		if len(e.Weather) > 0 {
 			b.WriteString("\nWeather:\n\n")

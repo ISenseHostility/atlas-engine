@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"planet/internal/stages/stagetest"
 )
 
 // checkWildlife asks a world generated through its countries for its
@@ -21,6 +23,14 @@ func checkWildlife(t *testing.T, ts *httptest.Server, keys map[string]string) {
 		Plant, Monster                  bool
 		Realms, Countries               []int
 		AreaKm2                         float64
+		Domestic, Hunted                bool
+		Kept                            []int
+	}
+	type lair struct {
+		ID, Species, Danger     int
+		Name, Title, Tale, Ruin string
+		Monster, Called         string
+		Lon, Lat                float64
 	}
 	var all struct {
 		Realms []struct {
@@ -31,6 +41,8 @@ func checkWildlife(t *testing.T, ts *httptest.Server, keys map[string]string) {
 		}
 		Habitats []struct{ Key, Name string }
 		Species  []species
+		Stock    []species
+		Lairs    []lair
 	}
 	at := ts.URL + "/api/stages/" + keys["countries"] + "/wildlife"
 	resp, err := http.Get(at)
@@ -46,20 +58,50 @@ func checkWildlife(t *testing.T, ts *httptest.Server, keys map[string]string) {
 			t.Fatalf("a kind is not whole: %+v", s)
 		}
 	}
+	// The herds and crops the peoples keep, and the lairs of the monsters.
+	if len(all.Stock) < 5 || len(all.Lairs) == 0 {
+		t.Fatalf("%d herds and crops, %d lairs", len(all.Stock), len(all.Lairs))
+	}
+	for _, s := range all.Stock {
+		if !s.Domestic || len(s.Kept) == 0 || s.Name == "" || s.Common == "" || s.Use == "" || (s.Kind != "herd" && s.Kind != "crop") || s.Realms == nil || s.Countries == nil {
+			t.Fatalf("a herd or crop is not whole: %+v", s)
+		}
+	}
+	for _, l := range all.Lairs {
+		if l.Name == "" || l.Tale == "" || l.Monster == "" || !strings.HasPrefix(l.Title, "the ") || l.Species < 1 || l.Species > len(all.Species) || l.Danger < 2 {
+			t.Fatalf("a lair is not whole: %+v", l)
+		}
+	}
+	var tame struct {
+		Stock []species
+		Lairs []lair
+	}
+	resp, err = http.Get(at + "?monsters=0")
+	getJSON(t, resp, err, &tame)
+	if tame.Lairs == nil || len(tame.Lairs) != 0 || len(tame.Stock) != len(all.Stock) {
+		t.Fatalf("without monsters: %d lairs, %d herds and crops of %d", len(tame.Lairs), len(tame.Stock), len(all.Stock))
+	}
 	// A place has the kinds of its realm and habitat; the sea has its own.
 	var here struct {
 		Lon, Lat       *float64
 		Realm, Habitat string
 		Species        []species
+		Stock, Gone    []species
+		Lairs          []lair
 	}
 	found, plants := 0, 0
 	for lon := -170.0; lon < 180; lon += 20 {
 		for lat := -70.0; lat <= 70; lat += 20 {
-			here.Species = nil
+			here.Species, here.Stock, here.Gone, here.Lairs = nil, nil, nil, nil
 			resp, err = http.Get(at + "?lon=" + ftoa(lon) + "&lat=" + ftoa(lat))
 			getJSON(t, resp, err, &here)
-			if here.Lon == nil || here.Realm == "" || here.Habitat == "" || here.Species == nil {
+			if here.Lon == nil || here.Realm == "" || here.Habitat == "" || here.Species == nil || here.Stock == nil || here.Gone == nil || here.Lairs == nil {
 				t.Fatalf("at %v, %v: %+v", lon, lat, here)
+			}
+			for _, s := range here.Gone {
+				if !s.Hunted {
+					t.Fatalf("%s is hunted out at %v, %v and is not a kind people hunt", s.Common, lon, lat)
+				}
 			}
 			for _, s := range here.Species {
 				found++
@@ -179,8 +221,32 @@ func checkWildlife(t *testing.T, ts *httptest.Server, keys map[string]string) {
 			t.Errorf("people %d: %+v", i+1, f)
 		}
 	}
+	// The history made this world's map, and the races had a hand in it:
+	// they are the world's own, and asking for it without them changes nothing.
+	races := len(folk.Races)
 	folk.Races, folk.Peoples = nil, nil
 	resp, err = http.Get(folkAt + "?races=0")
+	getJSON(t, resp, err, &folk)
+	if len(folk.Races) != races {
+		t.Fatalf("asked for without its races, a world whose history made its map has %d of %d", len(folk.Races), races)
+	}
+}
+
+// Where the map is drawn first the races are only told of it: the same
+// world can be asked for as one of humans.
+func TestRacesAreToldOfAMapDrawnFirst(t *testing.T) {
+	ts, _ := newServer(t)
+	p := stagetest.Small()
+	p.FreeHistory = 0
+	keys, events := runJob(t, ts, p, "countries")
+	if last := events[len(events)-1]; last.Type != "finished" {
+		t.Fatalf("job ended with %+v", last)
+	}
+	var folk struct {
+		Races   []struct{ Key string }
+		Peoples []struct{ Name, Race string }
+	}
+	resp, err := http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/peoples?races=0")
 	getJSON(t, resp, err, &folk)
 	if len(folk.Races) != 1 || folk.Races[0].Key != "human" || len(folk.Peoples) < 2 {
 		t.Fatalf("a world of humans has %d races and %d peoples", len(folk.Races), len(folk.Peoples))

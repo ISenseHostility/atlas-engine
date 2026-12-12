@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"math"
 	"sort"
+	"strings"
 
 	"planet/internal/rng"
 	"planet/internal/stages/countries"
@@ -189,6 +190,25 @@ func (r *Region) furnish(w World, q []float64) {
 		return land(i) && !river[i] && r.Ice[i] == 0 && float64(slope[i]) <= farmMaxSlope && float64(r.TempWarm[i]) >= farmMinWarm &&
 			(float64(r.Precip[i]) >= farmMinRain || waterKm(i) <= 4)
 	}
+	// Elves and fauns live in the wood and do not fell it: on their land the
+	// forest stands right up to the houses.
+	wooded := map[uint8]bool{}
+	for _, bd := range r.BiomeTable {
+		name := strings.ToLower(bd.Name)
+		for _, word := range []string{"forest", "wood", "taiga", "jungle"} {
+			if strings.Contains(name, word) {
+				wooded[uint8(bd.ID)] = true
+			}
+		}
+	}
+	keptWood := func(i int) bool {
+		if len(w.Races) == 0 || r.Culture == nil || !wooded[r.Biome[i]] {
+			return false
+		}
+		k := int(r.Culture[i])
+		return k >= 1 && k <= len(w.Races) && (w.Races[k-1] == "elf" || w.Races[k-1] == "faun")
+	}
+	standing := make([]bool, n)
 	fields := func(cx, cy, people float64) {
 		// The fields that feed a place, and a ragged edge to them.
 		rad := math.Max(1.5, math.Sqrt(people*farmPerPerson/math.Pi)*1.5/px)
@@ -200,6 +220,10 @@ func (r *Region) furnish(w World, q []float64) {
 			for x := x0; x <= x1; x++ {
 				ragged := rad * (0.7 + 0.6*speck(x/block, y/block, seed^0xF1E1D))
 				if i := y*wd + x; math.Hypot(float64(x)+0.5-cx, float64(y)+0.5-cy) <= ragged && arable(i) {
+					if keptWood(i) {
+						standing[i] = true
+						continue
+					}
 					r.Farm[i] = 1
 				}
 			}
@@ -218,6 +242,13 @@ func (r *Region) furnish(w World, q []float64) {
 		farm += int(f)
 	}
 	r.Stats.FarmKm2 = math.Round(float64(farm) * px * px)
+	wood := 0
+	for _, k := range standing {
+		if k {
+			wood++
+		}
+	}
+	r.Stats.WoodKeptKm2 = math.Round(float64(wood) * px * px)
 
 	// ---- tracks -------------------------------------------------------------
 	r.Tracks = r.ways(w, sites, cellKm, slope, river)

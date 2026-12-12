@@ -15,6 +15,7 @@ import { OPTIONS } from './options.js';
 import { changedSettings, findPreset, flagOf, resolveSettings, settingsFromLink } from './settings.js';
 import { unzip } from './unzip.js';
 import { fileStem, formatBytes, formatCount, formatSeconds, slug, table } from './util.js';
+import { parseSky, skyFile, skyTown } from './sky.js';
 import { findPlace, parseZoom, zoomFolder } from './zoom.js';
 
 const SAVE_KINDS = ['planet', 'world', 'recipe'];
@@ -27,7 +28,7 @@ const BOOK_KINDS = ['html', 'md'];
 const SIZES = [256, 512, 1024, 2048, 4096, 8192];
 
 /** The options that ask for something to be written. With none of them, the usual three files are. */
-const OUTPUTS = ['save', 'preview', 'map', 'layers', 'textures', 'heightmap', 'atlas', 'hexkey', 'gazetteer', 'site', 'tiles', 'data', 'flags', 'zoom', 'list-layers'];
+const OUTPUTS = ['save', 'preview', 'map', 'layers', 'textures', 'heightmap', 'atlas', 'hexkey', 'gazetteer', 'site', 'tiles', 'data', 'flags', 'sky', 'zoom', 'list-layers'];
 const TILE_KINDS = ['jpg', 'png'];
 /** The deepest zoom the engine cuts map tiles for. */
 const MAX_TILE_ZOOM = 6;
@@ -76,6 +77,8 @@ function checkOptions(opts) {
     }
   }
   if (opts['no-site-maps'] && !opts.site) throw new UsageError('--no-site-maps goes with --site.');
+  if (opts.script && !opts.atlas && !opts.flags) throw new UsageError('--script letters --atlas pages and --flags in the scripts of the world; ask for one of them.');
+  opts.skies = (opts.sky ?? []).map(parseSky);
   if (opts.tiles !== undefined && !(/^\d+$/.test(opts.tiles) && Number(opts.tiles) <= MAX_TILE_ZOOM)) {
     throw new UsageError(`--tiles takes the deepest zoom to cut tiles for, 0 to ${MAX_TILE_ZOOM}; got "${opts.tiles}".`);
   }
@@ -162,6 +165,7 @@ function plannedFiles(opts, stem) {
   if (opts.tiles !== undefined) files.push('webmap/');
   if (opts.data) files.push('data/');
   if (opts.flags) files.push('flags/');
+  for (const spec of opts.skies ?? []) files.push(skyFile(spec));
   if (opts.zoom) files.push(`zoom/ (${opts.zoom.length} ${opts.zoom.length === 1 ? 'region' : 'regions'})`);
   return files;
 }
@@ -197,6 +201,8 @@ export async function generate(opts, extra, io) {
       if (!ran(stage)) throw new UsageError(`${flag} needs ${why}: run through ${stage} or later (--through ${through} stops before it).`);
     };
     if (opts.flags) needs('--flags', 'countries', 'the countries');
+    if (opts.script) needs('--script', 'countries', 'the countries, whose languages have the scripts');
+    if (opts.skies.length > 0) needs('--sky', 'countries', 'the countries, whose peoples name the stars');
     if (opts.site) needs('--site', 'countries', 'the countries');
     if (opts.tiles !== undefined) needs('--tiles', 'countries', 'the countries');
     if (opts.save?.includes('world')) needs('--save world', 'erosion', 'the finished terrain');
@@ -237,7 +243,7 @@ export async function generate(opts, extra, io) {
     const stem = fileStem(params.seed);
     const out = resolve(opts.out ?? stem);
     const notes = params.notes || undefined;
-    // No stage reads the monsters, the fantasy races or the kinds to a place either, so every export that tells of them is asked with them.
+    // No stage reads the monsters or the kinds to a place, nor the fantasy races of a map drawn before its history, so every export that tells of them is asked with them.
     const fantasy = { monsters: params.monsters === 0 ? 0 : 1, races: params.fantasyRaces === 0 ? 0 : 1, kinds: params.speciesRichness || undefined };
 
     const manifests = new Map();
@@ -295,7 +301,7 @@ export async function generate(opts, extra, io) {
     if (opts.heightmap) await save('heightmap.png', `/api/export/heightmap?${query({ key, size: opts['heightmap-size'] })}`);
     const page = { paper: opts.paper, orient: opts.orient, bbox: opts.bbox, hexes: opts.hexes };
     for (const style of opts.atlas ?? []) {
-      await save(atlasFile(style, opts['atlas-era']), `/api/export/atlas?${query({ key, style, ...page, title: opts.title, flags: opts['no-atlas-flags'] ? undefined : 1, era: opts['atlas-era'] })}`);
+      await save(atlasFile(style, opts['atlas-era']), `/api/export/atlas?${query({ key, style, ...page, title: opts.title, flags: opts['no-atlas-flags'] ? undefined : 1, script: opts.script ? 1 : undefined, era: opts['atlas-era'] })}`);
     }
     for (const kind of opts.hexkey ?? []) await save(keyFile(kind), `/api/export/hexkey?${query({ key, format: kind, ...page, ...fantasy })}`);
     for (const kind of opts.gazetteer ?? []) await save(`gazetteer.${kind}`, `/api/export/gazetteer?${query({ key, format: kind, notes, ...fantasy })}`);
@@ -361,8 +367,17 @@ export async function generate(opts, extra, io) {
     if (opts.flags) {
       const countries = (await manifest('countries')).countries ?? [];
       await eachLimit(countries, 6, (c) =>
-        save(join('flags', `${String(c.id).padStart(3, '0')}-${slug(c.name, 'country')}.svg`), `/api/stages/${keys.countries}/flags/${c.id}.svg?w=480`),
+        save(join('flags', `${String(c.id).padStart(3, '0')}-${slug(c.name, 'country')}.svg`), `/api/stages/${keys.countries}/flags/${c.id}.svg?${query({ w: 480, script: opts.script ? 1 : undefined })}`),
       );
+    }
+
+    for (const spec of opts.skies) {
+      const town = skyTown(await manifest('countries'), spec.name);
+      if (!town) {
+        const some = ((await manifest('countries')).countries ?? []).slice(0, 6).map((c) => c.capital).join(', ');
+        throw new Error(`--sky: this world has no town called "${spec.name}". Its towns include ${some}; --data writes every name into data/countries.json.`);
+      }
+      await save(skyFile(spec), `/api/stages/${keys.countries}/sky?${query({ chart: 1, lat: town.lat.toFixed(2), day: spec.day, time: (spec.hour / 24).toFixed(4), culture: town.culture, place: town.name })}`);
     }
 
     const regions = [];
@@ -377,13 +392,15 @@ export async function generate(opts, extra, io) {
         ({ lon, lat } = place);
       }
       report.status(`working out the region ${opts.zoom[i]}`);
-      const region = await postRegion(client, { key, lon, lat, sizeKm: spec.sizeKm ?? 0, size: spec.size ?? 0 });
+      const region = await postRegion(client, { key, lon, lat, sizeKm: spec.sizeKm ?? 0, size: spec.size ?? 0 }, query({ races: fantasy.races }));
       report.clear();
       const dir = join('zoom', zoomFolder(spec, region));
       const at = `/api/regions/${region.id}`;
       await write(join(dir, 'region.json'), `${JSON.stringify(region, null, 1)}\n`);
       for (const layer of region.layers) await save(join(dir, `${layer}.png`), `${at}/layers/${layer}`);
       await save(join(dir, 'heightmap.png'), `${at}/heightmap`);
+      // The monsters that lair in the square, where the world has monsters.
+      if (fantasy.monsters) await save(join(dir, 'lairs.json'), `${at}/lairs?${query(fantasy)}`);
       for (const style of opts['zoom-atlas'] ?? []) await save(join(dir, `atlas-${style}.svg`), `${at}/atlas?${query({ style, title: opts.title })}`);
       for (const kind of opts['zoom-hexkey'] ?? []) await save(join(dir, keyFile(kind)), `${at}/hexkey?${query({ format: kind, ...fantasy })}`);
       if (opts['zoom-plans']) {
@@ -410,10 +427,10 @@ export async function generate(opts, extra, io) {
 }
 
 /** Asks for a region; the engine builds one at a time, so a busy one is asked again a little later. */
-async function postRegion(client, body) {
+async function postRegion(client, body, asked) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await client.post('/api/regions', body);
+      return await client.post(`/api/regions?${asked}`, body);
     } catch (err) {
       // 503 is also what a region that took too long answers; that one is not worth asking for again.
       if (!(err instanceof ApiError) || err.status !== 503 || !/busy/.test(err.message) || attempt >= 5) throw err;

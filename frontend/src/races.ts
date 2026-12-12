@@ -2,7 +2,7 @@
 // what there is to say of them. The server shares the races out; this file
 // only says them. Free of rendering, so it can be tested.
 
-import type { Peoples, Race } from './api/client';
+import type { Peoples, Race, RaceShare } from './api/client';
 
 const upper = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -25,10 +25,30 @@ export const raceLine = (race: Race): string => `${upper(race.stature)} · a lon
 /** A culture's name with its race: "Veshari (dwarves)"; the bare name where the race is not known or all are human. */
 export const withRace = (name: string, race: Race | undefined): string => (race ? `${name} (${race.plural})` : name);
 
-/** The row of a country's card that says what its people are, with what a tooltip says of them; null in a world of humans. */
-export function raceFact(peoples: Peoples | null | undefined, culture: number): [string, string, string] | null {
+/** The races of a country's people, the most numerous first; [] where the server has not counted them. */
+export const mixOf = (peoples: Peoples | null | undefined, country: number): RaceShare[] => peoples?.countries?.find((c) => c.country === country)?.races ?? [];
+
+/** A country's races with their shares: "Humans 62%, dwarves 30%, elves 8%". Races under a twentieth are left out. */
+export function mixText(peoples: Peoples | null | undefined, mix: RaceShare[]): string {
+  const parts = mix
+    .filter((s) => s.pct >= 5)
+    .map((s) => `${peoples?.races.find((r) => r.key === s.race)?.plural ?? s.race} ${Math.round(s.pct)}%`);
+  return upper(parts.join(', '));
+}
+
+/**
+ * The row of a country's card that says what its people are, with what a
+ * tooltip says of them; null in a world of humans. A country whose second
+ * race is a tenth of its people or more is told as mixed.
+ */
+export function raceFact(peoples: Peoples | null | undefined, culture: number, country = 0): [string, string, string] | null {
   const race = raceOf(peoples, culture);
-  return race ? ['Race', raceTitle(race), raceLine(race)] : null;
+  if (!race) return null;
+  const mix = mixOf(peoples, country);
+  if (manyRaces(peoples) && mix.length > 1 && mix[1].pct >= 10) {
+    return ['Races', mixText(peoples, mix), `Its own people are ${race.plural}: ${raceLine(race)}. The land of a people does not end at a border, so others live under its rule.`];
+  }
+  return ['Race', raceTitle(race), raceLine(race)];
 }
 
 /** The races of a world and how many cultures each has, the most first and the humans first among equals: "humans (5), catfolk (2), elves (1)". */

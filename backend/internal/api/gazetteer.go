@@ -10,6 +10,8 @@ import (
 	"planet/internal/heraldry"
 	"planet/internal/koppen"
 	"planet/internal/pipeline"
+	"planet/internal/script"
+	"planet/internal/sky"
 	"planet/internal/world"
 )
 
@@ -62,6 +64,13 @@ func gazetteerOf(p pipeline.Params, need func(stage string) pipeline.Output) (ex
 	if b := wildlifeFrom(p, need); b != nil {
 		addPeoples(&g, co, peoplesFrom(p, co, b))
 		addWildlife(&g, co, b)
+	}
+	addTowns(&g, p, co, need)
+	if s := writingSection(script.Build(p.MasterSeed(), co), co); len(s.Lines) > 0 {
+		g.Sections = append(g.Sections, s)
+	}
+	if s := skySection(sky.Build(p.MasterSeed(), p.AxialTilt, co), co); len(s.Lines) > 0 {
+		g.Sections = append(g.Sections, s)
 	}
 	if hi != nil {
 		if s := housesSection(hi, co); len(s.Lines) > 0 {

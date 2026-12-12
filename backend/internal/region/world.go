@@ -3,14 +3,16 @@ package region
 import (
 	"fmt"
 
+	"planet/internal/folk"
 	"planet/internal/pipeline"
 	"planet/internal/stages/biomes"
+	"planet/internal/wildlife"
 	"planet/internal/world"
 )
 
 // Stages are the stages a region is cut from. Countries and what follows
 // them are optional.
-var Stages = []string{"erosion", "climate", "hydrology", "biomes", "countries", "trade", "history", "chronicle"}
+var Stages = []string{"erosion", "climate", "hydrology", "biomes", "countries", "trade", "history", "faiths", "chronicle"}
 
 // Assemble gathers the finished world of a recipe. get returns a stage's
 // output, or nil when it cannot.
@@ -36,6 +38,18 @@ func Assemble(p pipeline.Params, get func(stage string) pipeline.Output) (World,
 		w.Chronicle, _ = get("chronicle").(*world.Chronicle)
 		if w.History == nil || w.Chronicle == nil || len(w.Chronicle.Towns) != len(w.History.Provinces) {
 			w.History, w.Chronicle = nil, nil
+		}
+		if w.History != nil {
+			if fa, _ := get("faiths").(*world.Faiths); fa != nil && len(fa.Province) == len(w.History.Province) {
+				w.Faiths = fa
+			}
+		}
+		if p.FantasyRaces != 0 {
+			if hab := wildlife.HabitatMap(w.Biomes, w.Erosion, w.Climate); hab != nil {
+				for _, f := range folk.Assign(folk.Input{Seed: p.MasterSeed(), Countries: w.Countries, Habitat: hab}) {
+					w.Races = append(w.Races, f.Race)
+				}
+			}
 		}
 	}
 	return w, nil

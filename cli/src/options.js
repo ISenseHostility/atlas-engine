@@ -55,6 +55,8 @@ export const OPTIONS = {
     'tile-format': { type: 'value' },
     data: { type: 'flag' },
     flags: { type: 'flag' },
+    script: { type: 'flag' },
+    sky: { type: 'each' },
     zoom: { type: 'each' },
     'zoom-atlas': { type: 'list' },
     'zoom-hexkey': { type: 'list' },
@@ -217,14 +219,25 @@ What to write (lists are separated by commas):
   --data                 Every stage's tables as JSON under data/: countries,
                          towns, names, the history, the chronicle, rivers, roads.
   --flags                Every country's flag, under flags/.
-  --zoom <place>         A region worked out finely, under zoom/: "lon,lat,km" or
+  --script               Letter the --atlas pages and the --flags in the scripts of
+                         the world: each country and town in the writing of its
+                         own language, with its name in plain letters under it.
+  --sky <town>           The night sky over a town, as sky/<town>.svg: the stars,
+                         the moons and the figures its people see in them, by
+                         their names. "Town,day,hour" picks the day (0 is the
+                         spring equinox of the north) and the hour there (0 to
+                         24; 0 is midnight, the default). May be given more
+                         than once.
+  --zoom <place>         A region worked out finely, under zoom/ (with lairs.json,
+                         the monsters that lair in it): "lon,lat,km" or
                          "Name,km" (a town, sight, sea, range or country). Add the
                          pixels a side as a last part: 512, 768 (default) or 1024.
                          May be given more than once.
   --zoom-atlas <styles>  Pages of each region: parchment, ink, hex.
   --zoom-hexkey <kinds>  The table to each region's hex page: csv, json, and md for
                          its encounters and rumours as a booklet.
-  --zoom-plans           The street plan of every town in each region, as JSON.
+  --zoom-plans           The street plan of every town in each region, as JSON, with
+                         its inns, shops, temples and the people worth knowing.
 
 ${ENGINE}`,
 

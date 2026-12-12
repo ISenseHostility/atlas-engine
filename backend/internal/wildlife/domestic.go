@@ -1,0 +1,88 @@
+package wildlife
+
+// The kinds of thing people keep.
+const (
+	KindHerd = "herd"
+	KindCrop = "crop"
+)
+
+// herds are the beasts people keep: each a form like the wild ones, with
+// the country it can be kept in.
+var herds = []form{
+	{"cattle", KindHerd, 0, anyClime, habs(HabGrassland, HabForest, HabSavanna, HabSteppe, HabDryForest), "red black white long=long-horned great spotted", "horn",
+		"kept for milk, meat and the plough", "A drover with a herd of %s filling the road from ditch to ditch", ""},
+	{"sheep", KindHerd, 0, anyClime, habs(HabGrassland, HabScrub, HabSteppe, HabAlpine, HabColdDesert, HabTundra), "white black long=long-woolled little grey", "back",
+		"kept for wool and mutton", "A flock of %s across the track, and a shepherd in no hurry", ""},
+	{"goats", KindHerd, 0, anyClime, habs(HabScrub, HabAlpine, HabHotDesert, HabColdDesert, HabDryForest), "black white long=long-haired spotted little", "horn",
+		"kept for milk and hair on ground too poor for anything else", "%s on the hillside, eating a thorn bush down to the stump", ""},
+	{"horses", KindHerd, 0, anyClime, habs(HabSteppe, HabGrassland, HabColdDesert, HabSavanna), "grey golden black great little", "runner",
+		"bred for the saddle and for war", "A horse fair: strings of %s, and dealers who will not name a price first", ""},
+	{"swine", KindHerd, 0, anyClime, habs(HabForest, HabDryForest, HabRainforest, HabWetland, HabGrassland), "black red spotted great", "tooth",
+		"fattened on the mast of the woods and killed at the first frost", "A swineherd driving %s to the autumn woods", ""},
+	{"pack camels", KindHerd, 0, anyClime, habs(HabHotDesert, HabColdDesert), "golden white twin=two-humped", "back",
+		"they carry the caravans, and their milk and wool keep the tents", "A caravan of %s nose to tail, bells on the leader", ""},
+	{"herd deer", KindHerd, 0, coolClime, habs(HabTundra, HabBoreal), "white grey great", "horn",
+		"herded for meat, milk and hide, and they draw the sledges", "A herd of %s crossing between pastures, the herders on skis beside it", ""},
+	{"hill oxen", KindHerd, 0, coolClime, habs(HabAlpine, HabColdDesert, HabTundra), "black white long=long-haired", "back",
+		"they carry loads over the passes and give milk, hair and dung for the fire", "A train of %s coming down from the pass under salt and wool", ""},
+	{"llamas", KindHerd, 0, anyClime, habs(HabAlpine, HabScrub), "white red little", "back",
+		"they carry a load where a cart cannot go, and are shorn every second year", "A string of %s on a mountain path, each with its ear tassels", ""},
+	{"water oxen", KindHerd, 0, warmClime, habs(HabWetland, HabRainforest, HabDryForest), "black grey great", "horn",
+		"they draw the plough through the flooded fields", "%s wallowing in a ditch, and children asleep on their backs", ""},
+	{"asses", KindHerd, 0, anyClime, habs(HabScrub, HabHotDesert, HabSavanna, HabDryForest), "grey little black", "back",
+		"they carry what their owners cannot, and complain of it", "A train of %s under water jars", ""},
+	{"fowl", KindHerd, 0, anyClime, habs(HabForest, HabRainforest, HabDryForest, HabGrassland, HabScrub, HabSavanna), "red black golden white spotted", "singer",
+		"kept for eggs, for the pot and for the cockpit", "A carter with crates of %s for the market", ""},
+	{"geese", KindHerd, 0, coolClime, habs(HabWetland, HabGrassland, HabBoreal, HabForest), "grey white", "wing",
+		"kept for eggs and down, and they guard a yard better than a dog", "A gooseherd walking %s to market, their feet tarred for the road", ""},
+	{"hive bees", KindHerd, 0, anyClime, habs(HabForest, HabScrub, HabGrassland, HabDryForest), "golden black little", "singer",
+		"kept for honey and wax", "Rows of hives of the %s by the road, and a child selling comb", ""},
+}
+
+// crops are the plants people sow.
+var crops = []form{
+	{"wheat", KindCrop, 0, anyClime, habs(HabGrassland, HabScrub, HabSteppe, HabForest), "golden red white long=bearded", "seed",
+		"the bread of the country", "", ""},
+	{"barley", KindCrop, 0, anyClime, habs(HabSteppe, HabColdDesert, HabScrub, HabAlpine, HabGrassland), "golden white twin=two-rowed black", "seed",
+		"eaten as porridge and drunk as beer", "", ""},
+	{"rye", KindCrop, 0, coolClime, habs(HabBoreal, HabForest, HabTundra), "grey black", "seed",
+		"bread for cold country where wheat fails", "", ""},
+	{"oats", KindCrop, 0, coolClime, habs(HabForest, HabBoreal, HabGrassland), "white black", "seed",
+		"fed to horses, and to people in hard years", "", ""},
+	{"rice", KindCrop, 0, warmClime, habs(HabWetland, HabRainforest, HabDryForest), "white red black long=long-grained", "seed",
+		"grown in flooded fields, and it feeds more to the acre than anything else", "", ""},
+	{"millet", KindCrop, 0, anyClime, habs(HabSavanna, HabSteppe, HabHotDesert, HabScrub, HabDryForest), "red golden white little", "seed",
+		"it ripens on almost no rain", "", ""},
+	{"sorghum", KindCrop, 0, warmClime, habs(HabSavanna, HabDryForest, HabHotDesert), "red white great", "seed",
+		"ground for flatbread and brewed for beer", "", ""},
+	{"maize", KindCrop, 0, warmClime, habs(HabDryForest, HabSavanna, HabGrassland, HabRainforest), "golden blue red white", "seed",
+		"grown in hills with beans and gourds between", "", ""},
+	{"tubers", KindCrop, 0, coolClime, habs(HabAlpine, HabForest, HabBoreal, HabTundra), "red white blue golden", "root",
+		"they keep a winter in the ground", "", ""},
+	{"yams", KindCrop, 0, warmClime, habs(HabRainforest, HabSavanna, HabDryForest), "white red great", "root",
+		"a man's standing is counted by his yam barn", "", ""},
+	{"beans", KindCrop, 0, anyClime, habs(HabForest, HabGrassland, HabScrub, HabSavanna, HabDryForest), "black red white spotted", "seed",
+		"dried against the winter, and they mend tired fields", "", ""},
+	{"flax", KindCrop, 0, coolClime, habs(HabForest, HabGrassland, HabBoreal), "blue white", "thread",
+		"spun into linen and pressed for oil", "", ""},
+	{"cotton", KindCrop, 0, warmClime, habs(HabSavanna, HabHotDesert, HabDryForest, HabScrub), "white golden", "thread",
+		"spun and woven, and sold far", "", ""},
+	{"vines", KindCrop, 0, anyClime, habs(HabScrub, HabForest, HabDryForest), "red white black golden", "berry",
+		"their wine is the pride of the country", "", ""},
+	{"olives", KindCrop, 0, anyClime, habs(HabScrub), "black green silver", "berry",
+		"pressed for oil that lights the lamps and dresses the food", "", ""},
+	{"date palms", KindCrop, 0, warmClime, habs(HabHotDesert), "golden red black", "fruit",
+		"an oasis is counted by its palms", "", ""},
+	{"apples", KindCrop, 0, coolClime, habs(HabForest, HabGrassland), "red golden green", "fruit",
+		"eaten, stored in straw and pressed for cider", "", ""},
+	{"tea", KindCrop, 0, warmClime, habs(HabRainforest, HabDryForest), "green black", "leaf",
+		"its leaf is steeped and drunk at every bargain", "", ""},
+	{"sugar cane", KindCrop, 0, warmClime, habs(HabRainforest, HabWetland), "red green great", "reed",
+		"boiled down to a sweetness worth shipping", "", ""},
+	{"hemp", KindCrop, 0, anyClime, habs(HabSteppe, HabGrassland, HabForest), "green great", "thread",
+		"twisted into rope and woven into sailcloth", "", ""},
+	{"pepper vines", KindCrop, 0, warmClime, habs(HabRainforest), "black red", "berry",
+		"worth their weight in silver a thousand miles away", "", ""},
+	{"gourds", KindCrop, 0, warmClime, habs(HabDryForest, HabSavanna, HabScrub, HabGrassland), "golden green great", "fruit",
+		"eaten young and dried into bottles", "", ""},
+}
