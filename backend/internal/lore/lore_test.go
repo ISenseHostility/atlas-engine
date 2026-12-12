@@ -393,3 +393,42 @@ func TestFaithsHaveWhatAFaithHas(t *testing.T) {
 	}
 	t.Error("no country has a word on what it believes")
 }
+
+// Every people has a way of life, whole, and peoples of different lands
+// do not live alike.
+func TestPeoplesLiveByTheirLand(t *testing.T) {
+	l, in := theLore(t)
+	if len(l.Cultures) != len(in.Countries.Cultures) || len(l.Cultures) == 0 {
+		t.Fatalf("%d ways of life for %d cultures", len(l.Cultures), len(in.Countries.Cultures))
+	}
+	dress, houses, burial, drink := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	feasts := 0
+	for _, c := range l.Cultures {
+		if c.Name == "" || c.Land == "" || c.Dress == "" || c.Building == "" || c.Food == "" || c.Drink == "" || c.Hierarchy == "" || c.Burial == "" || len(c.Arts) < 2 || len(c.Customs) == 0 || len(c.Festivals) == 0 {
+			t.Errorf("the %s are not whole: %+v", c.Name, c)
+		}
+		for _, f := range c.Festivals {
+			feasts++
+			if f.Name == "" || f.Meaning == "" || f.Text == "" {
+				t.Errorf("the %s keep a feast that is not whole: %+v", c.Name, f)
+			}
+		}
+		dress[c.Dress], houses[c.Building], burial[c.Burial], drink[c.Drink] = true, true, true, true
+	}
+	if len(l.Cultures) >= 6 && (len(dress) < 3 || len(houses) < 3 || len(burial) < 3 || len(drink) < 2) {
+		t.Errorf("the peoples live too much alike: %d dresses, %d houses, %d burials, %d drinks among %d", len(dress), len(houses), len(burial), len(drink), len(l.Cultures))
+	}
+	t.Logf("%d cultures: %d dresses, %d houses, %d burials, %d drinks, %d feasts", len(l.Cultures), len(dress), len(houses), len(burial), len(drink), feasts)
+	c, _ := l.Chapter("cultures")
+	for _, e := range c.Entries[:min(3, len(c.Entries))] {
+		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+	}
+	for id := 1; id <= len(in.Countries.Table); id++ {
+		for _, s := range l.Country(id) {
+			if s.Key == "cultures" {
+				return
+			}
+		}
+	}
+	t.Error("no country has a word on how its people live")
+}

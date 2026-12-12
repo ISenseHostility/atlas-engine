@@ -1080,6 +1080,26 @@ held six provinces and lost a quarter of them within six eras has a
 faith holds, and how those of other faiths fare: left alone, watched where
 the temple holds the state, taxed and barred in a theocracy.
 
+### Cultures
+
+A culture is a language and the land it is spoken on. The lore gives each
+a way of life, read off that land and off what the world already knows of
+the people.
+
+| | Read off |
+|---|---|
+| **Dress** | The cloth is what their herds and fields give (wool, linen, cotton, hemp, felt, hides), the cut what the weather asks: hooded and layered in the cold, loose robes in the desert, a single wrap in the heat. |
+| **Houses** | What is to hand: timber halls in the woods, mud brick in the dry lands, turf and stone in the cold, dry stone on terraces in the mountains, stilts in the wetlands; grander with each step of engineering. A people of another race keeps to its own kind of home. |
+| **Table** | The staple is the grain or root they grow, under the name they give it; milk and meat come from their herds, fish from the sea, game from the hunt. The drink is one of those they have the makings of: wine, beer, mead, rice wine, fermented milk, cider, spirit. |
+| **Feasts** | The turn of the year; a feast of their past (the day their country broke away, a night of lamps for their worst disaster, the day their empire fell); and one of what they live by (the drive to the summer grass, harvest home, the first catch). Each has a name in their language and a month of their calendar. |
+| **Customs** | Hospitality on hard ground, blood-price among peoples whose states fought most, boat lore on the coast, the binding of bargains where trade is rich, and how a house is inherited. |
+| **Rank** | How their largest country is ruled: kindreds, guilds, keepers of the faith, citizens, conquerors, or nobles and freeholders. |
+| **The dead** | What the ground allows: pyres in the woods, rock tombs in the desert, cairns where it cannot be dug, the birds in the mountains, the sea on the coast. |
+| **Arts** | Carving, weaving, pottery or metalwork by what they have to make it of; their instruments; and the long song of a saga they were part of. |
+
+A people ruled for a fifth of its past or more by the states of another
+has borrowed something from it, and the chapter says what.
+
 ### Technology
 
 Six arts are followed through the eras, state by state: agriculture,
