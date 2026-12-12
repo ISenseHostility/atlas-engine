@@ -1165,6 +1165,44 @@ undersell each other in the same country's markets (and whether they are
 rivals in more than trade), and the mines, coalfields and saltworks two
 countries claim. Ore, coal and salt are marked as strategic.
 
+### Towns
+
+The history says when every town was founded and how many lived in it in
+each era, the chronicle who held it and what befell it, and trade what
+passes through. The lore makes a place of each.
+
+- **Role**: capital, holy city, trading port (a port the trade passes
+  through), mining town (on a rich deposit), fortress town (on a border
+  with a rival or a neighbour on poor terms), crossroads, fishing port,
+  market town or farming town. **Size** is the town's place among the
+  towns of its own world, from small town to great city.
+- **Style** is the ground it stands on: timber in the woods, mud brick in
+  the dry lands, turf and stone in the cold, stone stepped up a slope in
+  the mountains, piles and boardwalks in the wetlands; dressed stone and
+  paved streets in a city whose country has the engineering. A people of
+  another speech that held it two centuries or more left the old quarter
+  in its own manner.
+- **Quarters**, each named in the town's language: the old market, the
+  court quarter of a capital with its ruler, the precinct of a holy city,
+  the harbour, the smelters' quarter with its deposit, the strangers'
+  quarter of its country's best customer, the quarter of a minority that
+  lives near, the sprawl outside the walls, or the emptied quarter of a
+  town that has shrunk.
+- **Landmarks**: the empty hall of a state now gone that had its seat
+  there, the temple of a god of the faith the town follows, the mark its
+  disaster left (a flood stone, plague pits, a leaning tower), a harbour
+  light, an aqueduct, the hall of the good it trades in.
+- **Defences**: by its country's engineering and its ground, with a
+  harbour chain for a port, a garrison where the border is watched, and
+  how often it has changed hands.
+- **Founding and growth**: when, under which state, and why there (a
+  landing place, diggings, a well, a mountain road, a crossing); what its
+  name means; how many it held half way through its life, at its largest
+  and today; and what it grew on.
+
+The chapter tells the 120 towns with most to say for themselves, and each
+country's card its three chief towns.
+
 ### Technology
 
 Six arts are followed through the eras, state by state: agriculture,

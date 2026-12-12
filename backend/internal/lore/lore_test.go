@@ -598,3 +598,47 @@ func TestTreatiesFollowTheRelations(t *testing.T) {
 		t.Log(lg.Text)
 	}
 }
+
+// Every living town is a place: it has a role, a style, quarters,
+// defences, a founding and a growth; every capital is told as one; and the
+// towns are not all alike.
+func TestTownsArePlaces(t *testing.T) {
+	l, in := theLore(t)
+	h := in.History
+	if len(l.Settlements) != len(h.Provinces) {
+		t.Fatalf("%d settlements for %d provinces", len(l.Settlements), len(h.Provinces))
+	}
+	roles, sizes, styles := map[string]int{}, map[string]int{}, map[string]bool{}
+	capitals := map[string]bool{}
+	for _, c := range in.Countries.Table {
+		capitals[c.CapitalName] = true
+	}
+	told := 0
+	for k, s := range l.Settlements {
+		if h.Eras[len(h.Eras)-1].Towns[k] <= 0 {
+			continue
+		}
+		told++
+		roles[s.Role]++
+		sizes[s.Size]++
+		styles[s.Style] = true
+		if s.Role == "" || s.Size == "" || s.Style == "" || len(s.Districts) == 0 || s.Defences == "" || s.Founding == "" || s.Growth == "" {
+			t.Errorf("%s is not whole: %+v", s.Name, s)
+		}
+		if capitals[s.Name] && s.Country != 0 && in.Countries.Table[s.Country-1].CapitalName == s.Name && s.Role != "capital" {
+			t.Errorf("%s is a capital and is told as a %s", s.Name, s.Role)
+		}
+		if strings.Contains(s.Role, "port") && !strings.Contains(s.Founding, "landing") && !strings.Contains(s.Founding, "diggings") {
+			t.Errorf("%s is a port that did not begin at a landing: %s", s.Name, s.Founding)
+		}
+	}
+	if told == 0 || len(roles) < 4 || len(styles) < 4 {
+		t.Errorf("%d towns, roles %v, %d styles", told, roles, len(styles))
+	}
+	t.Logf("%d towns, roles %v, sizes %v, %d styles", told, roles, sizes, len(styles))
+	c, _ := l.Chapter("towns")
+	for _, k := range []int{0, 7, len(c.Entries) / 2, len(c.Entries) - 1} {
+		e := c.Entries[k]
+		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+	}
+}
