@@ -1000,6 +1000,23 @@ Zummar*, *The wars of Tel and Osk*, *How Flis won free*), its telling, and
 its legacy: whether the heirs of its states are rivals or allies today, or
 which country its lost court now lies in.
 
+### Figures
+
+The people the past is remembered by, each with a **nature** (two
+traits), something they **wanted**, their **ties**, what they **did** and
+what is **left** of it.
+
+| Kind | Who | Ties and legacy |
+|---|---|---|
+| **Rulers** | Every ruler with a byname or two deeds to the reign, and everyone who rules a country today (the 140 weightiest, and today's rulers besides). | The ruler before of the same house is a parent where that reign was fifteen years or longer and a brother or sister where it was shorter; a child is born at least seventeen years after the parent. A spouse comes from a house ruling elsewhere at the time. The legacy is the state founded, the land still held, the realm lost, or the house that began with the reign and how many rulers it gave. |
+| **Commanders** | One to a state and a generation of its wars, for the fifty hardest-fought. | Served the ruler the war's own telling names, and three in ten are that ruler's brother or sister. One whose state had lost to the same foe within 120 years fought to pay it back. |
+| **Explorers** | One to each colony planted over the sea. | The town nearest the landing is what came of it, with its size today and whose it is now. |
+| **Inventors** | The one the technology credits with each first step, for the forty arts most widely held. | The ruler who pensioned or ignored them; how many countries have the art today. |
+| **Religious leaders** | The founder and the reformers of every faith. | The ruler who heard or banished them; the followers of the faith today. |
+
+Ties to someone who is a figure too carry that figure's id, so the kin of
+a house can be followed from one to the next.
+
 ### Politics
 
 The history names every ruler and house of every state. The lore reads

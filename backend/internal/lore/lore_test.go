@@ -642,3 +642,64 @@ func TestTownsArePlaces(t *testing.T) {
 		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
 	}
 }
+
+// The figures are whole, of every kind, born before they died, and tied
+// to each other: a ruler's kin who is a figure too is the figure named.
+func TestFiguresAreWhole(t *testing.T) {
+	l, in := theLore(t)
+	if len(l.Figures) == 0 {
+		t.Fatal("no one is remembered")
+	}
+	kinds, ties, linked := map[string]int{}, 0, 0
+	for i, f := range l.Figures {
+		kinds[f.Kind]++
+		if f.ID != i+1 || f.Name == "" || len(f.Nature) != 2 || f.Nature[0] == f.Nature[1] || f.Motive == "" || len(f.Deeds) == 0 || f.Legacy == "" {
+			t.Errorf("a figure is not whole: %+v", f)
+		}
+		if f.BornYearsAgo <= f.DiedYearsAgo {
+			t.Errorf("%s was born %d years ago and died %d years ago", f.Name, f.BornYearsAgo, f.DiedYearsAgo)
+		}
+		for _, k := range f.Family {
+			ties++
+			if k.Relation == "" || k.Name == "" {
+				t.Errorf("%s has a tie that is not whole: %+v", f.Name, k)
+			}
+			if k.Figure != 0 {
+				linked++
+				if k.Figure < 1 || k.Figure > len(l.Figures) || !strings.Contains(k.Name, l.Figures[k.Figure-1].Name) {
+					t.Errorf("%s is tied to %s, who is not figure %d", f.Name, k.Name, k.Figure)
+				}
+				if o := l.Figures[k.Figure-1]; strings.HasSuffix(k.Relation, "son of") || strings.HasSuffix(k.Relation, "daughter of") {
+					if o.BornYearsAgo <= f.BornYearsAgo && o.Kind == lore.FigureRuler && f.Kind == lore.FigureRuler {
+						t.Errorf("%s is the child of %s and no younger", f.Name, o.Name)
+					}
+				}
+			}
+		}
+	}
+	for _, kind := range []string{lore.FigureRuler, lore.FigureCommander, lore.FigureInventor, lore.FigureProphet} {
+		if kinds[kind] == 0 {
+			t.Errorf("no %s is remembered: %v", kind, kinds)
+		}
+	}
+	// Everyone who rules a country today is among them.
+	for _, c := range in.Countries.Table {
+		found := false
+		for _, f := range l.Figures {
+			found = found || (f.Kind == lore.FigureRuler && f.Country == c.ID && f.DiedYearsAgo == 0)
+		}
+		if !found {
+			t.Errorf("the ruler of %s is not among the figures", c.Name)
+		}
+	}
+	t.Logf("%d figures %v, %d ties (%d to other figures)", len(l.Figures), kinds, ties, linked)
+	c, _ := l.Chapter("figures")
+	shown := map[string]bool{}
+	for _, e := range c.Entries {
+		kind := strings.SplitN(e.Sub, " · ", 2)[0]
+		if !shown[kind] {
+			shown[kind] = true
+			t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+		}
+	}
+}

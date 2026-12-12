@@ -55,6 +55,8 @@ type Lore struct {
 	// Markets the trade in each good across the world.
 	Economies []Economy `json:"economies"`
 	Markets   []Market  `json:"markets"`
+	// Figures is the people the past is remembered by, by id - 1.
+	Figures []Figure `json:"figures"`
 	// Settlements is what each town is, by province.
 	Settlements []Settlement `json:"settlements"`
 	// Diplomacy is what the countries have signed, and what divides them.
@@ -138,6 +140,7 @@ func Build(in Input) *Lore {
 	l.tellEconomies()
 	l.tellDiplomacy()
 	l.tellSettlements()
+	l.tellFigures()
 	l.Stats.Moments, l.Stats.Sagas = len(l.Moments), len(l.Sagas)
 	return l
 }
@@ -148,7 +151,7 @@ func (l *Lore) Chapters() []Chapter {
 		return nil
 	}
 	var out []Chapter
-	for _, c := range []Chapter{l.sagaChapter(), l.governChapter(), l.pactsChapter(), l.mythChapter(), l.customsChapter(), l.economyChapter(), l.burgsChapter(), l.techChapter()} {
+	for _, c := range []Chapter{l.sagaChapter(), l.figuresChapter(), l.governChapter(), l.pactsChapter(), l.mythChapter(), l.customsChapter(), l.economyChapter(), l.burgsChapter(), l.techChapter()} {
 		if len(c.Entries) > 0 {
 			out = append(out, c)
 		}
@@ -172,7 +175,7 @@ func (l *Lore) Country(id int) []Section {
 		return nil
 	}
 	var out []Section
-	for _, s := range []Section{l.governSection(id), l.pactsSection(id), l.mythSection(id), l.customsSection(id), l.economySection(id), l.burgsSection(id), l.techSection(id), l.sagaSection(id)} {
+	for _, s := range []Section{l.governSection(id), l.pactsSection(id), l.mythSection(id), l.customsSection(id), l.economySection(id), l.burgsSection(id), l.techSection(id), l.figuresSection(id), l.sagaSection(id)} {
 		if len(s.Facts)+len(s.Lines) > 0 {
 			out = append(out, s)
 		}
