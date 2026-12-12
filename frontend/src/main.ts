@@ -19,6 +19,7 @@ import { createScene } from './app/scene';
 import { createStatus } from './app/status';
 import { createTools } from './app/tools';
 import { setupTopBar } from './app/topbar';
+import { createCodexPart } from './app/codex';
 import { createSkyPart } from './app/sky';
 import { createTour } from './app/tour';
 import { fillIcons } from './ui/icons';
@@ -66,6 +67,7 @@ async function boot(): Promise<void> {
   // The tour hears Escape and the arrows before the other keys do.
   app.tour = createTour(app);
   app.sky = createSkyPart(app);
+  app.codex = createCodexPart(app);
   setupKeys(app);
 
   // ---- first paint ---------------------------------------------------------

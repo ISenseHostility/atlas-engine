@@ -66,6 +66,7 @@ func gazetteerOf(p pipeline.Params, need func(stage string) pipeline.Output) (ex
 		addWildlife(&g, co, b)
 	}
 	addTowns(&g, p, co, need)
+	addLore(&g, co, loreFrom(p, need))
 	if s := writingSection(script.Build(p.MasterSeed(), co), co); len(s.Lines) > 0 {
 		g.Sections = append(g.Sections, s)
 	}

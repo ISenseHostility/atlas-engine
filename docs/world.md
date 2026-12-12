@@ -957,6 +957,49 @@ today and writes what the other stages leave out:
 | Ice lowers the sea | Off by default. Takes the water of the ice sheets out of the sea: a cold world has wider shores, and land % no longer holds exactly |
 | Rain month by month | Off by default. Runs the winds and the rain for each of the twelve months, so a monsoon breaks when its winds turn. The year's totals stay; the climate takes several times as long |
 
+## Lore
+
+The history says what happened and the chronicle what is left of it. The
+lore says what it meant. It is no stage: the `lore` package reads it off the
+history, the faiths, the chronicle and the trade when it is first asked
+for, and the same world always has the same. The web app shows it in the
+**Codex** (the book button beside the tools) and on each country's card,
+the gazetteer has a chapter for each of its subjects, and the API serves it
+at `/api/stages/{key}/lore`.
+
+### Cause and effect
+
+Every event of the past is asked what it came of. The events are those of
+the history (wars, conquests, partings, collapses, unions, colonies, mines,
+marches given up), its disasters and the founding and parting of the
+faiths: together the *moments*. A cause is an earlier moment, no more than
+eight eras back, or the way things stood:
+
+| A moment | May have come of |
+| --- | --- |
+| A war or a conquest | land the other took before; a breakaway the taker never accepted; a calamity that left the other weak; a campaign begun before; a mine opened in the other's land; famine at home; a faith the two no longer shared; a state only just come out of a collapse |
+| A state breaks away | land that was another's until its ruler took it; a calamity; a lost war; a ruler grown too fast; the death of a ruler; people of another language or another faith than the court |
+| An empire falls apart | a calamity; a defeat; having been put together by force; conquests it could not rule; a schism; the death of its ruler |
+| States unite | a neighbour that was taking land all round; a calamity; being one people |
+| A state rises | land another gave up, or the wreck of an empire, near by; a new mine |
+| Land is settled, a colony founded | a defeat at home; colonies that paid; a people outgrowing its land |
+| A march is given up | a calamity; a defeat |
+| A faith is founded | a calamity; a defeat; a young state wanting a teaching of its own |
+| A faith parts | a state that won its freedom; a war; a calamity read as a judgment |
+| A famine or a plague | the war before it |
+
+A moment keeps its two weightiest causes, and each cause says why in a
+sentence. What came of a moment is the same link read the other way, so the
+moments are a web: `causes` and `effects` on each, in
+`/api/stages/{key}/lore/data`.
+
+A **saga** is a line through that web, each moment come of the one before:
+the weightiest lines are told, at most 40, none shorter than three moments
+and no two sharing more than a third. A saga has a title (*The breaking of
+Zummar*, *The wars of Tel and Osk*, *How Flis won free*), its telling, and
+its legacy: whether the heirs of its states are rivals or allies today, or
+which country its lost court now lies in.
+
 ## Not built yet
 
 From the plan's "extras" milestone: rifts that open mid-simulation. Ice

@@ -1253,6 +1253,47 @@ export interface Sky {
   lore: SkyLore[];
 }
 
+/** One thing a chapter of the lore tells of. */
+export interface LoreEntry {
+  title: string;
+  sub?: string;
+  facts?: [string, string][];
+  lines?: string[];
+  /** The country it belongs to, and where it lies, in degrees, when it lies somewhere. */
+  country?: number;
+  lon?: number;
+  lat?: number;
+}
+
+/** A chapter of the lore: a subject, with everything the world has of it. */
+export interface LoreChapter {
+  key: string;
+  title: string;
+  intro: string;
+  entries: LoreEntry[];
+}
+
+/** The chapters the lore of a world has. */
+export interface LoreIndex {
+  chapters: { key: string; title: string; intro: string; entries: number }[];
+  stats: Record<string, number>;
+}
+
+/** What one chapter says of one country. */
+export interface LoreSection {
+  key: string;
+  title: string;
+  facts?: [string, string][];
+  lines?: string[];
+}
+
+/** What the lore says of one country. */
+export interface LoreOf {
+  country: number;
+  name: string;
+  sections: LoreSection[];
+}
+
 /** A sky chart in words. */
 export interface SkyReading {
   starUp: boolean;
@@ -1469,6 +1510,10 @@ export const api = {
   /** Those of a country, by its id. */
   wildlifeOf: (key: string, country: number) => fetch(`/api/stages/${key}/wildlife?country=${country}${fantasyQuery()}`).then((r) => unwrap<WildlifeAt>(r)),
   /** The realms as a layer of categories. */
+  /** The lore of a world: its chapters, one chapter, and what it says of a country. */
+  lore: (key: string) => fetch(`/api/stages/${key}/lore${fantasyOnly()}`).then((r) => unwrap<LoreIndex>(r)),
+  loreChapter: (key: string, chapter: string) => fetch(`/api/stages/${key}/lore/${encodeURIComponent(chapter)}${fantasyOnly()}`).then((r) => unwrap<LoreChapter>(r)),
+  loreOf: (key: string, country: number) => fetch(`/api/stages/${key}/lore?country=${country}${fantasyQuery()}`).then((r) => unwrap<LoreOf>(r)),
   wildlifeLayerURL: (key: string, size: number) => `/api/stages/${key}/wildlife/layer?size=${size}`,
   /** The weather at a place for some days from a day of the clock on. key is any stage's of the world. */
   weather: (key: string, lon: number, lat: number, day: number, days = 1) =>

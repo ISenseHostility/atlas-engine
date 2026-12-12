@@ -411,6 +411,15 @@ foot of the flag, on this card and every other; the choice is kept in the
 browser. The atlas dialog has **Countries and towns in their own scripts**
 for a printed page.
 
+**Codex.** The book button beside the tools opens the lore of the world, a
+chapter to a subject: pick a chapter, type to find entries in it, keep to
+one country, and **Show on the planet** turns the globe to where an entry
+lies. A country's card ends with what each chapter says of that country,
+the long tellings folded away under their first sentence; *Codex* beside a
+heading opens that chapter at the country. The Codex needs the world
+generated through its history, and grows as the faiths, the chronicle and
+the trade are added.
+
 **Night sky.** The star button beside the tools, or *night sky* after the
 capital on a card, opens a chart of the sky over a town: the stars that are
 up, the figures its people see in them with their names, the road the star

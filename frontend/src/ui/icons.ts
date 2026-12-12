@@ -33,6 +33,7 @@ export const ICONS: Record<string, string> = {
   pin: stroke('<path d="M12 21c4-4.600 6-8 6-10.500a6 6 0 0 0-12 0C6 13 8 16.400 12 21z"/><circle cx="12" cy="10.500" r="2.200"/>'),
   clock: stroke('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.500V12l3 2"/>'),
   compass: stroke('<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5l-5 2l2-5z"/>'),
+  book: stroke('<path d="M4.5 5.500c2.500-1 5-1 7.500 0.500v13c-2.500-1.500-5-1.500-7.500-0.500z"/><path d="M19.500 5.500c-2.500-1-5-1-7.500 0.500v13c2.500-1.500 5-1.500 7.500-0.500z"/>'),
   star: stroke('<path d="M12 3.5l2.500 5.400l5.900 0.700l-4.400 4l1.200 5.800L12 16.500l-5.200 2.900l1.200 -5.800l-4.400 -4l5.900 -0.700z"/>'),
   key: stroke('<rect x="4" y="5" width="4" height="4" rx="1"/><rect x="4" y="15" width="4" height="4" rx="1"/><path d="M12 7h8M12 17h8"/>'),
 };

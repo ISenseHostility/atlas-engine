@@ -87,6 +87,7 @@ backend/
     travel          a journey between two towns: the heights along it, the days it takes in each month, and the log of it day by day through the weather and the tides
     wildlife        the beasts and plants of a finished world: realms, habitats and the kinds of each, named in the local language, and the monsters where the recipe has them; no stage either
     folk            the races of a world's peoples: which culture is of which, read off the land it lives on, how each bears itself in the history, and the mix of races in a country; no stage either
+    lore            what the past meant: the causes of every event and the sagas they make; no stage either
     script          the writing of each language family: a sign for every letter in one of five styles, and a name written in it as SVG; no stage either
     sky             the night sky: the stars, the figures each language family sees in them and each culture names, and the chart of the sky over a place at an hour; no stage either
     weather         the weather of any day at any place, from the seed and the final climate; no stage and nothing stored

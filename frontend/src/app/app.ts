@@ -1,4 +1,5 @@
 import { api, readFantasyFrom, type Bestiary, type JourneyLog, type JourneyProfile, type Manifest, type Params, type Plan, type River, type Road, type Schema } from '../api/client';
+import type { CodexPart } from './codex';
 import type { SkyPart } from './sky';
 import type { Tour } from './tour';
 import type { EditLine } from '../edits';
@@ -258,4 +259,5 @@ export interface App extends Core {
   recent: Recent;
   tour: Tour;
   sky: SkyPart;
+  codex: CodexPart;
 }

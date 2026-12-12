@@ -67,8 +67,9 @@ type Server struct {
 	exploring chan struct{}
 	// The regional zoom's last few regions.
 	regions *regions
-	// The beasts and plants of the last few worlds.
+	// The beasts and plants of the last few worlds, and their lore.
 	beasts bestiaries
+	told   lores
 
 	// MaxUpload caps the size of an imported file in bytes.
 	MaxUpload int64
@@ -118,6 +119,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/peoples", s.peoples)
 	mux.HandleFunc("GET /api/stages/{key}/scripts", s.scripts)
 	mux.HandleFunc("GET /api/stages/{key}/sky", s.sky)
+	mux.HandleFunc("GET /api/stages/{key}/lore", s.loreIndex)
+	mux.HandleFunc("GET /api/stages/{key}/lore/{chapter}", s.loreChapter)
 	mux.HandleFunc("GET /api/stages/{key}/journey", s.journey)
 	mux.HandleFunc("GET /api/stages/{key}/flags/{id}", s.flag)
 	mux.HandleFunc("GET /api/stages/{key}/reigns", s.reigns)
