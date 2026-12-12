@@ -43,10 +43,16 @@ type Lore struct {
 	Moments []Moment `json:"moments"`
 	Sagas   []Saga   `json:"sagas"`
 
+	// Tech is what each people knows how to do, and how it came to.
+	Tech *Tech `json:"tech"`
+
 	Stats Stats `json:"stats"`
 
-	in     Input
-	an     *annals
+	in Input
+	an *annals
+	gr *ground
+	// by is the moments each state was part of, in order.
+	by     map[int][]int
 	namer  *countries.StateNamer
 	tongue []countries.Tongue // by culture id - 1
 	spoken []bool
@@ -104,7 +110,9 @@ func Build(in Input) *Lore {
 		l.spoken = append(l.spoken, ok)
 	}
 	l.an = newAnnals(in.History)
+	l.gr = newGround(in.History, in.Countries)
 	l.tellSagas()
+	l.tellTech()
 	l.Stats.Moments, l.Stats.Sagas = len(l.Moments), len(l.Sagas)
 	return l
 }
@@ -115,7 +123,7 @@ func (l *Lore) Chapters() []Chapter {
 		return nil
 	}
 	var out []Chapter
-	for _, c := range []Chapter{l.sagaChapter()} {
+	for _, c := range []Chapter{l.sagaChapter(), l.techChapter()} {
 		if len(c.Entries) > 0 {
 			out = append(out, c)
 		}
@@ -139,7 +147,7 @@ func (l *Lore) Country(id int) []Section {
 		return nil
 	}
 	var out []Section
-	for _, s := range []Section{l.sagaSection(id)} {
+	for _, s := range []Section{l.techSection(id), l.sagaSection(id)} {
 		if len(s.Facts)+len(s.Lines) > 0 {
 			out = append(out, s)
 		}

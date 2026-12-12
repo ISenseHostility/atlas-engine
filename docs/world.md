@@ -1000,6 +1000,42 @@ Zummar*, *The wars of Tel and Osk*, *How Flis won free*), its telling, and
 its legacy: whether the heirs of its states are rivals or allies today, or
 which country its lost court now lies in.
 
+### Technology
+
+Six arts are followed through the eras, state by state: agriculture,
+metallurgy, navigation, medicine, engineering and warfare, each a ladder
+of six or seven steps (from *the hoe and the seed plot* to *the seed
+drill*, from *worked stone and native copper* to *crucible steel*).
+
+A step is **made** somewhere first, by a state with the reason and the
+means. A large state makes more; beyond that:
+
+| Art | Made sooner | Held back |
+| --- | --- | --- |
+| Agriculture | after a famine; by a people that is growing | |
+| Metallurgy | with ore in the ground; at a new mine | without ore (to a seventh); past steel without coal |
+| Navigation | with much of the land on the coast; with colonies to reach | not at all without a coast |
+| Medicine | after a plague | |
+| Engineering | in the rebuilding after an earthquake, a flood, a storm or an eruption | more than a step ahead of its farming |
+| Warfare | in years of war | more than a step ahead of its smiths |
+
+A step no one in the world has made also waits for its time: at least
+three centuries after the one before, so the ladder is spread over the
+history. A history too short for the whole ladder begins part of the way
+up it: the earlier steps were made before the histories begin. Whoever
+makes a step first is named, with the state, its seat and the reason.
+
+From there a step **travels**, one state at a time: over a border, by sea
+between two states with a coast no more than 3,500 km apart (once one of
+them can sail), among kin who speak one language, with a conquest (the
+conqueror takes what the conquered knew), and in defeat (the beaten learn
+war from the winner). A state that breaks away keeps what its parent knew,
+an empire has what its members brought, and the heirs of an empire that
+fell apart may lose a step of navigation, medicine or engineering. So no
+two countries know the same: each has its six steps and how it came by
+each, and is said to be ahead in one art or behind in another when it
+stands most of a step from the mean.
+
 ## Not built yet
 
 From the plan's "extras" milestone: rifts that open mid-simulation. Ice

@@ -170,3 +170,108 @@ func TestChaptersAndCountries(t *testing.T) {
 		t.Error("a country that is none has lore")
 	}
 }
+
+// The arts are made somewhere first and travel from there: no step is
+// held before it was made, the countries do not all know the same, and
+// what a country knows it came by somehow.
+func TestTheArtsSpreadUnevenly(t *testing.T) {
+	l, in := theLore(t)
+	tech := l.Tech
+	if tech == nil || len(tech.Fields) != 6 {
+		t.Fatal("no arts")
+	}
+	if len(tech.Advances) < 8 || len(tech.Spreads) < 20 {
+		t.Fatalf("%d first steps, %d passed on", len(tech.Advances), len(tech.Spreads))
+	}
+	first := map[string]int{} // when each step of each art was first made
+	level := map[string]int{}
+	for _, a := range tech.Advances {
+		if a.Level != level[a.Field]+1 {
+			t.Errorf("%s: step %d made after step %d", a.Field, a.Level, level[a.Field])
+		}
+		level[a.Field] = a.Level
+		first[a.Field+"/"+a.Name] = a.YearsAgo
+		if a.By == "" || a.Why == "" || a.State == "" || a.Name == "" {
+			t.Errorf("a first step is not whole: %+v", a)
+		}
+	}
+	for _, s := range tech.Spreads {
+		f := tech.Fields[0]
+		for _, o := range tech.Fields {
+			if o.Key == s.Field {
+				f = o
+			}
+		}
+		if made, ok := first[s.Field+"/"+f.Steps[s.Level]]; ok && s.YearsAgo > made {
+			t.Errorf("%s step %d passed on %d years ago, and was first made %d years ago", s.Field, s.Level, s.YearsAgo, made)
+		}
+		if s.From == s.To || s.How == "" {
+			t.Errorf("a step passed oddly: %+v", s)
+		}
+	}
+	// The countries of today differ, and each has its arts told.
+	sums := map[int]int{}
+	told := 0
+	for _, c := range tech.Countries {
+		if c.Levels == nil {
+			continue
+		}
+		told++
+		sum := 0
+		for f, lv := range c.Levels {
+			sum += lv
+			if lv < 0 || lv >= len(tech.Fields[f].Steps) || c.Names[f] != tech.Fields[f].Steps[lv] || c.Via[f] == "" {
+				t.Errorf("country %d, %s: level %d, %q, %q", c.Country, tech.Fields[f].Key, lv, c.Names[f], c.Via[f])
+			}
+		}
+		sums[sum]++
+		if c.Text == "" {
+			t.Errorf("country %d has no word on its arts", c.Country)
+		}
+	}
+	if told*2 < len(in.Countries.Table) || len(sums) < 3 {
+		t.Errorf("%d of %d countries have their arts told, at %d different levels", told, len(in.Countries.Table), len(sums))
+	}
+	ways := map[string]int{}
+	for _, s := range tech.Spreads {
+		ways[s.How]++
+	}
+	if ways["border"] == 0 || len(ways) < 3 {
+		t.Errorf("the arts travelled only so: %v", ways)
+	}
+	t.Logf("%d first steps, %d passed on (%v), %d lost; levels reached %v", len(tech.Advances), len(tech.Spreads), ways, len(tech.Lost), level)
+	c, _ := l.Chapter("technology")
+	t.Logf("%s\n%s\n%v\n%s", c.Entries[1].Title, c.Entries[1].Lines[0], c.Entries[len(c.Entries)-1].Facts, c.Entries[len(c.Entries)-1].Lines[0])
+}
+
+// A history of five centuries does not begin with the hoe: the steps it
+// has no room for were made before it, and it makes one or two of its own.
+func TestAShortHistoryStartsLate(t *testing.T) {
+	p := stagetest.Small()
+	p.HistoryCenturies = 5
+	l := lore.Build(inputOf(t, p))
+	if l == nil || l.Tech == nil {
+		t.Fatal("no lore")
+	}
+	for _, a := range l.Tech.Advances {
+		if a.Level < 3 {
+			t.Errorf("%s was first made %d years ago, in a history of 500", a.Name, a.YearsAgo)
+		}
+	}
+	per := map[string]int{}
+	for _, a := range l.Tech.Advances {
+		per[a.Field]++
+	}
+	for field, n := range per {
+		if n > 2 {
+			t.Errorf("%d steps of %s in five centuries", n, field)
+		}
+	}
+	for _, c := range l.Tech.Countries {
+		for f, lv := range c.Levels {
+			if lv < 3 {
+				t.Errorf("country %d stands at step %d of %s", c.Country, lv, l.Tech.Fields[f].Key)
+			}
+		}
+	}
+}

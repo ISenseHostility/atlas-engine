@@ -139,6 +139,7 @@ func (l *Lore) tellSagas() {
 			by[p] = append(by[p], i)
 		}
 	}
+	l.by = by
 	for i := range l.Moments {
 		m := &l.Moments[i]
 		cs := l.causesOf(m, by)
