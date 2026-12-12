@@ -814,7 +814,7 @@ func withNotes(p pipeline.Params, r *http.Request) pipeline.Params {
 
 // withFantasy gives a world the monsters, the fantasy races and the number
 // of kinds to a place a request was asked with: ?monsters= and ?races=, 1
-// or 0, and ?kinds=, 0.5 to 4. No stage reads any of them, so the cache
+// or 0 (races also 2, for peoples of the world's own), and ?kinds=, 0.5 to 4. No stage reads any of them, so the cache
 // holds the world as it was first drawn; the app sends them as they stand.
 func withFantasy(p pipeline.Params, r *http.Request) pipeline.Params {
 	q := r.URL.Query()
@@ -828,9 +828,17 @@ func withFantasy(p pipeline.Params, r *http.Request) pipeline.Params {
 	}
 	set("monsters", &p.Monsters)
 	// Where the history made the map the races had a hand in it: the world
-	// keeps those it was made with.
+	// keeps those it was made with. 2 asks for peoples made for the world in
+	// place of those of the tales.
 	if !p.HistoryMakesMap() {
-		set("races", &p.FantasyRaces)
+		switch q.Get("races") {
+		case "0", "false":
+			p.FantasyRaces = 0
+		case "1", "true":
+			p.FantasyRaces, p.MadeRaces = 1, 0
+		case "2":
+			p.FantasyRaces, p.MadeRaces = 1, 1
+		}
 	}
 	if v, err := strconv.ParseFloat(q.Get("kinds"), 64); err == nil && v == v {
 		p.SpeciesRichness = min(max(v, 0.5), 4)

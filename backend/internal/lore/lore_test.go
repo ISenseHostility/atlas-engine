@@ -815,3 +815,73 @@ func TestMonstersBelongToTheWorld(t *testing.T) {
 		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
 	}
 }
+
+// The races of the peoples are told where they live: every race among the
+// peoples, the humans first, with its peoples, its countries and its past;
+// and a world with peoples of its own tells of them as it does of the
+// peoples of the tales, with what their country made of them.
+func TestRacesAreToldWhereTheyLive(t *testing.T) {
+	l, in := theLore(t)
+	check := func(l *lore.Lore, in lore.Input, made bool) {
+		t.Helper()
+		among := folk.Among(in.Peoples)
+		if len(among) < 2 || len(l.Kindreds) != len(among) || l.Kindreds[0].Race.Key != folk.Human {
+			t.Fatalf("%d races told of %d among the peoples", len(l.Kindreds), len(among))
+		}
+		c, ok := l.Chapter("peoples")
+		if !ok || len(c.Entries) != len(among) {
+			t.Fatalf("the chapter tells %d races of %d", len(c.Entries), len(among))
+		}
+		cultures, ruled, branched, states := 0, 0, 0, 0
+		for i, k := range l.Kindreds {
+			cultures += len(k.Cultures)
+			if len(k.Cultures) == 0 || k.People <= 0 || len(k.Past) < 2 {
+				t.Errorf("the %s are told thinly: %+v", k.Race.Plural, k)
+			}
+			if k.Race.Key != folk.Human && k.Race.Made != made {
+				t.Errorf("the %s are made: %v, want %v", k.Race.Plural, k.Race.Made, made)
+			}
+			if k.AtHome < 0 || k.AtHome > 100 {
+				t.Errorf("the %s are at home on %d parts in a hundred of their land", k.Race.Plural, k.AtHome)
+			}
+			ruled += len(k.Rules)
+			for _, line := range k.Past {
+				if strings.Contains(line, "a branch of") || strings.Contains(line, "took their speech") {
+					branched++
+				}
+				if strings.Contains(line, "the greatest was") {
+					states++
+				}
+				if strings.Contains(line, "  ") || strings.Contains(line, "..") || !strings.HasSuffix(line, ".") {
+					t.Errorf("the %s: %q", k.Race.Plural, line)
+				}
+			}
+			want := 4
+			if k.Race.Made {
+				want = 6
+			}
+			if e := c.Entries[i]; len(e.Facts) != want || len(e.Lines) != len(k.Past) {
+				t.Errorf("%s has %d facts and %d lines", e.Title, len(e.Facts), len(e.Lines))
+			}
+		}
+		if cultures != len(in.Countries.Cultures) || ruled == 0 || states == 0 {
+			t.Errorf("%d cultures of %d told, %d countries, %d branchings, %d races with a state", cultures, len(in.Countries.Cultures), ruled, branched, states)
+		}
+		told := false
+		for id := 1; id <= len(in.Countries.Table) && !told; id++ {
+			for _, s := range l.Country(id) {
+				told = told || (s.Key == "peoples" && len(s.Lines) > 0)
+			}
+		}
+		if !told {
+			t.Error("no country is told who its people are")
+		}
+		e := c.Entries[1]
+		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+	}
+	check(l, in, false)
+
+	own := in
+	own.Peoples = folk.Assign(folk.Input{Seed: in.Seed, Countries: in.Countries, Habitat: in.Bestiary.Habitat, Made: true})
+	check(lore.Build(own), own, true)
+}

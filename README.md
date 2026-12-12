@@ -34,7 +34,10 @@ globe to explore, maps to print, and data to build on.
 - **Peoples who differ.** Elves, dwarves, orcs and ten more races beside the
   humans, each where the land suits it. Dwarves hold their mountains through
   centuries of war, elves leave their woods standing, every race builds its
-  towns its own way, and a country may hold several.
+  towns its own way, and a country may hold several. Or give the world
+  peoples of its own: races put together for the country each arose in,
+  with a body, senses, a way of breeding and a span of life no other world
+  has.
 - **Beasts, herds and monsters.** A bestiary for every realm, named in the
   local languages: what people hunted out around their cities, the herds and
   crops each people carried with it, and the lairs of the monsters, each

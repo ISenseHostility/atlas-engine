@@ -107,7 +107,7 @@ func (s *Server) startRegion(w http.ResponseWriter, r *http.Request) {
 	for _, stage := range region.Stages {
 		fmt.Fprintf(h, "%s\x00", keys[stage])
 	}
-	fmt.Fprintf(h, "races\x00%d\x00", p.FantasyRaces)
+	fmt.Fprintf(h, "races\x00%d\x00", p.Races())
 	canon, _ := json.Marshal(req)
 	h.Write(canon)
 	id := hex.EncodeToString(h.Sum(nil)[:16])

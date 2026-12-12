@@ -58,6 +58,9 @@ type Lore struct {
 	// Nature is the beasts and plants as living things among each other;
 	// nil for a world whose bestiary is not known.
 	Nature *wildlife.Nature `json:"nature"`
+	// Kindreds is the races of the world's peoples, the humans first; none
+	// in a world of humans alone.
+	Kindreds []Kindred `json:"kindreds"`
 	// Monsters is what is known of each kind of monster, the deadliest first.
 	Monsters []MonsterLore `json:"monsters"`
 	// Figures is the people the past is remembered by, by id - 1.
@@ -150,6 +153,7 @@ func Build(in Input) *Lore {
 	l.tellSettlements()
 	l.tellFigures()
 	l.tellMonsters()
+	l.tellKindreds()
 	l.Stats.Moments, l.Stats.Sagas = len(l.Moments), len(l.Sagas)
 	return l
 }
@@ -160,7 +164,7 @@ func (l *Lore) Chapters() []Chapter {
 		return nil
 	}
 	var out []Chapter
-	for _, c := range []Chapter{l.sagaChapter(), l.figuresChapter(), l.governChapter(), l.pactsChapter(), l.mythChapter(), l.customsChapter(), l.economyChapter(), l.burgsChapter(), l.techChapter(), l.kindsChapter(), l.ecologyChapter(), l.monstersChapter()} {
+	for _, c := range []Chapter{l.sagaChapter(), l.figuresChapter(), l.governChapter(), l.pactsChapter(), l.mythChapter(), l.kinChapter(), l.customsChapter(), l.economyChapter(), l.burgsChapter(), l.techChapter(), l.kindsChapter(), l.ecologyChapter(), l.monstersChapter()} {
 		if len(c.Entries) > 0 {
 			out = append(out, c)
 		}
@@ -184,7 +188,7 @@ func (l *Lore) Country(id int) []Section {
 		return nil
 	}
 	var out []Section
-	for _, s := range []Section{l.governSection(id), l.pactsSection(id), l.mythSection(id), l.customsSection(id), l.economySection(id), l.burgsSection(id), l.techSection(id), l.lifeSection(id), l.monstersSection(id), l.figuresSection(id), l.sagaSection(id)} {
+	for _, s := range []Section{l.governSection(id), l.pactsSection(id), l.mythSection(id), l.kinSection(id), l.customsSection(id), l.economySection(id), l.burgsSection(id), l.techSection(id), l.lifeSection(id), l.monstersSection(id), l.figuresSection(id), l.sagaSection(id)} {
 		if len(s.Facts)+len(s.Lines) > 0 {
 			out = append(out, s)
 		}

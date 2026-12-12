@@ -392,7 +392,11 @@ makes about half the cultures something other than human (elves in the old
 woods, dwarves in the mountains, lizardfolk in the marshes and so on): the
 key of the **Cultures** layer and the readout's *Culture* row say what each
 people is, and a country's card has a **Race** row; point at it for how
-they are built, how long they live and what they live in. **Kinds per
+they are built, how long they live and what they live in. **Peoples of
+its own**, off in a new world, makes those other peoples races of this
+world alone in place of the elves and dwarves: each is put together for
+the country it arose in, and the same row and the Codex's *Races of the
+peoples* chapter say what it is. **Kinds per
 place**, beside them, sets how many beasts, plants and monsters each sort
 of country has in a realm: 1 is two to four beasts, a plant or two and one
 to three monsters, a new world has 2 (twice that), and 4 is the most.
@@ -402,7 +406,9 @@ races** while *History makes the map* (under History) is off. With it on,
 which it is in a new world, the races take part in the history that makes
 the borders, so the switch marks the countries stage *Changed* and the new
 races show after the next Generate. A country that holds a second race in
-numbers has a **Races** row with the share of each.
+numbers has a **Races** row with the share of each. **Strange life**, off
+in a new world, adds beasts no list foresaw, put together part by part for
+this world; like *Kinds per place* it generates nothing again.
 
 **Writing.** A country's card has a **Writing** section: its name in the
 script of its language, and the name of the script. Point at it for how
@@ -418,7 +424,12 @@ lies. A country's card ends with what each chapter says of that country,
 the long tellings folded away under their first sentence; *Codex* beside a
 heading opens that chapter at the country. The Codex needs the world
 generated through its history, and grows as the faiths, the chronicle and
-the trade are added.
+the trade are added. Its chapters are the sagas of cause and effect, the
+figures of the past, the governments, the treaties and rivalries, the
+faiths and their myths, the races of the peoples (where there are others
+than humans), the cultures, the economies, the towns, the arts each
+country has reached, the living things one by one, their descent and food
+webs, and the monsters with their folklore.
 
 **Night sky.** The star button beside the tools, or *night sky* after the
 capital on a card, opens a chart of the sky over a town: the stars that are

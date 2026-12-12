@@ -256,4 +256,43 @@ func TestRacesAreToldOfAMapDrawnFirst(t *testing.T) {
 			t.Errorf("%s are %s in a world of humans", f.Name, f.Race)
 		}
 	}
+	// And as one with peoples of its own in place of those of the tales:
+	// the same cultures, each race made for this world and whole.
+	var own struct {
+		Races []struct {
+			Key, Name, Plural, Stature, Cradle, Senses, Diet, Breeding string
+			Made                                                       bool
+			Adaptations                                                []string
+		}
+		Peoples []struct{ Name, Race string }
+	}
+	resp, err = http.Get(ts.URL + "/api/stages/" + keys["countries"] + "/peoples?races=2")
+	getJSON(t, resp, err, &own)
+	if len(own.Races) < 2 || own.Races[0].Key != "human" || len(own.Peoples) != len(folk.Peoples) {
+		t.Fatalf("a world with peoples of its own has %d races and %d peoples", len(own.Races), len(own.Peoples))
+	}
+	known := map[string]bool{}
+	for _, r := range own.Races[1:] {
+		if !r.Made || !strings.HasPrefix(r.Key, "kin") || r.Name == "" || r.Stature == "" || r.Cradle == "" || r.Senses == "" || r.Diet == "" || r.Breeding == "" || len(r.Adaptations) == 0 {
+			t.Errorf("a race made for the world is not whole: %+v", r)
+		}
+		known[r.Key] = true
+	}
+	others := 0
+	for _, f := range own.Peoples {
+		if f.Race != "human" {
+			others++
+			if !known[f.Race] {
+				t.Errorf("%s are %q, a race the world does not list", f.Name, f.Race)
+			}
+		}
+	}
+	if others == 0 {
+		t.Error("asked for peoples of its own, the world is one of humans")
+	}
+	// The book tells of them by name.
+	_, book := get(t, ts.URL+"/api/export/gazetteer?format=md&races=2&key="+keys["countries"])
+	if !strings.Contains(strings.ToLower(string(book)), own.Races[1].Plural) {
+		t.Errorf("the book says nothing of the %s", own.Races[1].Plural)
+	}
 }

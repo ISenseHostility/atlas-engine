@@ -18,7 +18,7 @@ The pipeline stage by stage: what each one works out, what its settings do, and 
 | 10 | biomes | the biome table |
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
 | 12 | resources | abundance |
-| 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits; with *History makes the map* on also the history's settings, the moons and the fantasy races |
+| 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits; with *History makes the map* on also the history's settings, the moons and the fantasy races (and whether they are the world's own) |
 | 14 | nature | day length, moons, the first moon's month (hazards, ecosystems, tides and the calendar from the terrain, climate and rivers) |
 | 15 | trade1 | (nothing of its own: the countries' goods and the road and sea network) |
 | 16 | history | centuries, turmoil, disasters, history makes the map |
@@ -868,6 +868,44 @@ With *History makes the map* off, the map, the history and the languages
 are worked out the same for every race, and the switch generates nothing
 again.
 
+**Peoples of its own.** The thirteen races are the same in every world: an
+elf is an elf. With **Peoples of its own** on (under Countries, off by
+default, and needing *Fantasy races*), the cultures that are not human are
+of races made for this world alone. Ten are made from the seed, one for
+each kind of country a people can have arisen in: the high mountains, the
+old forests, the open steppe, the hot deserts, the marshes and river
+mouths, the rainforest, the cold north, the dry hills, the savanna and the
+green lowlands. Each is put together part by part:
+
+- a **stock**: furred, scaled, feathered, damp-skinned, plated or
+  thick-hided. The damp-skinned arise only by water, and the cold seldom
+  makes a people that cannot keep itself warm;
+- a **size** from knee-high to half as tall again as a human, a build, a
+  colour its country gave it, what marks its head, and sometimes limbs a
+  human has not: four arms, a balancing tail, a second thumb;
+- the **sense** it leans on and what it **eats**;
+- two **adaptations** its country asked of the body: a deep chest for thin
+  air, webbed hands, ten days without water, a month's sleep in the dark
+  of winter;
+- a **span of life** that grows with its size and its stock, from 25 to
+  400 years, and a way of **breeding** that follows from both: spawn in
+  still water, a clutch brooded by the household, a single egg never left
+  alone, litters, or one child at long intervals for the long-lived;
+- what it **lives in**, what the others **know it for**, and a name of two
+  or three syllables that no people of the tales bears.
+
+The made races are shared out among the cultures exactly as the others
+are, by the land each culture lives on, so the people of the marshes of
+one world are not those of another and both live in marshes. Everything a
+race bears on holds for them: how readily they go to war follows from what
+they eat and how large they are, how hard their land is to take from the
+country that made them, their towns are laid out after the people of the
+tales whose country is most like theirs under names of their own (*The
+Deep Well*, *Still Pool*), and those of the forests leave their woods
+standing. Their key carries the world's seed (`kin…-3`), so a race is
+found by its key alone. Where the history makes the map the setting is
+part of the countries stage's key, as *Fantasy races* is.
+
 **What is in a town.** Every town has named houses and a few people worth
 knowing: inns and taverns, shops and workshops, temples and shrines, and
 its ruler, the captain of its watch, its priest, a guild master, a fence,
@@ -1127,6 +1165,31 @@ held six provinces and lost a quarter of them within six eras has a
 faith holds, and how those of other faiths fare: left alone, watched where
 the temple holds the state, taxed and barred in a theocracy.
 
+### Races
+
+In a world with other peoples than humans, a chapter tells each race where
+the world has put it. What a race is comes from the `folk` package: its
+body, its span of life, what it lives in and is known for, and for a race
+made for the world its senses, its food, how it breeds and what its
+country made of it. The lore adds its place:
+
+- **Its peoples** and the ground each lives on, and how much of that
+  ground is country of the kind the race is at home in: a race that has
+  *kept to its own ground*, one that has *spread beyond* it, and one that
+  lives *far from where its kind belongs*.
+- **Who carried the blood where.** A culture that branched from another of
+  its race is a branch that went a named way and distance; one whose
+  parent is of another race took its speech from its neighbours and kept
+  its own kind.
+- **Its countries**: those most of whose people are of the race, and those
+  where it is a tenth or more under another.
+- **Who ruled it**, where the states of another race held its towns for a
+  fifth of its past or more, and **the greatest state of its making**,
+  with when it stood at its height and whether it stands today.
+
+A country most of whose people are not human, or a tenth of them, is told
+so on its card.
+
 ### Cultures
 
 A culture is a language and the land it is spoken on. The lore gives each
@@ -1367,8 +1430,10 @@ changes how many it feeds; a lair's legend is tied to the disasters and the
 rulers of its country after the fact, and no monster is slain or driven off
 in the history itself; a race bears
 on the wars of the history, on town plans and on who clears the woods, but
-not on trade, on faith or on how many people the land feeds, and the mix of
-a country is read off the ground of each culture, not from who moved where;
+not on trade, on faith or on how many people the land feeds, the mix of
+a country is read off the ground of each culture, not from who moved where,
+and a race made for the world is one of ten, each for one kind of country:
+no race arises from another, and none dies out;
 what is in a town is drawn from the town as it is today and does not change
 with the era shown, and a village has none; a script is a sign for each
 letter of a name as the Latin alphabet spells it, with no words, numerals or

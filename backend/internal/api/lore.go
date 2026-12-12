@@ -88,7 +88,7 @@ func (s *Server) toldOf(p pipeline.Params) (*lore.Lore, bool) {
 			kept += "/" + keys[stage]
 		}
 	}
-	kept += "/m" + strconv.Itoa(p.Monsters) + "/r" + strconv.Itoa(p.FantasyRaces) + "/x" + strconv.FormatFloat(p.SpeciesRichness, 'g', -1, 64) + "/s" + strconv.FormatFloat(p.StrangeLife, 'g', -1, 64)
+	kept += "/m" + strconv.Itoa(p.Monsters) + "/r" + strconv.Itoa(p.Races()) + "/x" + strconv.FormatFloat(p.SpeciesRichness, 'g', -1, 64) + "/s" + strconv.FormatFloat(p.StrangeLife, 'g', -1, 64)
 	if l := s.told.get(kept); l != nil {
 		return l, true
 	}

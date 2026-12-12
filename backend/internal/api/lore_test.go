@@ -8,7 +8,7 @@ import (
 )
 
 // loreChapters are the chapters the lore of a finished world has.
-var loreChapters = []string{"sagas", "figures", "politics", "diplomacy", "religion", "cultures", "economy", "towns", "technology", "species", "ecology", "monsters"}
+var loreChapters = []string{"sagas", "figures", "politics", "diplomacy", "religion", "peoples", "cultures", "economy", "towns", "technology", "species", "ecology", "monsters"}
 
 // checkLore asks a world generated through its chronicle for its lore: the
 // list of chapters, each chapter, what it says of a country, and the whole

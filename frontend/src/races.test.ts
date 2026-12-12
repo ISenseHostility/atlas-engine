@@ -67,3 +67,28 @@ describe('a country of several peoples', () => {
     expect(raceFact(world, 2, 1)).toEqual(['Race', 'Dwarves', raceLine(dwarf)]);
   });
 });
+
+describe('a race made for its world', () => {
+  it('is told with the country it arose in and what that made of it', () => {
+    const made: Race = {
+      key: 'kin7-1',
+      name: 'vasur',
+      plural: 'vasur',
+      adjective: 'vasuri',
+      years: 90,
+      stature: 'a head taller than a human and wiry',
+      homes: 'stilt towns',
+      known: 'boatmen and fishers',
+      made: true,
+      cradle: 'the marshes',
+      senses: 'They taste the air.',
+      diet: 'They eat no flesh at all.',
+      breeding: 'They spawn in still water.',
+      adaptations: ['They have webbed hands and feet.'],
+    };
+    expect(raceLine(made)).toBe(
+      'A head taller than a human and wiry · a long life is 90 years · they live in stilt towns · boatmen and fishers · a people of this world alone, who arose in the marshes. They have webbed hands and feet. They taste the air. They eat no flesh at all. They spawn in still water.',
+    );
+    expect(raceTitle(made)).toBe('Vasur');
+  });
+});

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"planet/internal/folk"
 	"planet/internal/rng"
 	"planet/internal/stages/countries"
 )
@@ -206,7 +207,7 @@ func (r *Region) furnish(w World, q []float64) {
 			return false
 		}
 		k := int(r.Culture[i])
-		return k >= 1 && k <= len(w.Races) && (w.Races[k-1] == "elf" || w.Races[k-1] == "faun")
+		return k >= 1 && k <= len(w.Races) && folk.KeepsWoods(w.Races[k-1])
 	}
 	standing := make([]bool, n)
 	fields := func(cx, cy, people float64) {

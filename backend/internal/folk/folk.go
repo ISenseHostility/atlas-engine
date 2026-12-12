@@ -29,8 +29,22 @@ type Race struct {
 	// Homes is what they live in, and Known what the others say of them.
 	Homes string `json:"homes"`
 	Known string `json:"known"`
+	// Made says the race was made for its world and is in no other. Such a
+	// race has the country it arose in, the senses it leans on, what it
+	// eats, how it breeds and what its country has made of its body.
+	Made        bool     `json:"made,omitempty"`
+	Cradle      string   `json:"cradle,omitempty"`
+	Senses      string   `json:"senses,omitempty"`
+	Diet        string   `json:"diet,omitempty"`
+	Breeding    string   `json:"breeding,omitempty"`
+	Adaptations []string `json:"adaptations,omitempty"`
 	// likes is how well each habitat suits them, 0 to 1.
 	likes map[uint8]float64
+	// What only a made race carries with it: how it bears itself, whose
+	// towns its own are like, and whether it leaves its woods standing.
+	temper               Bearing
+	builds, keep, temple string
+	woods                bool
 }
 
 // Bearing is how a race bears itself among the states of a history: how
@@ -71,6 +85,9 @@ func Bearings(folks []Folk) []Bearing {
 			continue
 		}
 		b, ok := bearings[f.Race]
+		if rc, is := madeOf(f.Race); is {
+			b, ok = rc.temper, true
+		}
 		if !ok {
 			b = Bearing{War: 1, Hold: 1}
 		}
@@ -137,7 +154,7 @@ func RaceOf(key string) (Race, bool) {
 			return r, true
 		}
 	}
-	return Race{}, false
+	return madeOf(key)
 }
 
 // Title is a race as a heading has it: "Dwarves".
@@ -146,7 +163,11 @@ func (r Race) Title() string { return strings.ToUpper(r.Plural[:1]) + r.Plural[1
 // Line tells a race in a few sentences, for a book.
 func (r Race) Line() string {
 	up := func(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
-	return up(r.Stature) + "; a long life among them is " + strconv.Itoa(r.Years) + " years. They live in " + r.Homes + ". " + up(r.Known) + "."
+	line := up(r.Stature) + "; a long life among them is " + strconv.Itoa(r.Years) + " years. They live in " + r.Homes + ". " + up(r.Known) + "."
+	if r.Made {
+		line += " They arose in " + r.Cradle + ": " + strings.Join(r.Adaptations, " ") + " " + r.Senses + " " + r.Diet + " " + r.Breeding
+	}
+	return line
 }
 
 // Folk is one culture and the race its people are.
@@ -162,6 +183,9 @@ type Input struct {
 	Seed      uint64
 	Countries *world.Countries
 	Habitat   []uint8
+	// Made gives the world peoples of its own in place of those of the
+	// tales: see Made.
+	Made bool
 }
 
 // Humans is a world in which every culture is human.
@@ -218,6 +242,9 @@ func Assign(in Input) []Folk {
 	// suits is how well a culture's country suits a race: by how much of it
 	// is ground the race likes, and by how it stands among the cultures.
 	others := races[1:]
+	if in.Made {
+		others = Made(in.Seed)
+	}
 	suits := make([][]float64, len(others))
 	for ri, r := range others {
 		suits[ri] = make([]float64, k+1)

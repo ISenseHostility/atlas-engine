@@ -76,7 +76,7 @@ func peoplesFrom(p pipeline.Params, co *world.Countries, b *wildlife.Bestiary) [
 	if p.FantasyRaces == 0 || b == nil {
 		return folk.Humans(co)
 	}
-	return folk.Assign(folk.Input{Seed: p.MasterSeed(), Countries: co, Habitat: b.Habitat})
+	return folk.Assign(folk.Input{Seed: p.MasterSeed(), Countries: co, Habitat: b.Habitat, Made: p.MadeRaces != 0})
 }
 
 // wildlifeOf is the bestiary of a world, from what the cache holds of it;
@@ -306,14 +306,7 @@ func peoplesOf(kin []folk.Folk) Peoples {
 	if out.Peoples == nil {
 		out.Peoples = []folk.Folk{}
 	}
-	for _, race := range folk.Races() {
-		for _, f := range kin {
-			if f.Race == race.Key {
-				out.Races = append(out.Races, race)
-				break
-			}
-		}
-	}
+	out.Races = append(out.Races, folk.Among(kin)...)
 	return out
 }
 

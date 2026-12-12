@@ -180,7 +180,22 @@ var manners = map[string]manner{
 
 // mannerOf is the manner of a town's people: the usual one for humans, for
 // a race without one of its own and for a world of humans.
-func mannerOf(t Town) manner { return manners[t.race] }
+func mannerOf(t Town) manner {
+	if m, ok := manners[t.race]; ok || t.race == "" {
+		return m
+	}
+	// A people made for its world builds after the manner of the people of
+	// the tales whose country is most like its own, under its own names.
+	rc, ok := folk.RaceOf(t.race)
+	if !ok || !rc.Made {
+		return manner{}
+	}
+	like, keep, temple := rc.Town()
+	m := manners[like]
+	m.keep, m.temple = keep, temple
+	m.note = "It is a town of the " + rc.Plural + ", who live in " + rc.Homes + "."
+	return m
+}
 
 // wallsOf is the wall a town of so many people and such wealth has: what
 // its wealth affords, as its people build.

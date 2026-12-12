@@ -24,6 +24,14 @@ describe('what no stage reads is sent with the request', () => {
     expect(fantasyQuery()).toBe('&monsters=1&races=0&kinds=3.5&strange=0.5');
     expect(fantasyTag()).toBe('/no-races/x3.5/s0.5');
     recipe.strangeLife = 0;
+    // Peoples of the world's own stand in for those of the tales, and say nothing in a world of humans.
+    recipe.madeRaces = 1;
+    expect(fantasyQuery()).toBe('&monsters=1&races=0&kinds=3.5');
+    recipe.fantasyRaces = 1;
+    expect(fantasyQuery()).toBe('&monsters=1&races=2&kinds=3.5');
+    expect(fantasyTag()).toBe('/own-races/x3.5');
+    recipe.madeRaces = 0;
+    recipe.fantasyRaces = 0;
     expect(fantasyQuery()).toBe('&monsters=1&races=0&kinds=3.5');
     expect(api.gazetteerURL('k1', 'md')).toBe('/api/export/gazetteer?key=k1&format=md&monsters=1&races=0&kinds=3.5');
     expect(api.regionHexKeyURL('r1', 'csv')).toBe('/api/regions/r1/hexkey?format=csv&monsters=1&races=0&kinds=3.5');

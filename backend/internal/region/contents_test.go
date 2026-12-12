@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"planet/internal/folk"
 	"planet/internal/pipeline"
 	"planet/internal/region"
 	"planet/internal/stages/stagetest"
@@ -150,5 +151,64 @@ func TestTownsAreBuiltAfterTheirPeople(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Skip("no capital of another race lies on its own people's ground")
+	}
+}
+
+// A people made for its world builds its towns too: after the manner of
+// the people of the tales whose country is most like its own, under names
+// of its own, and its towns say whose they are.
+func TestTownsOfMadeRacesSayWhoseTheyAre(t *testing.T) {
+	p := stagetest.Small()
+	p.FantasyRaces, p.MadeRaces = 1, 1
+	out := stagetest.Run(t, p, "trade")
+	w, err := region.Assemble(p, func(stage string) pipeline.Output { return out[stage] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Races) != len(w.Countries.Cultures) {
+		t.Fatalf("%d races for %d cultures", len(w.Races), len(w.Countries.Cultures))
+	}
+	made := 0
+	for _, key := range w.Races {
+		rc, ok := folk.RaceOf(key)
+		if !ok {
+			t.Fatalf("a culture is of no race: %q", key)
+		}
+		if key != folk.Human {
+			if !rc.Made {
+				t.Errorf("the %s are a people of the tales in a world with peoples of its own", rc.Plural)
+			}
+			made++
+		}
+	}
+	if made == 0 {
+		t.Fatal("a world with peoples of its own has only humans")
+	}
+	seen := 0
+	for _, c := range w.Countries.Table {
+		if c.Culture < 1 || c.Culture > len(w.Races) || w.Races[c.Culture-1] == folk.Human || seen >= 3 {
+			continue
+		}
+		rc, _ := folk.RaceOf(w.Races[c.Culture-1])
+		r := build(t, w, region.Request{Lon: c.CapitalLon, Lat: c.CapitalLat, SizeKm: 300, Size: 256})
+		for n, town := range r.Towns {
+			if town.Name != c.CapitalName {
+				continue
+			}
+			plan, ok := r.Plan(n)
+			if !ok {
+				t.Fatalf("%s has no plan", town.Name)
+			}
+			if plan.Race == "" {
+				continue
+			}
+			seen++
+			if plan.Race != rc.Plural || !strings.Contains(plan.Note, "town of the "+rc.Plural) {
+				t.Errorf("%s of the %s says it is of %q: %q", town.Name, rc.Plural, plan.Race, plan.Note)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Skip("no capital of a made race lies on its own people's ground")
 	}
 }

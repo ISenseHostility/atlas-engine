@@ -288,8 +288,9 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 			continue
 		}
 		settings++
-		// The monsters, the fantasy races and how many kinds live in a place are told of a finished world and read by no stage: they draw nothing again.
-		told := spec.Key == "monsters" || spec.Key == "fantasyRaces" || spec.Key == "speciesRichness"
+		// The monsters, the fantasy races, whether they are the world's own, how many kinds live in a place and the life made for the
+		// world are told of a finished world and read by no stage: they draw nothing again.
+		told := spec.Key == "monsters" || spec.Key == "fantasyRaces" || spec.Key == "madeRaces" || spec.Key == "speciesRichness" || spec.Key == "strangeLife"
 		for _, v := range []float64{spec.Min, spec.Max} {
 			k1 := pipe.Keys(with(t, base, spec.Key, v))
 			for stage := range k0 {
@@ -299,8 +300,8 @@ func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
 			}
 		}
 	}
-	if settings != 21 {
-		t.Fatalf("want 21 country settings, got %d", settings)
+	if settings != 23 {
+		t.Fatalf("want 23 country settings, got %d", settings)
 	}
 }
 
