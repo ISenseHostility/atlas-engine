@@ -45,6 +45,11 @@ const StepYears = 50
 func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *rand.Rand,
 	progress func(float64, string)) (pipeline.Output, error) {
 	in4 := World{Countries: in.Get("countries").(*world.Countries)}
+	if told := in4.Countries.Told; told != nil {
+		// The history that made the map: it was played when the map was drawn.
+		progress(1, "done")
+		return told, nil
+	}
 	in4.Resources, _ = in.Get("resources").(*world.Resources)
 	in4.Nature, _ = in.Get("nature").(*world.Nature)
 	in4.Trade, _ = in.Get("trade1").(*world.Trade)
@@ -170,6 +175,15 @@ type writer struct {
 	// state ever held are dropped, the place of each that is kept.
 	marchFolk []float64
 	marchNode []int
+	// free says the ending is open, and rise how often new land founds a
+	// state of its own. lands is the land of each town, when the provinces
+	// are not shared out by distance, and tempers how each people bears
+	// itself, by culture id; both may be nil.
+	free    bool
+	rise    float64
+	target  int
+	lands   []int32
+	tempers []Temper
 }
 
 // share is the part of all the provinces' land that some land covers.
@@ -190,6 +204,27 @@ type World struct {
 	Resources *world.Resources
 	Nature    *world.Nature
 	Trade     *world.Trade
+	// Lands, when given, is the land of each town: per cell the cell of the
+	// town it goes with, -1 for none (see countries.Stage.TownLands). The
+	// provinces are then these, and not each country's land shared out
+	// among its towns by distance.
+	Lands []int32
+	// Tempers, when given, is how each people bears itself, by culture id
+	// (0 for no culture).
+	Tempers []Temper
+}
+
+// Temper is how a people bears itself in the history.
+type Temper struct {
+	// Race is what manner of people they are, "" for none told: peoples of
+	// one race stand together, and a state holds its own kind more easily
+	// than strangers.
+	Race string
+	// War is how readily a state of theirs conquers, against 1, and Hold
+	// how hard their land is to take, against 1.
+	War, Hold float64
+	// Raid is what they do to a state they conquer, "" for "conquered".
+	Raid string
 }
 
 // Options are the settings of a history: how many eras, how restless, 0…1,
@@ -198,6 +233,19 @@ type Options struct {
 	Eras      int
 	Turmoil   float64
 	Disasters float64
+	// Free leaves the ending open. No land is bound for the country that
+	// holds it on the map the history is written on: the states that last
+	// to the final era are the countries of today, and the map is drawn
+	// again from them (see Today).
+	Free bool
+	// Rise is how often newly settled land with a state beside it founds a
+	// state of its own; 0 for the usual.
+	Rise float64
+	// Target is about how many states an open history should end with; 0
+	// leaves it to chance. The fewer states stand against it, the seldomer
+	// one is conquered and the more often one breaks away or rises, and the
+	// other way round.
+	Target int
 }
 
 // Write writes a history of eras on the finished map co, from the map
@@ -208,9 +256,28 @@ func Write(co *world.Countries, eras int, turmoil float64, r *rand.Rand) *world.
 
 // WriteWorld writes a history on a finished world.
 func WriteWorld(in World, opt Options, r *rand.Rand) *world.History {
+	return Play(in, opt, r).Finish(nil)
+}
+
+// Played is a history whose states have risen and fallen, before its towns
+// and its people are counted.
+type Played struct {
+	w    *writer
+	base uint64
+	eras int
+}
+
+// Play plays the states of a history through its eras. Finish counts the
+// towns and the people and hands the history out.
+func Play(in World, opt Options, r *rand.Rand) *Played {
 	co, eras := in.Countries, opt.Eras
 	w := &writer{co: co, g: grid.Get(co.Level), r: r, turmoil: opt.Turmoil, na: in.Nature, tr: in.Trade, res: in.Resources,
+		free: opt.Free && eras > 0, rise: riseChance, target: opt.Target, lands: in.Lands, tempers: in.Tempers,
 		h: &world.History{Level: co.Level, StepYears: StepYears, Disasters: []world.Disaster{}}}
+	if opt.Rise > 0 {
+		w.rise = opt.Rise
+	}
+	w.h.Free = w.free
 	base := r.Uint64()
 	w.names = countries.NewStateNamer(co, base)
 	// What is added to the political history draws from streams of its own.
@@ -228,6 +295,7 @@ func WriteWorld(in World, opt Options, r *rand.Rand) *world.History {
 	w.present()
 	w.ground()
 	w.run(eras)
+	w.conclude()
 	sort.SliceStable(w.h.Disasters, func(a, b int) bool { return w.h.Disasters[a].YearsAgo > w.h.Disasters[b].YearsAgo })
 	for e := range w.h.Eras {
 		w.h.Eras[e].YearsAgo = (eras - e) * StepYears
@@ -235,13 +303,28 @@ func WriteWorld(in World, opt Options, r *rand.Rand) *world.History {
 	if eras > 0 {
 		w.h.Eras[0].Events = w.dawn()
 	}
+	return &Played{w: w, base: base, eras: eras}
+}
+
+// Finish counts the towns and the people of every era and hands the history
+// out. today is the map of today where it was drawn after the history was
+// played, from what Today gave: the towns then end as large as that map
+// counts them, and the states still standing take its colours. nil is the
+// map the history was played on.
+func (p *Played) Finish(today *world.Countries) *world.History {
+	w := p.w
+	if today != nil && today.Level == w.co.Level {
+		w.co = today
+		w.recount()
+	}
+	stream := func(n uint64) *rand.Rand { return rand.New(rand.NewPCG(p.base, n)) }
 	w.tenures()
 	w.lifetimes()
 	w.colour()
 	w.seats()
 	w.towns(stream(11))
 	w.mines(stream(14))
-	w.reigns(base)
+	w.reigns(p.base)
 	w.describe()
 	w.count()
 	return w.h
@@ -279,6 +362,13 @@ func (w *writer) provinces() {
 		h.Provinces = append(h.Provinces, p)
 	}
 	h.Province = make([]int32, g.N)
+	var byCell map[int32]int
+	if len(w.lands) == g.N {
+		byCell = make(map[int32]int, len(towns))
+		for k, t := range towns {
+			byCell[t.cell] = k
+		}
+	}
 	for i := 0; i < g.N; i++ {
 		id := co.Country[i]
 		switch {
@@ -288,7 +378,16 @@ func (w *writer) provinces() {
 			h.Province[i] = world.ProvinceNone
 		default:
 			best, near := -1, -2.0
+			if byCell != nil {
+				// Its town's land, as it was grown.
+				if k, ok := byCell[w.lands[i]]; ok {
+					best = k
+				}
+			}
 			for _, k := range byCountry[id] {
+				if byCell != nil && near == -2.0 && best >= 0 {
+					break
+				}
 				if d := g.Pos[i].Dot(g.Pos[towns[k].cell]); d > near {
 					best, near = k, d
 				}
@@ -621,6 +720,13 @@ func (w *writer) landLinked(a, b int) bool {
 func (w *writer) present() {
 	co, h := w.co, w.h
 	w.home, w.capital, w.born = []int{-1}, []int{-1}, []int{0} // polity ids start at 1
+	if w.free {
+		// No land is bound for anyone: the states are those that rise.
+		for k := range w.lock {
+			w.lock[k] = math.MaxInt32
+		}
+		return
+	}
 	for _, c := range co.Table {
 		h.Polities = append(h.Polities, world.Polity{ID: c.ID, Name: c.Name, Culture: c.Culture, Color: c.Color, Country: c.ID})
 		w.home = append(w.home, int(h.Province[c.Capital]))

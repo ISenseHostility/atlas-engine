@@ -6,7 +6,6 @@ import (
 	"planet/internal/stages/biomes"
 	"planet/internal/stages/chronicle"
 	"planet/internal/stages/climate"
-	"planet/internal/stages/countries"
 	"planet/internal/stages/drift"
 	"planet/internal/stages/erosion"
 	"planet/internal/stages/faiths"
@@ -41,7 +40,7 @@ func New() *pipeline.Pipeline {
 		biomes.Stage{},
 		habitability.Stage{},
 		resources.Stage{},
-		countries.Stage{},
+		Countries{},
 		nature.Stage{},
 		// The trade of open borders: the history and the diplomacy read it.
 		trade.Stage{First: true},

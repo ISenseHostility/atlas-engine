@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Peoples, Race } from './api/client';
-import { manyRaces, raceFact, raceLine, raceOf, racesText, raceTitle, withRace } from './races';
+import { manyRaces, mixOf, mixText, raceFact, raceLine, raceOf, racesText, raceTitle, withRace } from './races';
 
 const human: Race = { key: 'human', name: 'human', plural: 'humans', adjective: 'human', years: 70, stature: 'of middling height', homes: 'towns and farms', known: 'the most numerous of the peoples' };
 const dwarf: Race = { key: 'dwarf', name: 'dwarf', plural: 'dwarves', adjective: 'dwarven', years: 250, stature: 'short and broad', homes: 'holds cut into the rock', known: 'miners and smiths' };
@@ -38,5 +38,32 @@ describe('the races of the peoples', () => {
     expect(raceLine(dwarf)).toBe('Short and broad · a long life is 250 years · they live in holds cut into the rock · miners and smiths');
     expect(raceFact(world, 4)).toEqual(['Race', 'Elves', raceLine(elf)]);
     expect(racesText(world)).toBe('dwarves (2), humans (1), elves (1)');
+  });
+});
+
+describe('a country of several peoples', () => {
+  const mixed: Peoples = {
+    ...world,
+    countries: [
+      { country: 1, races: [{ race: 'human', pct: 61.6 }, { race: 'dwarf', pct: 30.2 }, { race: 'elf', pct: 4.1 }] },
+      { country: 2, races: [{ race: 'dwarf', pct: 96 }, { race: 'human', pct: 4 }] },
+    ],
+  };
+
+  it('is told with the share of each', () => {
+    expect(mixOf(mixed, 1)).toHaveLength(3);
+    expect(mixOf(mixed, 7)).toEqual([]);
+    expect(mixOf(world, 1)).toEqual([]);
+    expect(mixText(mixed, mixOf(mixed, 1))).toBe('Humans 62%, dwarves 30%');
+    const fact = raceFact(mixed, 1, 1);
+    expect(fact?.[0]).toBe('Races');
+    expect(fact?.[1]).toBe('Humans 62%, dwarves 30%');
+    expect(fact?.[2]).toContain('Its own people are humans');
+  });
+
+  it('is told as one people where the others are few, or not counted', () => {
+    expect(raceFact(mixed, 2, 2)).toEqual(['Race', 'Dwarves', raceLine(dwarf)]);
+    expect(raceFact(mixed, 2)).toEqual(['Race', 'Dwarves', raceLine(dwarf)]);
+    expect(raceFact(world, 2, 1)).toEqual(['Race', 'Dwarves', raceLine(dwarf)]);
   });
 });

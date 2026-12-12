@@ -87,7 +87,7 @@ describe('atlas-engine, with its engine', { skip: built ? false : 'the engine is
       '--seed', 'e2e', ...SMALL, '--moons', '2', '--hold-sea-level',
       '--save', 'planet,recipe', '--preview', '--map', 'png,svg,geojson', '--size', '512', '--heightmap', '--heightmap-size', '2048',
       '--atlas', 'parchment,hex', '--paper', 'a4', '--hexes', '24', '--hexkey', 'csv,md', '--gazetteer', 'md', '--site', '--tiles', '1',
-      '--layers', 'biome,temperature0*', '--textures', 'erosion.elevation', '--data', '--flags',
+      '--layers', 'biome,temperature0*', '--textures', 'erosion.elevation', '--data', '--flags', '--script',
       '--zoom', '10,20,300,512', '--zoom-atlas', 'ink',
       '-o', out, '--json',
     ]);
@@ -112,6 +112,10 @@ describe('atlas-engine, with its engine', { skip: built ? false : 'the engine is
     }
     assert.equal(paths.filter((p) => p.startsWith('flags/')).length, result.world.countries);
     assert.ok(!paths.some((p) => p.endsWith('.part')));
+    // --script: the page names its countries in their own letters, and a flag carries its country's name.
+    assert.match(readFileSync(join(out, 'atlas-parchment.svg'), 'utf8'), /<g class="ns">/);
+    const flag = paths.find((p) => p.startsWith('flags/'));
+    assert.match(readFileSync(join(out, flag), 'utf8'), /fill="#f4efe2"/, flag);
 
     assert.ok(isZip(join(out, 'e2e.planet')));
     for (const png of ['preview.png', 'map.png', 'heightmap.png', 'layers/biomes.biome.png', 'textures/erosion.elevation.png']) assert.ok(isPNG(join(out, png)), png);
@@ -136,6 +140,16 @@ describe('atlas-engine, with its engine', { skip: built ? false : 'the engine is
     assert.equal(JSON.parse(readFileSync(join(region, 'region.json'), 'utf8')).size, 512);
     for (const png of ['terrain.png', 'biome.png', 'heightmap.png']) assert.ok(isPNG(join(region, png)), png);
     assert.ok(existsSync(join(region, 'atlas-ink.svg')));
+    assert.ok(Array.isArray(JSON.parse(readFileSync(join(region, 'lairs.json'), 'utf8')).lairs));
+
+    // The night sky over a town of this world, on a day and at an hour.
+    const capital = JSON.parse(readFileSync(join(out, 'data', 'countries.json'), 'utf8')).countries[0].capital;
+    const sky = await run(['--seed', 'e2e', ...SMALL, '--moons', '2', '--hold-sea-level', '--through', 'countries', '--sky', `${capital},120,22`, '--sky', capital, '-o', join(dir, 'sky'), '--json']);
+    assert.equal(sky.code, 0, sky.stderr);
+    const charts = JSON.parse(sky.stdout).files.map((f) => f.path);
+    assert.equal(charts.length, 2, charts.join(', '));
+    assert.ok(charts.every((p) => /^sky\/[a-z0-9-]+(-day120-22h)?\.svg$/.test(p)), charts.join(', '));
+    assert.match(readFileSync(join(dir, 'sky', charts[0]), 'utf8'), new RegExp(`The sky over ${capital}`));
 
     // The saved world opens again, with its terrain as it was.
     const again = await run(['--open', join(out, 'e2e.planet'), '--through', 'erosion', '--save', 'recipe', '-o', join(dir, 'again'), '--json']);
@@ -179,6 +193,9 @@ describe('atlas-engine, with its engine', { skip: built ? false : 'the engine is
       [['--seed', 'x', '--heightmap', '--heightmap-size', '1000'], /size must be 2048, 4096 or 8192/],
       [['--seed', 'x', '--zoom', 'nowhere,wide'], /not a number of km/],
       [['--seed', 'x', '--paper', 'a4'], /--paper is for --atlas pages/],
+      [['--seed', 'x', '--script'], /--script letters --atlas pages and --flags/],
+      [['--seed', 'x', '--sky', 'Monora,noon'], /"noon" is not a day/],
+      [['--seed', 'x', '--through', 'biomes', '--sky', 'Monora'], /--sky needs the countries/],
       [['--seed', 'x', '--preset', 'lava'], /no preset "lava"/],
       [['--seed', 'x', '--open', join(dir, 'missing.planet')], /there is no file/],
       [['--seed', 'x', 'stray'], /"stray" is neither an option nor the value of one/],

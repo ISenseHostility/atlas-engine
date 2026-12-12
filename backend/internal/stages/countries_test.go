@@ -195,8 +195,9 @@ func TestCountriesFollowTheWorld(t *testing.T) {
 	if co.Stats.ClaimedPct <= 0 {
 		t.Fatalf("no land claimed: %+v", co.Stats)
 	}
-	if n := len(co.Cities); n == 0 || n > p.CityCount {
-		t.Fatalf("a default world should hold up to %d cities, got %d", p.CityCount, n)
+	// A seat the history passed over is a city of the country that holds it.
+	if n := len(co.Cities); n == 0 || n > p.CityCount+p.CountryCount {
+		t.Fatalf("a default world should hold up to %d cities, got %d", p.CityCount+p.CountryCount, n)
 	}
 	if co.Stats.Population != p.WorldPopulation*1e6 || len(co.Roads) == 0 || co.Stats.RoadKm <= 0 {
 		t.Fatalf("a default world has people and roads: %+v", co.Stats)
@@ -257,7 +258,9 @@ func with(t *testing.T, p pipeline.Params, key string, value float64) pipeline.P
 }
 
 func TestCountrySettingsChangeOnlyItsKey(t *testing.T) {
-	base := stagetest.Small()
+	// The map drawn first: where the history makes it, its settings are the
+	// map's too (see TestHistoryMakesTheMap).
+	base := classic()
 	pipe := stages.New()
 	k0 := pipe.Keys(base)
 	if k0["countries"] == "" {

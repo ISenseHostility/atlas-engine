@@ -195,6 +195,11 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   const flagsInput = h('input');
   flagsInput.type = 'checkbox';
   flagsLabel.append(flagsInput, h('span', '', 'Flags over the country names'));
+  const scriptLabel = h('label', 'atlas-check');
+  const scriptInput = h('input');
+  scriptInput.type = 'checkbox';
+  scriptLabel.append(scriptInput, h('span', '', 'Countries and towns in their own scripts'));
+  scriptLabel.title = 'Letters the names of countries and towns in the writing of their peoples, and writes each country’s name on its flag. The seas, ranges and rivers keep the page’s letters.';
 
   const format = select('File', FORMATS);
   const sizeNote = h('p', 'hint atlas-size');
@@ -207,7 +212,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
   const go = h('button', 'btn primary', 'Download');
   go.type = 'submit';
   foot.append(cancel, go);
-  form.append(looks, area, whenLabel, row, hexLabel, keyRow, titleLabel, flagsLabel, format.label, sizeNote, foot);
+  form.append(looks, area, whenLabel, row, hexLabel, keyRow, titleLabel, flagsLabel, scriptLabel, format.label, sizeNote, foot);
   document.body.append(dialog);
 
   /** Reads the form into the state and shows what the choices mean. */
@@ -220,6 +225,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
     if (Number.isFinite(n) && n >= HEXES_MIN && n <= HEXES_MAX) state.hexes = n;
     state.title = titleInput.value;
     state.flags = flagsInput.checked;
+    state.script = scriptInput.checked;
     state.format = format.sel.value === 'svg' ? 'svg' : (Number(format.sel.value) as 150 | 300);
     // The past is drawn in the three looks of the terrain; the thematic ones are of today.
     whenLabel.hidden = eras.length === 0;
@@ -293,6 +299,7 @@ export function createAtlasDialog(onDownload: (request: AtlasRequest) => void, o
       titleInput.value = state.title;
       titleInput.placeholder = seed;
       flagsInput.checked = state.flags !== false;
+      scriptInput.checked = state.script === true;
       format.sel.value = String(state.format);
       sync();
       dialog.showModal();

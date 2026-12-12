@@ -523,3 +523,33 @@ func MonthNames(lang world.Language, n int, south, moon bool, seed uint64) []wor
 	}
 	return out
 }
+
+// Speaker puts the words of one finished language together, for what is
+// named after the map is drawn: the figures a people sees in its stars.
+type Speaker struct{ lg language }
+
+// NewSpeaker reads a language of a finished map.
+func NewSpeaker(lang world.Language) *Speaker {
+	lg := language{onsets: lang.Onsets, vowels: lang.Vowels, codas: lang.Codas, countryEnds: lang.CountryEnds, placeEnds: lang.PlaceEnds, words: map[string]root{}}
+	for _, w := range lang.Words {
+		lg.words[w.Means] = splitRoot(w.Root)
+	}
+	return &Speaker{lg}
+}
+
+// Compound is the language's word for a thing and what it is like, run
+// together as its place names are: "black" and "gate". It reports false
+// where the language has no word for one of the two.
+func (s *Speaker) Compound(desc, noun string) (string, bool) {
+	if _, ok := s.lg.words[desc]; !ok || len(s.lg.vowels) == 0 {
+		return "", false
+	}
+	if _, ok := s.lg.words[noun]; !ok {
+		return "", false
+	}
+	return s.lg.compound(desc, noun), true
+}
+
+// Descriptors and Nouns are the ideas every language has a word for.
+func Descriptors() []string { return append([]string(nil), descriptorIdeas...) }
+func Nouns() []string       { return append([]string(nil), nounIdeas...) }

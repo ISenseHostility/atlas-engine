@@ -130,6 +130,10 @@ type Params struct {
 	// history
 	HistoryCenturies int     `json:"historyCenturies"`
 	HistoryTurmoil   float64 `json:"historyTurmoil"`
+	// FreeHistory lets the history make the map (1): the countries of today
+	// are the states its last era holds, and the countries stage draws the
+	// map again from them. 0 draws the map first and fits the history to it.
+	FreeHistory int `json:"freeHistory"`
 
 	// faiths
 	FaithCount int `json:"faithCount"`
@@ -271,7 +275,7 @@ var specs = []ParamSpec{
 	{Key: "wastelandBarrier", Label: "Poor land barrier", Stage: "countries", Kind: "number", Min: 0, Max: 5, Step: 0.1, Default: 1.0, Advanced: true, Hint: "how strongly land with a low habitability score stops a country growing"},
 	{Key: "riverTravel", Label: "Travel along rivers", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "how much more easily a country spreads up and down a river than over open ground"},
 	{Key: "heartlandAdvantage", Label: "Heartland advantage", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "the head start a capital gets from rich land around it; 0 treats every capital alike"},
-	{Key: "fantasyRaces", Label: "Fantasy races", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "about half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. The map itself does not change"},
+	{Key: "fantasyRaces", Label: "Fantasy races", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "about half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. With History makes the map on, the races have a hand in the history, dwarves holding their mountains and orcs overrunning their neighbours, and the world is generated again from its countries; with it off the map itself does not change"},
 	{Key: "speciesRichness", Label: "Kinds per place", Stage: "countries", Kind: "number", Min: 0.5, Max: 4, Step: 0.5, Default: 2, Hint: "how many beasts, plants and monsters each sort of country has in a realm: at 1 two to four beasts, a plant or two and one to three monsters, at 2 twice that, at 4 four times. It changes only what lives on the map, and generates nothing again"},
 	{Key: "monsters", Label: "Monsters", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "puts dragons, trolls, krakens and the like among the beasts and plants, a few to each kind of country in each realm. Off leaves only the natural beasts, which stay as they are"},
 	{Key: "edits", Label: "Edits", Stage: "countries", Kind: "text", Default: "", Hidden: true},
@@ -284,6 +288,7 @@ var specs = []ParamSpec{
 	{Key: "view", Label: "View", Stage: "view", Kind: "text", Default: "", Hidden: true},
 
 	{Key: "historyCenturies", Label: "Centuries", Stage: "history", Kind: "int", Min: 0, Max: 50, Step: 1, Default: 20, Hint: "how far back the history reaches, in half-century steps; 0 writes none"},
+	{Key: "freeHistory", Label: "History makes the map", Stage: "history", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "the countries of today are the states the history ends with, on the land it left them: an old state may have swallowed its neighbours, an empire may still stand. Countries then sets about how many there are, not their seats. Off draws today's map first, as the Countries settings have it, and fits the history to end on it"},
 	{Key: "faithCount", Label: "First faiths", Stage: "faiths", Kind: "int", Min: 1, Max: 8, Step: 1, Default: 3, Hint: "the faiths preached at the dawn of the history; more begin later, and some break apart"},
 
 	{Key: "disasters", Label: "Disasters", Stage: "history", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Hint: "how often eruptions, earthquakes, floods, storms, plagues and famines strike in the history. They fall where the land is dangerous, and a grave one can bring a state down or cost it land"},
@@ -375,6 +380,10 @@ func (p Params) LandTarget() float64 {
 
 // MasterSeed hashes the seed text to the uint64 every stream derives from.
 func (p Params) MasterSeed() uint64 { return rng.SeedFromText(p.Seed) }
+
+// HistoryMakesMap reports whether the countries of today are what the
+// history ends with, and not a map the history is fitted to.
+func (p Params) HistoryMakesMap() bool { return p.FreeHistory != 0 && p.HistoryCenturies > 0 }
 
 // RadiusKm is the planet's radius. A recipe built by hand without one gets
 // Earth's.

@@ -1,7 +1,7 @@
 // A town's street plan as a drawing: the SVG of it, its key, and which town
 // of a region lies under the pointer. Free of the DOM, so it can be tested.
 
-import type { TownPlan } from './api/client';
+import type { PlanVenue, TownPlan } from './api/client';
 
 /** The districts of a town: what each is called and the colour of its roofs. */
 export const DISTRICTS: { id: string; name: string; color: string }[] = [
@@ -15,7 +15,54 @@ export const DISTRICTS: { id: string; name: string; color: string }[] = [
   { id: 'temple', name: 'Temple', color: '#e2cd7c' },
   { id: 'suburb', name: 'Outside the walls', color: '#d3bf9c' },
   { id: 'quarter', name: 'Quarter of another people', color: '#7fae9a' },
+  // How the peoples of the tales build.
+  { id: 'grove', name: 'Houses under old trees', color: '#8fb07a' },
+  { id: 'delving', name: 'Halls cut into the rock', color: '#9a8f86' },
+  { id: 'camp', name: 'Tents and stock pens', color: '#c7b08a' },
+  { id: 'garden', name: 'Houses in gardens', color: '#b9c28a' },
+  { id: 'warren', name: 'Warren', color: '#8e7f6d' },
 ];
+
+/** The houses a town is known for: what each kind is called, and the colour of its mark on the plan. */
+export const VENUES: { kind: string; name: string; plural: string; color: string }[] = [
+  { kind: 'inn', name: 'Inn', plural: 'Inns and taverns', color: '#8a3d1c' },
+  { kind: 'shop', name: 'Shop', plural: 'Shops and workshops', color: '#2f5f7d' },
+  { kind: 'temple', name: 'Temple', plural: 'Temples and shrines', color: '#7d671c' },
+];
+const VENUE_COLOR = new Map(VENUES.map((v) => [v.kind, v.color]));
+
+/** A town's named houses in the order of their numbers on the plan, by kind; a kind the town has none of is left out. */
+export function planVenues(plan: Pick<TownPlan, 'venues'>): { kind: string; title: string; color: string; venues: { n: number; venue: PlanVenue }[] }[] {
+  const all = (plan.venues ?? []).map((venue, k) => ({ n: k + 1, venue }));
+  return VENUES.map((v) => ({ kind: v.kind, title: v.plural, color: v.color, venues: all.filter((e) => e.venue.kind === v.kind) })).filter((g) => g.venues.length > 0);
+}
+
+/** One house in a line: "The Gilded Anchor, a sailors' tavern, kept by Sena". */
+export const venueLine = (v: PlanVenue): string => `${v.name}, ${v.what}${v.keeper ? `, kept by ${v.keeper}` : ''}`;
+
+/**
+ * What is in a town, as a page of Markdown for a game master: its inns,
+ * shops and temples by their numbers on the plan, and the people worth
+ * knowing. '' for a town nothing is known of.
+ */
+export function planContentsText(plan: TownPlan): string {
+  const groups = planVenues(plan);
+  const people = plan.notables ?? [];
+  if (groups.length === 0 && people.length === 0) return '';
+  const lines = [`# ${plan.name}`, '', planHeading(plan), ''];
+  if (plan.note) lines.push(plan.note, '');
+  for (const g of groups) {
+    lines.push(`## ${g.title}`, '');
+    for (const { n, venue } of g.venues) lines.push(`${n}. **${venue.name}**: ${venue.what}${venue.keeper ? `, kept by ${venue.keeper}` : ''}. ${venue.note}.`);
+    lines.push('');
+  }
+  if (people.length > 0) {
+    lines.push('## People worth knowing', '');
+    for (const p of people) lines.push(`- **${p.name}**, ${p.role}${p.at ? ` (${p.at})` : ''}. ${p.note}.`);
+    lines.push('');
+  }
+  return lines.join('\n');
+}
 
 const COLOR = new Map(DISTRICTS.map((d) => [d.id, d.color]));
 /** The ground of the old town, under its blocks. */
@@ -137,6 +184,13 @@ export function townPlanSVG(plan: TownPlan): string {
       } fill="#2b2118" stroke="#f4ecd4" stroke-width="${num(2.2 * u)}" paint-order="stroke" stroke-linejoin="round" data-place="${esc(p.kind)}">${esc(p.name)}</text>`,
     );
   }
+  // The houses the town is known for, each under its number.
+  (plan.venues ?? []).forEach((v, k) => {
+    if (!(v.x > 0 && v.y > 0)) return;
+    out.push(
+      `<g data-venue="${esc(v.kind)}"><title>${esc(venueLine(v))}</title><circle cx="${num(v.x)}" cy="${num(v.y)}" r="${num(4.6 * u)}" fill="${VENUE_COLOR.get(v.kind) ?? '#444'}" stroke="#f4ecd4" stroke-width="${num(0.8 * u)}"/><text x="${num(v.x)}" y="${num(v.y + 2.3 * u)}" text-anchor="middle" font-family="Georgia, serif" font-size="${num(6.4 * u)}" font-weight="700" fill="#fff">${k + 1}</text></g>`,
+    );
+  });
   // North, and a scale.
   const bar = planScale(s);
   const x0 = 12 * u;

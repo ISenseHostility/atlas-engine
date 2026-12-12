@@ -639,6 +639,10 @@ type Countries struct {
 	// (one in all without cultures), so the history can name its states in
 	// them. Not part of the hash: the names already are.
 	Languages []Language
+	// Told is the history that made this map, when one did: the history
+	// stage then hands it on as it is. nil for a map drawn first, which the
+	// history is fitted to. Not part of the hash: the map already is.
+	Told *History
 }
 
 // Language is one made-up language: the sounds and endings its words are
@@ -865,6 +869,9 @@ type History struct {
 	// StepYears is the time between two eras.
 	StepYears int
 	Stats     HistoryStats
+	// Free says the history made the map: its ending was open, and the
+	// countries of today are the states its last era holds.
+	Free bool
 }
 
 // Province ids that are not provinces.

@@ -11,6 +11,8 @@ import { areaText, distanceText, heightText } from '../units';
 export interface CardActions {
   /** Show a place of the country: fly there and mark it. */
   goTo(spot: Spot, town: boolean): void;
+  /** Open the chart of the night sky over a town. */
+  sky(town: string): void;
   /** Open a neighbour's card. */
   openCountry(id: number): void;
   /** Open the card of another state of the era on the timeline, by its polity. */
@@ -183,6 +185,7 @@ export class Card {
     if (edits.capital) capital.append(' ', pencil(f.capital.name, () => this.actions.rename('capital', f.id)));
     if (f.capital.meaning) capital.append(` ${meaningText(f.capital.meaning)}`);
     if (f.capital.people > 0) capital.append(` · ${formatPeople(f.capital.people)} people`);
+    capital.append(' · ', link('night sky', `A chart of the stars over ${f.capital.name}, named as its people name them`, () => this.actions.sky(f.capital.name)));
 
     const facts = h('dl', 'card-facts');
     const row = (name: string, ...value: (string | Node)[]) => {
@@ -425,6 +428,37 @@ export class Card {
       const text = past(node.textContent ?? '', Number(node.dataset.lon), Number(node.dataset.lat));
       if (text) node.title = text;
     }
+  }
+
+  /**
+   * The country's name as its people write it, with the name of their
+   * script, and a switch that letters the flag in it too. svg is the name
+   * drawn; it is built from numbers and the server's paths only.
+   */
+  setWriting(svg: string, line: string, note: string, lettered: boolean, onLettered: (on: boolean) => void): void {
+    this.root.querySelector('.card-writing')?.remove();
+    if (!svg) return;
+    const block = h('section', 'card-writing');
+    const pic = h('div', 'card-script');
+    pic.innerHTML = svg;
+    pic.title = note;
+    const label = h('label', 'card-check');
+    const input = h('input');
+    input.type = 'checkbox';
+    input.checked = lettered;
+    input.addEventListener('change', () => onLettered(input.checked));
+    label.append(input, h('span', '', 'Write it on the flag'));
+    label.title = 'Letters the flags of this world with the name of each country, in its own script.';
+    block.append(h('h3', 'eyebrow', 'Writing'), pic, h('p', 'card-note', line), label);
+    const after = this.root.querySelector('.card-facts');
+    if (after) after.after(block);
+    else this.root.append(block);
+  }
+
+  /** Shows another picture of the flag on the card. */
+  setFlag(url: string): void {
+    const img = this.root.querySelector<HTMLImageElement>('img.card-flag');
+    if (img) img.src = url;
   }
 
   /** The beasts and plants of the country: a line of names for each group, each name with what there is to say of it. */

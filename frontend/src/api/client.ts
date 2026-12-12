@@ -223,6 +223,13 @@ export interface Species {
   realms: number[];
   areaKm2: number;
   countries: number[];
+  /** People hunt it out of the country they live in: the share of its range it is gone from, and the countries it is gone from. */
+  hunted?: boolean;
+  huntedPct?: number;
+  goneFrom?: number[];
+  /** A herd people keep or a crop they sow, and the cultures that keep it, the first to tame it first. */
+  domestic?: boolean;
+  kept?: number[];
 }
 
 /** The beasts and plants of a whole world. */
@@ -230,6 +237,9 @@ export interface Bestiary {
   realms: Realm[];
   habitats: { id: number; key: string; name: string; sea?: boolean }[];
   species: Species[];
+  /** The herds people keep and the crops they sow, and the lairs of the monsters. Missing on an older server. */
+  stock?: Species[];
+  lairs?: Lair[];
 }
 
 /** One manner of people: humans, or a people of the tales. */
@@ -251,6 +261,8 @@ export interface Race {
 export interface Peoples {
   races: Race[];
   peoples: { culture: number; name: string; race: string }[];
+  /** The races of each country's people, the most numerous first. Missing on an older server. */
+  countries?: { country: number; races: RaceShare[] }[];
 }
 
 /** The beasts and plants of one place, or of one country, the widest ranging first. */
@@ -261,6 +273,10 @@ export interface WildlifeAt {
   realm?: string;
   habitat?: string;
   species: Species[];
+  /** The herds and crops kept there, the kinds hunted out of the place, and the lairs near it or in the country. Missing on an older server. */
+  stock?: Species[];
+  gone?: Species[];
+  lairs?: Lair[];
 }
 
 /** The weather of one day at one place, as the server makes it from the climate. */
@@ -1111,6 +1127,153 @@ export interface TownPlan {
   oldBlocks?: number;
   /** The people who keep a quarter of their own in the town. */
   quarter?: string;
+  /** The race whose town it is, where they build after their own manner: "elf". Missing for a town of humans. */
+  race?: string;
+  /** Its inns, shops and temples by name, and a few people worth knowing. Missing on an older server. */
+  venues?: PlanVenue[];
+  notables?: PlanPerson[];
+}
+
+/** A house a town is known for: an inn, a shop or a temple. */
+export interface PlanVenue {
+  /** "inn", "shop" or "temple". */
+  kind: string;
+  name: string;
+  /** What it is in a few words, and what a visitor is told of it. */
+  what: string;
+  note: string;
+  keeper?: string;
+  district?: string;
+  /** Where it stands on the plan, m from its top left corner. */
+  x: number;
+  y: number;
+}
+
+/** Someone worth knowing in a town. */
+export interface PlanPerson {
+  name: string;
+  role: string;
+  note: string;
+  /** The house or place they are found at. */
+  at?: string;
+}
+
+/** Where a monster keeps itself. */
+export interface Lair {
+  id: number;
+  /** The place, and the monster with it: "the red dragon of Kelmar Crag". */
+  name: string;
+  title: string;
+  species: number;
+  monster: string;
+  called: string;
+  danger: number;
+  lon: number;
+  lat: number;
+  /** The country it lies in, 0 for the wild. */
+  country: number;
+  realm: number;
+  /** The lost town it lairs in, and when that was left. */
+  ruin?: string;
+  yearsAgo?: number;
+  /** The nearest town of today, where the tale is told. */
+  town?: string;
+  tale: string;
+}
+
+/** A lair as it lies on a region's raster. */
+export interface RegionLair extends Lair {
+  x: number;
+  y: number;
+}
+
+/** The share of a country's people who are of one race. */
+export interface RaceShare {
+  race: string;
+  pct: number;
+}
+
+/** The sign for one letter of a script, as the d of an SVG path of strokes. */
+export interface Glyph {
+  latin: string;
+  path: string;
+}
+
+/** The writing of one family of languages. */
+export interface Script {
+  id: number;
+  name: string;
+  family: string;
+  /** "runes", "round", "seal", "notch" or "hanging". */
+  style: string;
+  direction: 'ltr' | 'rtl';
+  advance: number;
+  stroke: number;
+  cultures: number[];
+  glyphs: Glyph[];
+  note: string;
+}
+
+/** A star a people has a name for. */
+export interface NamedStar {
+  star: number;
+  name: string;
+  meaning: string;
+}
+
+/** A constellation as one people sees it. */
+export interface SkyFigure {
+  name: string;
+  meaning: string;
+  stars: number[];
+  lines: [number, number][];
+  ra: number;
+  dec: number;
+  /** The world's star passes through it in the course of a year. */
+  road: boolean;
+  roadLon: number;
+}
+
+/** The night sky as one culture knows it. */
+export interface SkyLore {
+  culture: number;
+  people: string;
+  family: number;
+  figures: SkyFigure[];
+  pole: NamedStar | null;
+  bright: NamedStar[];
+  band: string;
+  bandMeaning: string;
+}
+
+/** The stars of a world and what its peoples make of them. */
+export interface Sky {
+  stars: { id: number; ra: number; dec: number; mag: number; hue: string }[];
+  tiltDeg: number;
+  lore: SkyLore[];
+}
+
+/** A sky chart in words. */
+export interface SkyReading {
+  starUp: boolean;
+  twilight: boolean;
+  starIn: string;
+  up: string[];
+  moons: string[];
+  poleAltDeg: number;
+}
+
+/** What a sky chart is asked for: where, when and in whose names. */
+export interface SkyChartAsk {
+  place: string;
+  /** Degrees north. */
+  lat: number;
+  /** Days from a northern spring equinox. */
+  day: number;
+  /** The hour there, as a share of the day: 0 midnight. */
+  time: number;
+  culture: number;
+  width?: number;
 }
 
 /** A thing placed on a region's raster: x, y in its pixels. */
@@ -1228,9 +1391,11 @@ const notesQuery = (notes: string): string => (notes ? `&notes=${encodeURICompon
 
 /**
  * Whether the world on screen has monsters and fantasy races, and how many
- * kinds live in a place. No stage reads any of the three, so the server is
- * told with every request that turns on them. The app says where the recipe
- * is to be read.
+ * kinds live in a place. No stage reads the monsters or the kinds, nor the
+ * races of a map drawn before its history, so the server is told with every
+ * request that turns on them. Where the history makes the map the races are
+ * part of the world itself, and the server holds to the recipe's own setting
+ * whatever it is told. The app says where the recipe is to be read.
  */
 let recipe: () => Record<string, unknown> = () => ({});
 export const readFantasyFrom = (params: () => Record<string, unknown>): void => {
@@ -1275,7 +1440,17 @@ export const api = {
   /** The rulers of one state of the history (history stage key), the first first. */
   reigns: (key: string, polity: number) => fetch(`/api/stages/${key}/reigns?polity=${polity}`).then((r) => unwrap<{ polity: number; name: string; reigns: Reign[] }>(r)),
   /** The flag of a country (countries stage key) or of a state of the history (history stage key), as SVG. */
-  flagURL: (key: string, id: number, width = 120) => `/api/stages/${key}/flags/${id}.svg?w=${width}`,
+  flagURL: (key: string, id: number, width = 120, lettered = false) => `/api/stages/${key}/flags/${id}.svg?w=${width}${lettered ? '&script=1' : ''}`,
+  /** The writing systems of a world, one to a family of its languages. key is any stage's of a world with countries. Missing on an older server. */
+  scripts: (key: string) => fetch(`/api/stages/${key}/scripts`).then((r) => unwrap<{ scripts: Script[]; em: number }>(r)),
+  /** The night sky of a world: its stars and what each culture sees in them. Missing on an older server. */
+  sky: (key: string) => fetch(`/api/stages/${key}/sky`).then((r) => unwrap<Sky>(r)),
+  /** The sky over a place at an hour, as an SVG chart. */
+  skyChartURL: (key: string, a: SkyChartAsk) =>
+    `/api/stages/${key}/sky?chart=1&lat=${a.lat.toFixed(2)}&day=${a.day.toFixed(3)}&time=${a.time.toFixed(4)}&culture=${a.culture}&place=${encodeURIComponent(a.place)}${a.width ? `&w=${a.width}` : ''}`,
+  /** The same sky in words. */
+  skyRead: (key: string, a: SkyChartAsk, signal?: AbortSignal) =>
+    fetch(`/api/stages/${key}/sky?chart=read&lat=${a.lat.toFixed(2)}&day=${a.day.toFixed(3)}&time=${a.time.toFixed(4)}&culture=${a.culture}`, { signal }).then((r) => unwrap<SkyReading>(r)),
   /** avoid: the ids of countries the way keeps out of. */
   route: (key: string, from: number, to: number, avoid: number[] = []) =>
     fetch(`/api/stages/${key}/route?from=${from}&to=${to}${avoid.length ? `&avoid=${avoid.join(',')}` : ''}`).then((r) => unwrap<Route>(r)),
@@ -1319,7 +1494,7 @@ export const api = {
 
   /** Works out a region of the world a stage key names. lon, lat in degrees, sizeKm across, size pixels a side. */
   region: (key: string, lon: number, lat: number, sizeKm: number, size: number, signal?: AbortSignal) =>
-    fetch('/api/regions', {
+    fetch(`/api/regions${fantasyOnly()}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key, lon, lat, sizeKm, size }),
@@ -1336,6 +1511,8 @@ export const api = {
   regionHexKeyURL: (id: string, format: 'csv' | 'json' | 'md') => `/api/regions/${id}/hexkey?format=${format}${fantasyQuery()}`,
   /** The street plan of town n of a region, counted as in the region's list of towns. */
   regionTownPlan: (id: string, n: number, signal?: AbortSignal) => fetch(`/api/regions/${id}/towns/${n}/plan`, { signal }).then((r) => unwrap<TownPlan>(r)),
+  /** The lairs of monsters that lie on a region, each where it is on the raster. Missing on an older server. */
+  regionLairs: (id: string, signal?: AbortSignal) => fetch(`/api/regions/${id}/lairs${fantasyOnly()}`, { signal }).then((r) => unwrap<{ lairs: RegionLair[] }>(r)),
   regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>
     fetch(`/api/regions/${id}/probe?x=${x}&y=${y}`, { signal }).then((r) => unwrap<RegionProbe>(r)),
 

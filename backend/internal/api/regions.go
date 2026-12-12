@@ -17,6 +17,7 @@ import (
 
 	"planet/internal/pipeline"
 	"planet/internal/region"
+	"planet/internal/wildlife"
 )
 
 // regions keeps the last few regions built, by id. An id is a hash of the
@@ -97,13 +98,16 @@ func (s *Server) startRegion(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "this world is not in the cache any more; generate it again, then zoom in")
 		return
 	}
-	p := e.Params
+	// The races of the world's peoples shape its towns and its fields, so
+	// a region is cut for the world with them or without.
+	p := withFantasy(e.Params, r)
 	req := body.Request.Normalize(p.RadiusKm())
 	keys := s.runner.Pipeline().Keys(p)
 	h := sha256.New()
 	for _, stage := range region.Stages {
 		fmt.Fprintf(h, "%s\x00", keys[stage])
 	}
+	fmt.Fprintf(h, "races\x00%d\x00", p.FantasyRaces)
 	canon, _ := json.Marshal(req)
 	h.Write(canon)
 	id := hex.EncodeToString(h.Sum(nil)[:16])
@@ -218,6 +222,34 @@ func (s *Server) regionOf(w http.ResponseWriter, r *http.Request) (*region.Regio
 		writeErr(w, http.StatusNotFound, "this region is not kept any more; zoom in on it again")
 	}
 	return reg, ok
+}
+
+// regionLair is a lair of a monster as it lies on a region.
+type regionLair struct {
+	wildlife.Lair
+	X float64 `json:"x"` // raster pixels
+	Y float64 `json:"y"`
+}
+
+// regionLairs answers the lairs of the monsters that lie in a region, each
+// where it is on the raster: GET /api/regions/{id}/lairs. A world asked for
+// without monsters has none.
+func (s *Server) regionLairs(w http.ResponseWriter, r *http.Request) {
+	reg, ok := s.regionOf(w, r)
+	if !ok {
+		return
+	}
+	out := []regionLair{}
+	if p, ok := s.regions.world(r.PathValue("id")); ok {
+		if b, _, ok := s.wildlifeOf(withFantasy(p, r)); ok {
+			for _, l := range b.Lairs {
+				if x, y, ok := reg.PixelDeg(l.Lon, l.Lat); ok && reg.Inside(x, y) {
+					out = append(out, regionLair{Lair: l, X: math.Round(x*10) / 10, Y: math.Round(y*10) / 10})
+				}
+			}
+		}
+	}
+	writeJSON(w, map[string]any{"lairs": out})
 }
 
 func (s *Server) regionSummary(w http.ResponseWriter, r *http.Request) {

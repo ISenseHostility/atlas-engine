@@ -1,10 +1,11 @@
-import { api, type RegionData, type TownPlan } from '../api/client';
+import { api, type RegionData, type RegionLair, type TownPlan } from '../api/client';
+import { LAIR_COLOR, LAIR_MARK, lairLine } from '../lairs';
 import { decodePNG } from '../api/png';
 import { defaultRelief, RELIEF_STEPS, reliefText, surfaceMetres, type Ground } from '../relief3d';
 import { hexKmFor, kmText, latLonText, probeLines, RegionCamera, regionBiomes, regionFound, riverWidth, ruinLine, ruinsByRank, scaleBar, whole, type RegionProbe } from '../region';
 import type { Found } from '../search';
 import { base64, fileSlug, foundryScene, packReadme, regionGrid, sceneSide, townGrid, universalVTT, zipStore, type PackFile, type SceneGrid } from '../tabletop';
-import { planFounded, townNear, townPlanSVG } from '../townplan';
+import { planContentsText, planFounded, townNear, townPlanSVG } from '../townplan';
 import { h } from './controls';
 import { createTownPlanDialog, type TownPlanDialog } from './townplandialog';
 import { ICONS } from './icons';
@@ -96,6 +97,9 @@ export class RegionView {
   private probes = new Map<string, RegionProbe>();
   private planDialog: TownPlanDialog;
   private planAbort: AbortController | null = null;
+  /** The lairs of monsters on the open region, once the server has said them. */
+  private lairs: RegionLair[] = [];
+  private lairsAbort: AbortController | null = null;
   /** Flat, as a map, or as a relief model that is turned and tilted. */
   private mode: 'flat' | 'relief' = 'flat';
   private model: Region3D | null = null;
@@ -318,12 +322,33 @@ export class RegionView {
     this.paintMode();
     if (this.mode === 'relief') this.loadGround();
     this.shown().focus({ preventScroll: true });
+    this.loadLairs(data);
+  }
+
+  /** Asks where the monsters keep themselves on the region; an older server, and a world without monsters, has none. */
+  private loadLairs(data: RegionData): void {
+    this.lairs = [];
+    this.lairsAbort?.abort();
+    if (!data.countries) return;
+    const abort = new AbortController();
+    this.lairsAbort = abort;
+    api.regionLairs(data.id, abort.signal).then(
+      (got) => {
+        if (this.data !== data || !got.lairs?.length) return;
+        this.lairs = got.lairs;
+        this.found = null;
+        this.paintFacts();
+        this.queue();
+      },
+      () => undefined,
+    );
   }
 
   close(): void {
     this.root.hidden = true;
     this.groundAbort?.abort();
     this.planAbort?.abort();
+    this.lairsAbort?.abort();
     this.planDialog.close();
     this.probeAbort?.abort();
     window.clearTimeout(this.probeTimer);
@@ -587,7 +612,10 @@ export class RegionView {
   /** Every name of the open region, for Find; none while no region is open. */
   names(): Found[] {
     if (!this.data || !this.isOpen) return [];
-    if (this.found?.id !== this.data.id) this.found = { id: this.data.id, list: regionFound(this.data) };
+    if (this.found?.id !== this.data.id) {
+      const lairs: Found[] = this.lairs.map((l) => ({ name: l.name, detail: `Lair · ${l.title}`, lon: 0, lat: 0, span: 0, region: [l.x, l.y], rank: 2, size: l.danger }));
+      this.found = { id: this.data.id, list: [...regionFound(this.data), ...lairs] };
+    }
     return this.found.list;
   }
 
@@ -803,6 +831,24 @@ export class RegionView {
         ctx.stroke();
         ctx.setLineDash([]);
       });
+      // Where a monster keeps itself: a red mark, the deadly from furthest out.
+      for (const l of this.lairs) {
+        if (l.danger < 3 && zoomed < 1.3) continue;
+        const [x, y] = cam.toScreen(l.x, l.y);
+        if (!onScreen(x, y)) continue;
+        if (!label(l.name, x + 9, y + 4, 'italic 600 11.5px Inter Variable, system-ui, sans-serif', '#ffb9a8')) continue;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 5.5);
+        ctx.lineTo(x + 5, y);
+        ctx.lineTo(x, y + 5.5);
+        ctx.lineTo(x - 5, y);
+        ctx.closePath();
+        ctx.fillStyle = LAIR_COLOR;
+        ctx.strokeStyle = '#10131a';
+        ctx.lineWidth = 1.4;
+        ctx.fill();
+        ctx.stroke();
+      }
       // The world's own sights first, then what only this raster finds; the first of each kind from furthest out.
       const sights = [...data.sights].sort((a, b) => Number(!!b.major) - Number(!!a.major) || Number(!!a.fine) - Number(!!b.fine));
       for (const s of sights) {
@@ -963,6 +1009,19 @@ export class RegionView {
       parts.push(h('p', 'region-hint', 'Run the world through its chronicle to see its ruins here, and the old town in each street plan.'));
     }
 
+    // Where the monsters keep themselves, and what is told of each.
+    if (this.lairs.length) {
+      parts.push(h('h3', '', `Lairs · ${this.lairs.length}`));
+      const list = h('ul', 'region-sights');
+      for (const l of this.lairs) {
+        const li = h('li', '');
+        li.append(goTo(`${LAIR_MARK} ${l.name}`, l.x, l.y), h('small', '', l.title));
+        li.title = l.tale;
+        list.append(li);
+      }
+      parts.push(list);
+    }
+
     const fine = data.sights.filter((s) => s.fine);
     if (fine.length) {
       parts.push(h('h3', '', `Found at this detail · ${fine.length}`));
@@ -1001,23 +1060,30 @@ export class RegionView {
     return townNear(data.towns, x, y, Math.abs(x1 - x));
   }
 
-  /** The ruin of the region under a point of the screen, null for none. */
-  private ruinAt(sx: number, sy: number): NonNullable<RegionData['ruins']>[number] | null {
+  /** The ruin or the lair of the region under a point of the screen, as the readout says it; null for none. */
+  private ruinAt(sx: number, sy: number): { head: string; note: string } | null {
     const data = this.data;
-    if (!data?.ruins?.length || !this.on.sights) return null;
-    if (this.mode === 'relief') return data.ruins[this.nearOnModel(data.ruins, sx, sy, 10)] ?? null;
-    const [x, y] = this.cam.toRaster(sx, sy);
-    const [x1] = this.cam.toRaster(sx + 10, sy);
-    const k = townNear(data.ruins, x, y, Math.abs(x1 - x));
-    return k < 0 ? null : data.ruins[k];
+    if (!data || !this.on.sights) return null;
+    const near = <T extends { x: number; y: number }>(list: T[]): T | null => {
+      if (!list.length) return null;
+      if (this.mode === 'relief') return list[this.nearOnModel(list, sx, sy, 10)] ?? null;
+      const [x, y] = this.cam.toRaster(sx, sy);
+      const [x1] = this.cam.toRaster(sx + 10, sy);
+      const k = townNear(list, x, y, Math.abs(x1 - x));
+      return k < 0 ? null : list[k];
+    };
+    const lair = near(this.lairs);
+    if (lair) return { head: `${LAIR_MARK} ${lair.name}`, note: lairLine(lair) };
+    const ruin = near(data.ruins ?? []);
+    return ruin ? { head: `${ruin.name} · ${ruinLine(ruin)}`, note: ruin.note } : null;
   }
 
-  /** Says what a ruin was, where the ground's readout stands. */
-  private paintRuin(r: NonNullable<RegionData['ruins']>[number]): void {
+  /** Says what a ruin was or what lairs in a place, where the ground's readout stands. */
+  private paintRuin(r: { head: string; note: string }): void {
     window.clearTimeout(this.probeTimer);
     this.probeAbort?.abort();
     this.probeAt = '';
-    this.readout.replaceChildren(h('strong', '', `${r.name} · ${ruinLine(r)}`), h('span', '', r.note));
+    this.readout.replaceChildren(h('strong', '', r.head), h('span', '', r.note));
     this.readout.hidden = false;
   }
 
@@ -1373,7 +1439,7 @@ export class RegionView {
         .map((t, n) => ({ n, t }))
         .sort((a, b) => b.t.population - a.t.population)
         .slice(0, TABLETOP_TOWNS);
-      const towns: { name: string; file: string; grid: SceneGrid }[] = [];
+      const towns: { name: string; file: string; grid: SceneGrid; contents?: boolean }[] = [];
       const taken = new Set<string>();
       for (const [k, { n, t }] of largest.entries()) {
         if (this.data !== data) return; // the region was left
@@ -1390,7 +1456,10 @@ export class RegionView {
         for (let i = 2; taken.has(file); i++) file = `${fileSlug(plan.name, 'town')}-${i}`;
         taken.add(file);
         files.push(...scene(`towns/${file}`, plan.name, await bytes(await svgCanvas(svg, sceneSide(g), g.cover ?? 1)), g), { name: `towns/${file}.svg`, data: svg });
-        towns.push({ name: plan.name, file, grid: g });
+        // What is in the town: its inns, shops and temples by their numbers on the plan, and its people.
+        const inTown = planContentsText(plan);
+        if (inTown) files.push({ name: `towns/${file}.md`, data: inTown });
+        towns.push({ name: plan.name, file, grid: g, contents: Boolean(inTown) });
       }
       files.unshift({ name: 'README.txt', data: packReadme({ title: `${title || 'a region'} at ${where}`, sizeKm: data.sizeKm, region: grid, towns, tables: Boolean(key && tables) }) });
       const url = URL.createObjectURL(new Blob([zipStore(files) as BlobPart], { type: 'application/zip' }));

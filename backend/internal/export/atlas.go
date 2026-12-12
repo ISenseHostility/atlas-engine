@@ -66,6 +66,18 @@ type AtlasWorld struct {
 	// When says the page shows the world of another time, in the words the
 	// line under its title ends with: "1,200 years ago". "" for today.
 	When string
+	// Letters is the script each country and town writes its name in, by
+	// that name: the page letters those names in it. Nil, and a name that
+	// is not in it, are lettered as the rest of the page is.
+	Letters map[string]Letterer
+}
+
+// Letterer writes a name in a script of the world: how wide it comes out
+// with signs of a height, and the name as a group of stroked paths with its
+// left end at x and the foot of its signs at y.
+type Letterer interface {
+	Width(text string, size float64) float64
+	Write(text string, x, y, size float64) string
 }
 
 // ErrNoWorld is what Atlas answers for options that are fine but no world
@@ -639,6 +651,30 @@ func textBox(x, y, wdt, size float64, anchor string) box {
 
 // pointLabel writes a name at a point if it fits, and reports whether it did.
 func (d *atlasDraw) pointLabel(b *strings.Builder, st textStyle, name string, x, y, size float64, anchor string) bool {
+	if l := d.letters(st, name); l != nil {
+		wdt := l.Width(name, size)
+		// Under the signs the name again, small and in the page's own
+		// letters, so that the page can still be read.
+		gloss := glossShare * size
+		under := textWidth(name, gloss, 0, false)
+		signsBox := textBox(x, y, wdt, size, anchor)
+		bx := textBox(x, y, math.Max(wdt, under), size, anchor)
+		bx[3] += 1.15 * gloss
+		pad := 0.25 * size
+		if !d.place.fits(box{bx[0] - pad, bx[1] - pad, bx[2] + pad, bx[3] + pad}) {
+			return false
+		}
+		d.place.take(bx)
+		// Twice: a halo of the land's colour under the ink.
+		signs := l.Write(name, signsBox[0], y+0.12*size, 0.92*size)
+		fmt.Fprintf(b, `<g class="nh">%s</g><g class="ns">%s</g>`+"\n", signs, signs)
+		fmt.Fprintf(b, `<text class="%s ng" x="%s" y="%s" font-size="%s" stroke-width="%s"`, st.class, mm(x), mm(y+0.3*size+0.85*gloss), mm(gloss), mm(0.2*gloss))
+		if anchor != "start" {
+			fmt.Fprintf(b, ` text-anchor="%s"`, anchor)
+		}
+		fmt.Fprintf(b, ">%s</text>\n", esc(name))
+		return true
+	}
 	if st.caps {
 		name = strings.ToUpper(name)
 	}
@@ -660,6 +696,20 @@ func (d *atlasDraw) pointLabel(b *strings.Builder, st textStyle, name string, x,
 	}
 	fmt.Fprintf(b, ">%s</text>\n", esc(name))
 	return true
+}
+
+// glossShare is how large a name in plain letters is under the same name in
+// its script, as a share of the script's size.
+const glossShare = 0.42
+
+// letters is the script a name is lettered in on this page, nil for the
+// page's own letters: the names of countries and towns, where the world
+// comes with their scripts.
+func (d *atlasDraw) letters(st textStyle, name string) Letterer {
+	if d.aw.Letters == nil || (st.class != styleCountry.class && st.class != styleCapital.class && st.class != styleCity.class) {
+		return nil
+	}
+	return d.aw.Letters[name]
 }
 
 // pathLabel writes a name along a line of the page if it fits. The line's
@@ -860,7 +910,11 @@ func (d *atlasDraw) countryLabels(b *strings.Builder) {
 		cos := math.Max(0.15, math.Cos(c.LabelLat*math.Pi/180))
 		room := math.Sqrt(c.AreaKm2) * perKm / math.Sqrt(cos) * 1.8
 		size := full
-		if wdt := textWidth(strings.ToUpper(c.Name), size, styleCountry.spacingEm, true); wdt > room {
+		wdt := textWidth(strings.ToUpper(c.Name), size, styleCountry.spacingEm, true)
+		if l := d.letters(styleCountry, c.Name); l != nil {
+			wdt = l.Width(c.Name, size)
+		}
+		if wdt > room {
 			size *= room / wdt
 		}
 		// Smaller, or a little above or below, when a town is in the way.
@@ -926,6 +980,10 @@ text{font-family:%[9]s;fill:%[2]s;stroke:%[1]s;stroke-opacity:.85;stroke-linejoi
 .title{letter-spacing:.12em;stroke:none}
 .sub,.credit{font-style:italic;stroke:none}
 .key,.deg{stroke:none}
+.ns{stroke:%[2]s}
+.nh{stroke:%[1]s;stroke-opacity:.85}
+.nh g{stroke-width:24}
+.ng{letter-spacing:0;font-style:normal}
 </style>
 `, p.land, p.ink, sw, p.shade, p.shadeOpacity, p.tree, p.pine, p.jungle, atlasSerif, p.water, thin)
 }

@@ -87,7 +87,9 @@ func TestPeoplesHaveFamiliesAndWords(t *testing.T) {
 
 // A town put by hand is a city on that ground, and changes no other town.
 func TestATownPutByHandJoinsTheCities(t *testing.T) {
-	p := stagetest.Small()
+	// On the map drawn first: a history that makes the map is played again
+	// with the town in it, and may end otherwise.
+	p := classic()
 	before := stagetest.Run(t, p, "countries")["countries"].(*world.Countries)
 	// Beside an existing city, but not on it: a fifth of the way to the next one.
 	a, b := before.Cities[0], before.Cities[1]

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"planet/internal/pipeline"
@@ -26,10 +27,15 @@ func TestGoldenHashes(t *testing.T) {
 		t.Skip("golden hashes are recorded on amd64; other architectures may fuse multiply-adds differently")
 	}
 	dir := filepath.Join("..", "..", "testdata", "golden")
-	for _, seed := range []string{"terra", "aurora", "vesper"} {
+	// The last is a world whose map is drawn first and its history fitted to
+	// it, as every world was before the history made the map.
+	for _, seed := range []string{"terra", "aurora", "vesper", "terra-classic"} {
 		t.Run(seed, func(t *testing.T) {
 			p := stagetest.Small()
 			p.Seed = seed
+			if name, classic := strings.CutSuffix(seed, "-classic"); classic {
+				p.Seed, p.FreeHistory = name, 0
+			}
 			p.DriftSteps = 40
 			pipe := stages.New()
 			r := pipeline.NewRunner(pipe, pipeline.NewCache(2<<30), 1, nil)

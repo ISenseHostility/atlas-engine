@@ -25,14 +25,32 @@ globe to explore, maps to print, and data to build on.
 - **Peoples and countries.** Where people can live, what lies in the ground,
   countries with borders on rivers and ranges, cultures with their own
   languages and place names, capitals, towns, roads, ports and sea routes.
-- **A past.** Centuries of states that rose, fought, split and joined, their
-  rulers and houses, faiths, lost towns, and a chronicle that tells it.
+- **A past that makes the map.** Centuries of states that rose, fought, split
+  and joined, their rulers and houses, faiths, lost towns, and a chronicle
+  that tells it. The borders of today are what that history left: an empire
+  may still stand, and a country that looked sure to last may be a ruin.
+- **Peoples who differ.** Elves, dwarves, orcs and ten more races beside the
+  humans, each where the land suits it. Dwarves hold their mountains through
+  centuries of war, elves leave their woods standing, every race builds its
+  towns its own way, and a country may hold several.
+- **Beasts, herds and monsters.** A bestiary for every realm, named in the
+  local languages: what people hunted out around their cities, the herds and
+  crops each people carried with it, and the lairs of the monsters, each
+  with its tale.
+- **Writing and stars.** A script for every language family, to letter flags
+  and maps in, and a night sky whose figures each people names in its own
+  words, charted over any town at any hour.
 - **The rest of a world.** Trade and diplomacy, moons with tides and a
   calendar, flags, natural sights, and journeys between towns with the days
   they take in each month.
 - **Close up.** Any square of the world worked out again at a fraction of a
   kilometre a pixel, with villages, fields, tracks, bridges and a street plan
-  for every town, flat or as a block of relief in 3D.
+  for every town, flat or as a block of relief in 3D. Every town has its
+  inns, shops and temples by name, and a few people worth knowing.
+
+New to it? **Tour**, the compass in the top bar, flies through the story of the world on
+screen in two minutes: its drift, its climate, its countries and their
+history.
 
 Same seed and same settings give the same world, every time. There are no
 accounts and no database: a world is a link, or a `.planet` file you keep.
@@ -69,7 +87,7 @@ npx atlas-engine-cli --seed terra
 ```
 
 ```
-terra: 29.0% land, 36 countries, 150 cities, 499 million people; 19 stages through trade in 9.6 s
+terra: 29.0% land, 30 countries, 156 cities, 499 million people; 19 stages through trade in 11 s
   terra/terra.planet  5.6 MB
   terra/preview.png  274 kB
   terra/map.png  1.7 MB
@@ -136,7 +154,7 @@ with WebGL. The command-line tool calls the same server over the same API.
 | [How a world is made](docs/world.md) | Each stage of the pipeline: what it works out, what its settings do, and what is not built yet |
 | [The command line](cli/README.md) | The `atlas-engine` command: every option and every setting |
 | [The HTTP API](docs/api.md) | Every endpoint, for building on the engine |
-| [Development](docs/development.md) | Building from source, the server's flags, the layout of the code, the tests |
+| [Development](docs/development.md) | Building from source, the server's flags, the layout of the code, the tests, and what is planned next |
 
 ## Contributing
 

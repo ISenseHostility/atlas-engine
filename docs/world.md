@@ -18,10 +18,10 @@ The pipeline stage by stage: what each one works out, what its settings do, and 
 | 10 | biomes | the biome table |
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
 | 12 | resources | abundance |
-| 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits |
+| 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits; with *History makes the map* on also the history's settings, the moons and the fantasy races |
 | 14 | nature | day length, moons, the first moon's month (hazards, ecosystems, tides and the calendar from the terrain, climate and rivers) |
 | 15 | trade1 | (nothing of its own: the countries' goods and the road and sea network) |
-| 16 | history | centuries, turmoil, disasters |
+| 16 | history | centuries, turmoil, disasters, history makes the map |
 | 17 | faiths | first faiths, turmoil |
 | 18 | chronicle | (nothing of its own: it words what the stages before it worked out) |
 | 19 | trade | (nothing of its own: the same goods and network as stage 15, and the chronicle's diplomacy) |
@@ -31,6 +31,16 @@ deposits are fought over, rich harbours found colonies, and a disaster where
 the land is dangerous can bring a state down. The chronicle reads the
 countries, nature, trade, history and faiths; it adds to the history and
 changes none of it.
+
+**The countries stage draws twice** while *History makes the map* is on,
+which it is in a new world. Its first drawing is the map as the settings ask
+for it. On that ground the stage plays the history itself, to an open ending,
+and then draws the map again from the states left standing: see
+[History](#history). The history stage that follows hands that same history
+on and works nothing out again. This is why the stage's key then holds the
+history's settings, the moons (the dangers of the land) and the fantasy races
+(how each people bears itself), and why changing one of them draws the
+countries again.
 
 **Trade runs twice**, as the climate does. Diplomacy is read from who trades
 with whom, and trade from who is on what terms, so one of them has to go
@@ -482,7 +492,7 @@ kind shows from far out, the rest as you zoom in.
 The History stage plays out how the countries of today came to be, forward
 from the first states. Switch the
 timeline to **History**: its stops are eras half a century apart, from the
-first states to **Now**, the map as the Countries stage drew it. Each era
+first states to **Now**, the map of today. Each era
 shows the states of the time in their colours, with their names and a ring at
 each seat, and the key counts them and names the largest and the empires.
 Under the scrubber the era's events are listed: who rose, spread, conquered,
@@ -518,6 +528,44 @@ and the disputes are those of today and are shown at Now only.
 | --- | --- |
 | Centuries | How far back the history reaches, 0 to 50 (default 20). 0 writes no history |
 | Turmoil | How often states conquer each other, break apart and gather into empires, 0 to 1 (default 0.5). At 0 they only grow |
+| History makes the map | On by default. The countries of today are the states the history ends with, on the land it left them. Off draws today's map first and fits the history to it, as older worlds did |
+
+**Which comes first.** With *History makes the map* on, nothing about today
+is laid down before the first state rises. The states settle, conquer, break
+apart and gather as the rules below have them, to the last era, and whoever
+holds land then is a country of today:
+
+- **The ending is open.** An old state may have swallowed its neighbours, an
+  empire may still stand, and a country that looked sure to last may be a
+  ruin. The seat a state ended in is its capital.
+- **The count is aimed for, not fixed.** *Countries* says about how many
+  there are. While the map holds more states than that, conquest is likelier
+  and breaking away rarer; with fewer it is the other way round. The default
+  world asks for 40 and ends with 30.
+- **The map is drawn again.** Land no state held at the end goes to the state
+  with the most land beside it. People, roads, ports, deposits and the facts
+  of each country are then worked out on the new borders. The towns, the
+  peoples, their languages and every name are those of the first drawing, so
+  the history and the map call each place the same.
+- **Borders run where borders would.** A province is the land its town
+  reaches first, spreading as a capital does, so it ends on a crest, a great
+  river or the edge of a people, and a border the history draws between two
+  towns follows the ground.
+- **The races take part.** With *Fantasy races* on, each people bears itself
+  in its own way: see [Peoples](#peoples-wealth-moons-and-the-chronicle).
+
+Two things follow that are worth knowing. **Hand edits** are made on the
+first drawing: a capital you moved or a country you repainted is where the
+history starts from, not where it has to end, so the map of today may differ
+from your edit. Turn the switch off to keep an edit exactly. And a
+`.planet`, a `.world` or a recipe saved before this switch existed opens
+with it off, on the map it was saved with. A shared link or a recent world
+from before carries only the settings that differed from the defaults, so
+it opens with the switch on: turn it off for the old map.
+
+With the switch off, the rest of this section is as it always was: the map
+of today is drawn first, and the *Destiny* rule below brings the history to
+it.
 
 **How it is written.** The land is cut into provinces: each town of today with
 the land of its country nearest to it. The history is played forward, an era
@@ -534,7 +582,7 @@ at a time, and three things move the map:
   strongest. No state grows past a quarter of the land by conquest and no
   empire is founded larger than 22%, and a state takes part in one change an
   era.
-- **Destiny.** Only the ending is fixed. Before the first state rises, every
+- **Destiny** (only with *History makes the map* off). Only the ending is fixed. Before the first state rises, every
   province is given the era in which it passes for good to the country that
   holds it today: its capital first, the land farther from it later, and the
   borders of today are reached somewhere between a third of the way from the
@@ -713,14 +761,45 @@ has a rumour told of it at the inns and is met in the encounter tables,
 and the gazetteer gives the monsters a chapter of their own. All of them
 are folklore or made up for this.
 
+**What people did to them.** The bestiary also reads the people, and the
+history where there is one:
+
+- *Hunted out.* A land beast, bird or reptile that is a nuisance or worse
+  is gone from the most crowded country and from the ground around every
+  town, the further the larger the town. The readout and the card say
+  *Hunted out* there, the encounter tables no longer meet it, and the
+  gazetteer says where it is gone from.
+- *Herds and crops.* Every people keeps beasts and sows plants: cattle,
+  sheep, horses, camels, reindeer; wheat, rice, millet, vines, dates. The
+  homeland of a language family tames what suits its land. A culture that
+  branched off keeps what its parent kept where its own land suits it,
+  under the old name, and tames what it lacks from the ground it came to.
+  So kin peoples herd the same beasts under names that are still alike, and
+  the card, the readout and the gazetteer say who first kept each.
+- *Finer in a region.* A regional zoom places the kinds by its own ground:
+  a hex of mountain has the mountain's beasts though the world's grid shows
+  the valley, and what is hunted out around a town is left out of its hexes.
+
+**Lairs.** The monsters that are a danger to people have lairs: a wild
+place in their country, named in the local language (a crag, a fen, a
+barrow), or a town the history lost, which the monster moved into. Each has
+a tale, and where the history knows of it the tale does too: the disaster
+that emptied the town, the mine that ran out. A lair is marked ※ with the
+**Sights** switch on the planet and in a region, Find finds it by the place
+or by the monster, the card and the readout name the lairs near by, the hex
+key and its rumours tell of them, the gazetteer has a **Lairs** chapter and
+`/api/regions/{id}/lairs` lists those of a region. With **Monsters** off
+there are none. With *History makes the map* off, a lair is told with the
+history only once the history stage has run.
+
 **Kinds per place.** How many kinds a habitat of a realm has is the
 **Kinds per place** setting (under Countries), from 0.5 to 4. At 1 a
 habitat has two to four animals, one or two plants and one to three
 monsters; the setting multiplies that, and a new world has 2. More kinds to
 a place means more kinds in the world, until a form runs out of looks and
 its kinds range over several realms. One dangerous beast is drawn to every
-four while there are others to choose. Like the two switches it is read by
-no stage and generates nothing again.
+four while there are others to choose. Like the **Monsters** switch it is
+read by no stage and generates nothing again.
 
 **Peoples.** Unless the **Fantasy races** switch (under Countries) is off,
 not every culture is human. Besides humans there are thirteen races:
@@ -732,9 +811,65 @@ to the lizardfolk, the grass to the centaurs. A race has one culture
 unless the world has more cultures than races to go round, and a culture
 that branched from another is often of its race. A world with one culture
 is human. A race changes what a people is called and what is said of it
-(its build, how long it lives, what it lives in); the map, the history
-and the languages are worked out the same for every race. Neither switch
-is read by any stage, so turning one on or off generates nothing again.
+(its build, how long it lives, what it lives in), and three more things:
+
+- *Its part in the history.* With *History makes the map* on, each race
+  bears itself in its own way. Orcs, centaurs, goblins and minotaurs go to
+  war readily; halflings, gnomes, fauns and elves seldom. The land of
+  dwarves, giants and elves is hard to take, so a dwarven hold keeps its
+  mountain border through centuries that redraw the plains. A state takes
+  the land of its own race before a stranger's, and the chronicle words a
+  conquest by who made it: orcs *overran*, centaurs *rode down*, giants
+  *broke*. The switch is then part of the countries stage's key, and
+  turning it on or off draws the countries again.
+- *Its towns.* A street plan follows the people of the town. Elves and
+  fauns build no wall and leave the old trees standing among the houses;
+  dwarves wall every hold in stone and cut halls into the higher ground;
+  orcs and lizardfolk build palisades and keep camps and pens inside them;
+  halflings and gnomes have gardens where another town has its poor
+  streets; goblins and minotaurs have a warren. The keep and the temples
+  are named after the people (*The Deep Hall*, *Glade*), and the plan says
+  what kind of town it is. In a region, elves and fauns do not clear their
+  woods for fields.
+- *Mixed countries.* The land of a people does not end at a border. A
+  country counts its people by the culture of the ground they live on, and
+  where a second race is a tenth of them or more the card and the
+  gazetteer give the shares: *Halflings 58%, catfolk 42%*.
+
+With *History makes the map* off, the map, the history and the languages
+are worked out the same for every race, and the switch generates nothing
+again.
+
+**What is in a town.** Every town has named houses and a few people worth
+knowing: inns and taverns, shops and workshops, temples and shrines, and
+its ruler, the captain of its watch, its priest, a guild master, a fence,
+a scholar. They are drawn from the seed and from what the world knows of
+the town (its size, its wealth, its harbour, what its market trades in
+most, its faith and its people), not from the lie of its streets, so they
+are the same wherever they are told: numbered on the street plan, written
+into the tabletop pack as a page for each town, and listed for every
+capital in the gazetteer. People are named in the language of the town.
+
+**Writing.** Each language family has a script of its own, and the peoples
+who speak its languages all write in it. A script has a sign for each
+letter, drawn in one of five styles: runes of a few straight strokes, a
+rounded hand, square seal signs, strokes notched across a stem, or signs
+hung from a line. Some run right to left. The card shows a country's name
+in its script, a flag can carry it, an atlas page can letter its countries
+and towns in it, and the gazetteer has a **Writing** chapter. The signs
+stand for the letters of the name as it is spelt in the Latin alphabet; a
+script is a way of drawing a name, not a writing system with a grammar.
+
+**The night sky.** The world has one sky of 720 stars, with a pale band
+across it. Each language family joins the brighter stars into figures of
+its own, by what stands high over its homeland, and each of its peoples
+names them in its own words: *the silver mountain*, *the far ford*. The
+figures the star passes through in a year are its road. A people that can
+see one steers by the star nearest the pole. The sky chart draws all this
+for any town, day and hour: the stars that are up, the figures and their
+names, the star's road and the moons at their phases. The gazetteer has a
+chapter on it. The stars are a fixed catalogue drawn from the seed, not
+worked out from anything in the world.
 
 **The weather of a day.** The clock's day has weather everywhere. It is not
 a stage and nothing is stored: any day at any place is worked out when it is
@@ -803,12 +938,25 @@ climate of bare ground and do not feed back into it: an ice sheet's own
 height and brightness are stood in for by a fixed margin, not computed.
 
 Smaller gaps: the beasts and plants are drawn from a fixed list of forms
-and live wherever their habitat is in their realm: nothing is hunted out,
-herded or sown, no kind is told of in the history, and the regional zoom
-does not place them finer than the planet does; the monsters are the same,
-with no lair of their own on the map and no part in the history; a race is
-a name and a description, with no effect on borders, wars, towns or
-trade, and there are no countries of mixed race; the weather of a day is drawn from the climate by drifting
+and live wherever their habitat is in their realm, less where people have
+hunted them out: what is hunted out is read off the people of today, not
+followed through the eras, the herds and crops follow the branching of the
+languages and not the trade or the conquests, and nothing a people keeps
+changes how many it feeds; a lair has a tale and a place but no part in the
+events of the history, and no monster is slain or driven off; a race bears
+on the wars of the history, on town plans and on who clears the woods, but
+not on trade, on faith or on how many people the land feeds, and the mix of
+a country is read off the ground of each culture, not from who moved where;
+what is in a town is drawn from the town as it is today and does not change
+with the era shown, and a village has none; a script is a sign for each
+letter of a name as the Latin alphabet spells it, with no words, numerals or
+punctuation of its own, and only names are ever written in it; the stars are
+a fixed catalogue from the seed, nothing in the sky moves but the star and
+the moons, there are no planets, comets or falling stars, the chart is not
+turned for where the town lies east or west beyond its own hour, and the web
+app's eclipses are not drawn on it; the guided tour tells the same stops in
+the same order for every world, picked by rule from the chronicle, and
+skips the regional zoom; the weather of a day is drawn from the climate by drifting
 noise, not by a model of the air: its fronts have no physics, and a day is
 one sky from midnight to midnight at longitude 0; eclipses are reckoned by
 the web app alone, for a star and a planet like the Sun and Earth, with the
@@ -852,7 +1000,12 @@ the diplomacy of an era is read from the wars, breakaways and unions the
 history tells and from who spoke whose language, not from the trade and the
 faiths of the time as today's is, and the languages of an era are drawn on the
 land their speakers hold today;
-and the history is played forward but ends on a map that was drawn first: when
-each province passes to its country of today is laid down before the first
-state rises, a country of today never falls once it has risen, and only the
-edge of the wilderness, not all of it, was ever held by a state of the past.
+and the history that makes the map is played on the towns and peoples of a
+first drawing: no town is founded where the first drawing has none, the
+peoples do not move, a hand edit is where the history starts and not where
+it must end, and the number of countries is aimed for and not met exactly;
+with *History makes the map* off the history ends on a map that was drawn
+first, as before: when each province passes to its country of today is laid
+down before the first state rises, and a country of today never falls once
+it has risen; either way only the edge of the wilderness, not all of it, was
+ever held by a state of the past.

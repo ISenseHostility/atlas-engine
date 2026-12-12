@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TownPlan } from './api/client';
-import { metres, planFounded, planHeading, planKey, planScale, townNear, townPlanSVG } from './townplan';
+import { DISTRICTS, metres, planContentsText, planFounded, planHeading, planKey, planScale, planVenues, townNear, townPlanSVG, venueLine } from './townplan';
 
 const PLAN: TownPlan = {
   name: 'Arv & Sons',
@@ -182,5 +182,54 @@ describe('town plans', () => {
     expect(planFounded({})).toBe('');
     // A plan from a world without a history draws none of it.
     expect(townPlanSVG(PLAN)).not.toContain('data-old');
+  });
+});
+
+describe('what is in a town', () => {
+  const full: TownPlan = {
+    ...PLAN,
+    race: 'elf',
+    venues: [
+      { kind: 'inn', name: 'The Gilded Anchor', what: "a sailors' tavern", note: 'The cellar floods at spring tide', keeper: 'Sena', district: 'harbour', x: 610, y: 880 },
+      { kind: 'temple', name: 'The Old Shrine', what: 'a shrine older than the town', note: 'No one knows what it was raised to', x: 500, y: 500 },
+      { kind: 'shop', name: 'Arv & Daughters', what: 'a chandlery', note: 'Rope <and> tar', keeper: 'Arv', x: 0, y: 0 },
+      { kind: 'inn', name: 'The Last Lamp', what: 'an inn by the gate', note: 'Carters sleep in the yard', x: 320, y: 310 },
+    ],
+    notables: [{ name: 'Queen Ysa', role: 'ruler of Ostra', note: 'She has not left the keep this year', at: 'the keep' }, { name: 'Odo', role: 'harbour master', note: 'He owes everyone money' }],
+  };
+
+  it('groups the houses by kind under the numbers they have on the plan', () => {
+    const groups = planVenues(full);
+    expect(groups.map((g) => g.title)).toEqual(['Inns and taverns', 'Shops and workshops', 'Temples and shrines']);
+    expect(groups[0].venues.map((v) => v.n)).toEqual([1, 4]);
+    expect(groups[1].venues[0].n).toBe(3);
+    expect(planVenues(PLAN)).toEqual([]);
+    expect(venueLine(full.venues![0])).toBe("The Gilded Anchor, a sailors' tavern, kept by Sena");
+  });
+
+  it('marks each on the plan where it stands, and leaves out one with no place', () => {
+    const svg = townPlanSVG(full);
+    expect(svg.match(/data-venue="/g)).toHaveLength(3);
+    expect(svg).toContain('data-venue="inn"');
+    expect(svg).toContain('>4</text>');
+    expect(svg).not.toContain('>3</text>');
+    expect(svg).toContain('The Gilded Anchor, a sailors&#39; tavern, kept by Sena');
+    expect(townPlanSVG(PLAN)).not.toContain('data-venue');
+  });
+
+  it('writes them down as a page for a game master', () => {
+    const text = planContentsText(full);
+    expect(text.startsWith('# Arv & Sons' + String.fromCharCode(10))).toBe(true);
+    expect(text).toContain("1. **The Gilded Anchor**: a sailors' tavern, kept by Sena. The cellar floods at spring tide.");
+    expect(text).toContain('3. **Arv & Daughters**: a chandlery, kept by Arv. Rope <and> tar.');
+    expect(text).toContain('## People worth knowing');
+    expect(text).toContain('- **Queen Ysa**, ruler of Ostra (the keep). She has not left the keep this year.');
+    expect(text).toContain('- **Odo**, harbour master. He owes everyone money.');
+    expect(planContentsText(PLAN)).toBe('');
+  });
+
+  it('has a colour for the districts of every people', () => {
+    for (const id of ['grove', 'delving', 'camp', 'garden', 'warren']) expect(DISTRICTS.some((d) => d.id === id)).toBe(true);
+    expect(planKey({ ...PLAN, districts: { grove: 3 } }).map((d) => d.name)).toContain('Houses under old trees');
   });
 });

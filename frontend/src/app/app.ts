@@ -1,4 +1,6 @@
 import { api, readFantasyFrom, type Bestiary, type JourneyLog, type JourneyProfile, type Manifest, type Params, type Plan, type River, type Road, type Schema } from '../api/client';
+import type { SkyPart } from './sky';
+import type { Tour } from './tour';
 import type { EditLine } from '../edits';
 import { eraAt } from '../history';
 import { RADIUS_KM, worldRadiusKm, type Town } from '../measure';
@@ -254,4 +256,6 @@ export interface App extends Core {
   controls: Controls;
   link: Link;
   recent: Recent;
+  tour: Tour;
+  sky: SkyPart;
 }

@@ -16,7 +16,10 @@ import (
 
 func present(t *testing.T) *world.Countries {
 	t.Helper()
-	return stagetest.Run(t, stagetest.Small(), "countries")["countries"].(*world.Countries)
+	// The map as it is drawn first: these histories are fitted to it.
+	p := stagetest.Small()
+	p.FreeHistory = 0
+	return stagetest.Run(t, p, "countries")["countries"].(*world.Countries)
 }
 
 func write(co *world.Countries, eras int, turmoil float64, seed uint64) *world.History {

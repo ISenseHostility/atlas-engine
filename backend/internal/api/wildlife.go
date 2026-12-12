@@ -65,7 +65,9 @@ func wildlifeFrom(p pipeline.Params, need func(stage string) pipeline.Output) *w
 	if co == nil || bi == nil || er == nil || cl == nil {
 		return nil
 	}
-	return wildlife.Build(wildlife.Input{Seed: p.MasterSeed(), Biomes: bi, Erosion: er, Climate: cl, Countries: co, Monsters: p.Monsters != 0, Richness: p.SpeciesRichness})
+	// The lairs of the monsters are told with the history, where it is written.
+	hi, _ := need("history").(*world.History)
+	return wildlife.Build(wildlife.Input{Seed: p.MasterSeed(), Biomes: bi, Erosion: er, Climate: cl, Countries: co, History: hi, Monsters: p.Monsters != 0, Richness: p.SpeciesRichness})
 }
 
 // peoplesFrom says what race each culture of a world is, given its
@@ -87,6 +89,10 @@ func (s *Server) wildlifeOf(p pipeline.Params) (*wildlife.Bestiary, string, bool
 		kept += "/monsters"
 	}
 	kept += "/x" + strconv.FormatFloat(p.SpeciesRichness, 'g', -1, 64)
+	// A world whose history is written since has lairs in its lost towns.
+	if _, written := s.runner.Cache().Get(keys["history"]); written {
+		kept += "/h" + keys["history"]
+	}
 	if b := s.beasts.get(kept); b != nil {
 		return b, key, true
 	}
@@ -111,6 +117,10 @@ type Wildlife struct {
 	Realms   []wildlife.Realm   `json:"realms"`
 	Habitats []wildlife.Habitat `json:"habitats"`
 	Species  []wildlife.Species `json:"species"`
+	// Stock is the herds people keep and the crops they sow, and Lairs where
+	// the worst of the monsters keep themselves; none without monsters.
+	Stock []wildlife.Species `json:"stock"`
+	Lairs []wildlife.Lair    `json:"lairs"`
 }
 
 // WildlifeAt is the beasts and plants of one place, or of one country.
@@ -123,7 +133,16 @@ type WildlifeAt struct {
 	Realm   string             `json:"realm,omitempty"`
 	Habitat string             `json:"habitat,omitempty"`
 	Species []wildlife.Species `json:"species"`
+	// Stock is the herds and crops kept there, Gone the kinds people have
+	// hunted out of the place, and Lairs the lairs of the country, or those
+	// within a few days of the place, the nearest first.
+	Stock []wildlife.Species `json:"stock"`
+	Gone  []wildlife.Species `json:"gone"`
+	Lairs []wildlife.Lair    `json:"lairs"`
 }
+
+// lairReachKm is how far from a place its lairs are looked for.
+const lairReachKm = 400.0
 
 const noWildlife = "the beasts and plants are read off the biomes, the climate and the countries; generate the world as far as its countries first"
 
@@ -149,6 +168,13 @@ func (s *Server) wildlife(w http.ResponseWriter, r *http.Request) {
 		}
 		return out
 	}
+	lairs := func(from []*wildlife.Lair) []wildlife.Lair {
+		out := make([]wildlife.Lair, len(from))
+		for i, l := range from {
+			out[i] = *l
+		}
+		return out
+	}
 	w.Header().Set("Cache-Control", immutable)
 	switch {
 	case q.Get("country") != "":
@@ -158,7 +184,15 @@ func (s *Server) wildlife(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "country must be a country's id")
 			return
 		}
-		writeJSON(w, WildlifeAt{Country: id, Species: list(b.Of(id))})
+		gone := []wildlife.Species{}
+		for i := range b.Species {
+			for _, from := range b.Species[i].GoneFrom {
+				if from == id {
+					gone = append(gone, b.Species[i])
+				}
+			}
+		}
+		writeJSON(w, WildlifeAt{Country: id, Species: list(b.Of(id)), Stock: list(b.StockOf(id)), Gone: gone, Lairs: lairs(b.LairsOf(id))})
 	case q.Get("lon") != "" || q.Get("lat") != "":
 		lon, errLon := strconv.ParseFloat(q.Get("lon"), 64)
 		lat, errLat := strconv.ParseFloat(q.Get("lat"), 64)
@@ -171,9 +205,10 @@ func (s *Server) wildlife(w http.ResponseWriter, r *http.Request) {
 		cell := g.Nearest(geo.FromLonLat(lon*math.Pi/180, lat*math.Pi/180))
 		clon, clat := geo.LonLat(g.Pos[cell])
 		clon, clat = math.Round(clon*180/math.Pi*1000)/1000, math.Round(clat*180/math.Pi*1000)/1000
-		writeJSON(w, WildlifeAt{Lon: &clon, Lat: &clat, Realm: b.RealmName(int(b.Realm[cell])), Habitat: wildlife.Habitats[b.Habitat[cell]].Key, Species: list(b.At(cell))})
+		writeJSON(w, WildlifeAt{Lon: &clon, Lat: &clat, Realm: b.RealmName(int(b.Realm[cell])), Habitat: wildlife.Habitats[b.Habitat[cell]].Key, Species: list(b.At(cell)),
+			Stock: list(b.StockAt(cell, b.Habitat[cell])), Gone: list(b.Gone(cell)), Lairs: lairs(b.LairsNear(g.Pos[cell], lairReachKm/e.Params.RadiusKm()))})
 	default:
-		writeJSON(w, Wildlife{Realms: b.Realms, Habitats: wildlife.Habitats[1:], Species: b.Species})
+		writeJSON(w, Wildlife{Realms: b.Realms, Habitats: wildlife.Habitats[1:], Species: b.Species, Stock: b.Stock, Lairs: b.Lairs})
 	}
 }
 
@@ -229,6 +264,9 @@ type Peoples struct {
 	// cultures in their order, each with the key of its race.
 	Races   []folk.Race `json:"races"`
 	Peoples []folk.Folk `json:"peoples"`
+	// Countries is the races of each country's people, a row to a country:
+	// the land of a people does not end at a border, so many are mixed.
+	Countries []folk.CountryMix `json:"countries"`
 }
 
 // peoples answers the races of a world's cultures: GET
@@ -253,12 +291,15 @@ func (s *Server) peoples(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", immutable)
-	writeJSON(w, peoplesOf(peoplesFrom(p, co, b)))
+	kin := peoplesFrom(p, co, b)
+	out := peoplesOf(kin)
+	out.Countries = folk.Mix(co, kin)
+	writeJSON(w, out)
 }
 
 // peoplesOf lists the races a world's cultures are of beside the cultures.
 func peoplesOf(kin []folk.Folk) Peoples {
-	out := Peoples{Races: []folk.Race{}, Peoples: kin}
+	out := Peoples{Races: []folk.Race{}, Peoples: kin, Countries: []folk.CountryMix{}}
 	if out.Peoples == nil {
 		out.Peoples = []folk.Folk{}
 	}
@@ -291,8 +332,23 @@ func addPeoples(g *export.Gazetteer, co *world.Countries, kin []folk.Folk) {
 	for _, c := range co.Table {
 		byName[c.Name] = c
 	}
+	mix := folk.Mix(co, kin)
 	for i := range g.Countries {
 		if c, ok := byName[g.Countries[i].Name]; ok {
+			if m := mix[c.ID-1]; m.Mixed() {
+				// A country of several peoples: each with its share.
+				var parts []string
+				for _, s := range m.Races {
+					if race, ok := folk.RaceOf(s.Race); ok && s.Pct >= 5 {
+						parts = append(parts, fmt.Sprintf("%s (%.0f%%)", race.Plural, s.Pct))
+					}
+				}
+				if len(parts) > 1 {
+					line := listOf(parts)
+					g.Countries[i].More = append(g.Countries[i].More, [2]string{"Race", strings.ToUpper(line[:1]) + line[1:]})
+					continue
+				}
+			}
 			if race, ok := raceOf[c.Culture]; ok {
 				g.Countries[i].More = append(g.Countries[i].More, [2]string{"Race", race.Title()})
 			}
@@ -350,6 +406,45 @@ func addWildlife(g *export.Gazetteer, co *world.Countries, b *wildlife.Bestiary)
 		if len(monsters) > 0 {
 			g.Countries[i].More = append(g.Countries[i].More, [2]string{"Monsters", listOf(monsters)})
 		}
+		id := ids[g.Countries[i].Name]
+		var kept, gone, lairs []string
+		for _, sp := range b.StockOf(id) {
+			kept = append(kept, sp.Called())
+		}
+		for k := range b.Species {
+			for _, from := range b.Species[k].GoneFrom {
+				if from == id && len(gone) < 4 {
+					gone = append(gone, "the "+b.Species[k].Called())
+				}
+			}
+		}
+		for _, l := range b.LairsOf(id) {
+			lairs = append(lairs, l.Title)
+		}
+		if len(kept) > 0 {
+			g.Countries[i].More = append(g.Countries[i].More, [2]string{"Herds and crops", listOf(kept)})
+		}
+		if len(gone) > 0 {
+			g.Countries[i].More = append(g.Countries[i].More, [2]string{"Hunted out", listOf(gone)})
+		}
+		if len(lairs) > 0 {
+			g.Countries[i].More = append(g.Countries[i].More, [2]string{"Lairs", listOf(lairs)})
+		}
+	}
+	if len(b.Stock) > 0 {
+		people := func(id int) string {
+			if id >= 1 && id <= len(co.Cultures) {
+				return co.Cultures[id-1].Name
+			}
+			return ""
+		}
+		s := export.GazSection{Title: "Herds and crops",
+			Intro: fmt.Sprintf("%s that people keep and sow. Each was first tamed in the homeland of a family of languages, on the ground that suits it, and went along as the family's peoples branched and moved: a people keeps what its forebears kept, under the old name, wherever its new land allows.",
+				strings.ToUpper(countOf(len(b.Stock), "herd and crop", "herds and crops")[:1])+countOf(len(b.Stock), "herd and crop", "herds and crops")[1:])}
+		for k := range b.Stock {
+			s.Lines = append(s.Lines, b.Stock[k].Title()+": "+b.Stock[k].StockLine(people))
+		}
+		g.Sections = append(g.Sections, s)
 	}
 	natural := 0
 	for i := range b.Species {
@@ -409,4 +504,18 @@ func addWildlife(g *export.Gazetteer, co *world.Countries, b *wildlife.Bestiary)
 		}
 	}
 	g.Sections = append(g.Sections, m)
+	if len(b.Lairs) > 0 {
+		l := export.GazSection{Title: "Lairs",
+			Intro: fmt.Sprintf("%s where the worst of the monsters keep themselves, each with what is told of it. Some lie in towns the history left empty.",
+				strings.ToUpper(countOf(len(b.Lairs), "lair", "lairs")[:1])+countOf(len(b.Lairs), "lair", "lairs")[1:])}
+		for _, lair := range b.Lairs {
+			where := "in the wild"
+			if n := names[lair.Country]; n != "" {
+				where = "in " + n
+			}
+			at := fmt.Sprintf("%.1f° %s, %.1f° %s", math.Abs(lair.Lat), map[bool]string{true: "S", false: "N"}[lair.Lat < 0], math.Abs(lair.Lon), map[bool]string{true: "W", false: "E"}[lair.Lon < 0])
+			l.Lines = append(l.Lines, fmt.Sprintf("%s (%s), %s, %s: %s", strings.ToUpper(lair.Title[:1])+lair.Title[1:], lair.Called, where, at, lair.Tale))
+		}
+		g.Sections = append(g.Sections, l)
+	}
 }

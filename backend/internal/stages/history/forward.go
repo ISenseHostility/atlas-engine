@@ -49,6 +49,9 @@ func (w *writer) run(eras int) {
 			events = append(events, w.strife(t, eras, touched)...)
 		}
 		events = append(events, w.mend(t)...)
+		if w.free && t == eras {
+			w.fill()
+		}
 		h.Eras[t].Events = order(events)
 		w.keep(t)
 	}
@@ -75,6 +78,9 @@ func (w *writer) keep(t int) {
 // its time to reach its borders of today, the land nearest its capital
 // first.
 func (w *writer) plan(eras int) {
+	if w.free {
+		return // nothing is laid down: the history ends where it ends
+	}
 	r := w.planR
 	byCountry := make([][]int, len(w.co.Table)+1)
 	for k := 0; k < w.n; k++ {
@@ -202,7 +208,17 @@ func (w *writer) spread(t int, touched map[int]bool) []world.Event {
 			}
 			total += weight[i]
 		}
-		if len(cand) == 0 || (fresh < riseChance && w.room()) {
+		if w.tempers != nil {
+			// Peoples of one race stand together, though they speak apart.
+			total = 0
+			for i, o := range cand {
+				if w.h.Polities[o-1].Culture != w.culture[k] && w.kin(o, k) {
+					weight[i] *= 2
+				}
+				total += weight[i]
+			}
+		}
+		if len(cand) == 0 || (fresh < w.rise/w.press() && w.room()) {
 			id := w.newPolity(k, t, false)
 			w.owner[k] = id
 			rose[id] = k
@@ -435,6 +451,7 @@ func (w *writer) strife(t, eras int, touched map[int]bool) []world.Event {
 		} else if size < bigShare {
 			chance = 0
 		}
+		chance /= w.press()
 		if draw >= chance {
 			continue
 		}
@@ -443,7 +460,7 @@ func (w *writer) strife(t, eras int, touched map[int]bool) []world.Event {
 		}
 	}
 	// An empire is founded, while there is time left for it to stand.
-	if draw := w.r.Float64(); t <= eras-4 && draw < empireChance*w.turmoil {
+	if draw := w.r.Float64(); t <= eras-4 && draw < empireChance*w.turmoil*w.press() {
 		if ev, ok := w.gather(t, touched); ok {
 			events = append(events, ev)
 		}
@@ -648,7 +665,7 @@ func (w *writer) conquests(touched map[int]bool) []world.Event {
 		if touched[a] || len(mine) == 0 {
 			continue
 		}
-		if draw >= conquestChance*w.turmoil*math.Min(1, float64(len(mine)+1)/conquestFull)*w.purse(a) {
+		if draw >= conquestChance*w.turmoil*math.Min(1, float64(len(mine)+1)/conquestFull)*w.purse(a)*w.temper(a).War*w.press() {
 			continue
 		}
 		var cand []int
@@ -660,8 +677,13 @@ func (w *writer) conquests(touched map[int]bool) []world.Event {
 				w.share(held[a])+w.share(held[b]) > maxShare {
 				continue
 			}
-			cand, weight = append(cand, b), append(weight, 1/float64(len(theirs)))
-			total += 1 / float64(len(theirs))
+			// A people that is hard to shift is seldom the one that falls.
+			yield := 1 / w.temper(b).Hold
+			if w.tempers != nil && yield < 1 && w.r.Float64() > yield {
+				continue
+			}
+			cand, weight = append(cand, b), append(weight, yield/float64(len(theirs)))
+			total += yield / float64(len(theirs))
 		}
 		if len(cand) == 0 {
 			continue
@@ -672,7 +694,11 @@ func (w *writer) conquests(touched map[int]bool) []world.Event {
 			w.owner[k] = a
 		}
 		touched[a], touched[b] = true, true
-		text := w.Ref(a) + " conquered " + w.ref(b) + "."
+		verb := "conquered"
+		if raid := w.temper(a).Raid; raid != "" {
+			verb = raid
+		}
+		text := w.Ref(a) + " " + verb + " " + w.ref(b) + "."
 		if w.h.Polities[a-1].Culture == w.h.Polities[b-1].Culture && kin < 0.5 {
 			text = w.Ref(a) + " took in " + w.ref(b) + "."
 		}
@@ -691,7 +717,7 @@ func (w *writer) breakaways(t int, touched map[int]bool) []world.Event {
 	for _, a := range ids {
 		draw := w.r.Float64()
 		provs := w.provsOf(held[a])
-		if touched[a] || len(provs) < 3 || draw >= math.Min(0.9, splitChance*w.turmoil*(1+w.share(held[a])/bigShare)) {
+		if touched[a] || len(provs) < 3 || draw >= math.Min(0.9, splitChance*w.turmoil*(1+w.share(held[a])/bigShare)/w.press()) {
 			continue
 		}
 		cand := w.outlying(a, held[a])
@@ -699,6 +725,20 @@ func (w *writer) breakaways(t int, touched map[int]bool) []world.Event {
 			continue
 		}
 		start := cand[w.r.IntN(len(cand))]
+		if w.tempers != nil {
+			// The land of another kind of people than the state's is the
+			// first to go its own way.
+			weight := make([]float64, len(cand))
+			total := 0.0
+			for i, k := range cand {
+				weight[i] = 1
+				if !w.kin(a, k) {
+					weight[i] = 3
+				}
+				total += weight[i]
+			}
+			start = cand[pickWeighted(w.r, weight, total)]
+		}
 		size := 1 + w.r.IntN(max(1, (len(provs)-1)/3))
 		if ev, ok := w.breakAway(t, a, held[a], start, size, false, touched); ok {
 			events = append(events, ev)

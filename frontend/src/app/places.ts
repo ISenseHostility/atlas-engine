@@ -1,8 +1,10 @@
 import { api } from '../api/client';
 import { chartCaption, climateChartSVG } from '../climatechart';
 import { cardKinds } from '../wildlife';
+import { lairsFound, pastGroups } from '../lairs';
 import { raceFact } from '../races';
-import { loadPeoples } from './folk';
+import { bestiaryNow, flagsLettered, loadPeoples, loadScripts, setFlagsLettered } from './folk';
+import { scriptLine, scriptNote, scriptOf, scriptSVG } from '../script';
 import { chronicleFound, lineageLines, lineageOf, monthsOf, monthsRow, originText, townPastOf, agoText } from '../chronicle';
 import { cardExtras, countryFacts } from '../countries';
 import { diplomacyOf } from '../diplomacy';
@@ -74,7 +76,8 @@ export function createPlaces(app: App): Places {
     const chronicle = manifest('chronicle');
     const pins = app.tools.notesNow();
     const history = manifest('history');
-    const key = `${political.key}/${chronicle?.chronicle ? chronicle.key : ''}/${history?.history ? history.key : ''}/${pins.length ? String(app.params.notes) : ''}`;
+    const lairs = bestiaryNow(app)?.lairs ?? [];
+    const key = `${political.key}/${chronicle?.chronicle ? chronicle.key : ''}/${history?.history ? history.key : ''}/${pins.length ? String(app.params.notes) : ''}/${lairs.length}/${lairs[0]?.name ?? ''}`;
     if (names?.key !== key) {
       names = {
         key,
@@ -84,6 +87,8 @@ export function createPlaces(app: App): Places {
           ...chronicleFound(chronicle?.chronicle, manifest('faiths')?.faiths?.faiths, political.countries, political.cultures),
           // The rulers and their houses, the rulers of the past and the towns that are gone.
           ...historyFound(history?.history, political.countries),
+          // Where the monsters keep themselves.
+          ...lairsFound(lairs, political.countries),
         ],
       };
     }
@@ -92,6 +97,7 @@ export function createPlaces(app: App): Places {
 
   const card = new Card(el('card'), {
     goTo: (spot) => showPlace(spot.lon, spot.lat, spot.name, 0),
+    sky: (town) => app.sky.open(town),
     openCountry: (id) => openCountry(id, true),
     openState: (polity) => void openState(polity, true),
     close: () => closeCard(),
@@ -152,7 +158,19 @@ export function createPlaces(app: App): Places {
     const facts = political?.countries ? countryFacts(id, political.countries, political.cities, political.cultures, 5, cardExtras(political)) : null;
     if (!facts) return closeCard();
     const row = political!.countries!.find((r) => r.id === id);
-    card.show(facts, { country: canEdit && !!row?.key, capital: canEdit && !!row?.capitalKey }, api.flagURL(world.keys.countries, id, 72));
+    card.show(facts, { country: canEdit && !!row?.key, capital: canEdit && !!row?.capitalKey }, api.flagURL(world.keys.countries, id, 72, flagsLettered()));
+    // Its name as its people write it, once the server has drawn their script.
+    if (row) {
+      const key = world.keys.countries;
+      void loadScripts(app).then((scripts) => {
+        const script = scriptOf(scripts, row.culture ?? 0);
+        if (!script || card.country !== id || world.keys.countries !== key) return;
+        card.setWriting(scriptSVG(script, row.name, 26), scriptLine(script), scriptNote(script), flagsLettered(), (on) => {
+          setFlagsLettered(on);
+          card.setFlag(api.flagURL(key, id, 72, on));
+        });
+      });
+    }
     // The faith most of its people hold.
     const faiths = manifest('faiths')?.faiths;
     const faith = faiths ? countryFaithText(faiths.countries[id - 1], faiths.faiths) : null;
@@ -200,7 +218,7 @@ export function createPlaces(app: App): Places {
     if (row) {
       const key = world.keys.countries;
       void loadPeoples(app).then((peoples) => {
-        const fact = raceFact(peoples, row.culture ?? 0);
+        const fact = raceFact(peoples, row.culture ?? 0, id);
         if (fact && card.country === id && world.keys.countries === key) card.addFacts([fact]);
       });
     }
@@ -209,7 +227,8 @@ export function createPlaces(app: App): Places {
       const key = world.keys.countries;
       void api.wildlifeOf(key, id).then(
         (at) => {
-          if (card.country === id && world.keys.countries === key) card.setWildlife(cardKinds(at.species));
+          // With them the herds and crops its people keep, the kinds they hunted out, and the lairs in it.
+          if (card.country === id && world.keys.countries === key) card.setWildlife([...cardKinds(at.species), ...pastGroups(at)]);
         },
         () => undefined,
       );

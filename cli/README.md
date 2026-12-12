@@ -11,7 +11,7 @@ npx atlas-engine-cli --seed terra
 ```
 
 ```
-terra: 29.0% land, 36 countries, 150 cities, 499 million people; 19 stages through trade in 9.6 s
+terra: 29.0% land, 30 countries, 156 cities, 499 million people; 19 stages through trade in 11 s
   terra/terra.planet  5.6 MB
   terra/preview.png  274 kB
   terra/map.png  1.7 MB
@@ -110,9 +110,11 @@ written. Lists are separated by commas.
 | `--gazetteer html,md` | The world as a book of its countries. |
 | `--data` | Every stage's tables as JSON under `data/`: countries, towns, names, the history, the chronicle, rivers, roads. |
 | `--flags` | Every country's flag as an SVG, under `flags/`. |
+| `--script` | Letters the `--atlas` pages and the `--flags` in the scripts of the world: each country and town in the writing of its own language, with the name in plain letters small under it on a page, and each flag with its country's name across its foot. |
+| `--sky <town>` | The night sky over a town as `sky/<town>.svg`: the stars that are up, the figures its people see in them by their names, the star's road and the moons. `"Town,day,hour"` picks the day (0 is the spring equinox of the north) and the hour there (0 to 24; midnight when left out). May be given more than once. |
 | `--site` | The world as a site under `site/`: linked pages, one for every country with a map of where it lies and its page of the atlas, and one for every faith, language and era of the history. Open `site/index.html`, or put the folder on any web server. `--no-site-maps` leaves out the atlas pages, which are most of its size. |
 | `--tiles 5` | The world as map tiles under `webmap/`, for Leaflet, MapLibre and the like: `tiles/{z}/{x}/{y}.jpg` in Web Mercator from zoom 0 to the one given (0 to 6), with `index.html` to look round it, the borders, rivers and names as `map.js`, a TileJSON and a MapLibre style. `--tile-format png` for exact tiles. |
-| `--zoom <place>` | A region worked out finely, under `zoom/`: `"lon,lat,km"` or `"Name,km"` (a town, sight, sea, range or country). May be given more than once. With `--zoom-atlas parchment,ink,hex`, `--zoom-hexkey csv,json,md` and `--zoom-plans` for the street plan of every town in it. |
+| `--zoom <place>` | A region worked out finely, under `zoom/`: `"lon,lat,km"` or `"Name,km"` (a town, sight, sea, range or country). May be given more than once. With `--zoom-atlas parchment,ink,hex`, `--zoom-hexkey csv,json,md` and `--zoom-plans` for the street plan of every town in it, each with its inns, shops, temples and the people worth knowing. A world with monsters also gets `lairs.json`, the lairs in the square. |
 
 ```sh
 # A map for the wall, a hex map for the table with its key, and the book.
@@ -120,6 +122,9 @@ atlas-engine --seed terra --atlas parchment,hex --paper a2 --hexkey csv --gazett
 
 # The country around a town, 600 km across, with its own page and street plans.
 atlas-engine --seed terra --zoom "Bataskas,600" --zoom-atlas parchment --zoom-plans
+
+# Flags and a wall map lettered in the world's own scripts, and the sky over a capital at midnight in the north's summer.
+atlas-engine --seed terra --atlas parchment --flags --script --sky "Klezekle,90,0"
 
 # Terrain for a game engine: a heightmap and the biome ids, 8192 wide.
 atlas-engine --seed terra --through biomes --heightmap --heightmap-size 8192 --textures biome --size 8192
@@ -254,13 +259,14 @@ Advanced settings are the ones the web app keeps behind its "advanced" switch.
 | `--wasteland-barrier` | Poor land barrier | countries | 0 to 5 | 1 | How strongly land with a low habitability score stops a country growing. Advanced. |
 | `--river-travel` | Travel along rivers | countries | 0 to 1 | 0.5 | How much more easily a country spreads up and down a river than over open ground. Advanced. |
 | `--heartland-advantage` | Heartland advantage | countries | 0 to 1 | 0.5 | The head start a capital gets from rich land around it; 0 treats every capital alike. Advanced. |
-| `--fantasy-races` | Fantasy races | countries | on or off | on | About half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. The map itself does not change. |
+| `--fantasy-races` | Fantasy races | countries | on or off | on | About half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. With History makes the map on, the races have a hand in the history, dwarves holding their mountains and orcs overrunning their neighbours, and the world is generated again from its countries; with it off the map itself does not change. |
 | `--species-richness` | Kinds per place | countries | 0.5 to 4 | 2 | How many beasts, plants and monsters each sort of country has in a realm: at 1 two to four beasts, a plant or two and one to three monsters, at 2 twice that, at 4 four times. It changes only what lives on the map, and generates nothing again. |
 | `--monsters` | Monsters | countries | on or off | on | Puts dragons, trolls, krakens and the like among the beasts and plants, a few to each kind of country in each realm. Off leaves only the natural beasts, which stay as they are. |
 | `--edits` | Edits | countries | text | none | Written by the web app; `@file` reads it from a file. |
 | `--moons` | Moons | nature | 0 to 3, whole | 1 | Each raises tides; with none only the star does, and the year is counted in twelve parts. |
 | `--moon-month` | Month (days) | nature | 5 to 120 | 29.5 | How long the first moon takes to go round, in the planet's own days. A short month means a near moon and high tides; the calendar counts its months by it. |
 | `--history-centuries` | Centuries | history | 0 to 50, whole | 20 | How far back the history reaches, in half-century steps; 0 writes none. |
+| `--free-history` | History makes the map | history | on or off | on | The countries of today are the states the history ends with, on the land it left them: an old state may have swallowed its neighbours, an empire may still stand. Countries then sets about how many there are, not their seats. Off draws today's map first, as the Countries settings have it, and fits the history to end on it. |
 | `--disasters` | Disasters | history | 0 to 1 | 0.5 | How often eruptions, earthquakes, floods, storms, plagues and famines strike in the history. They fall where the land is dangerous, and a grave one can bring a state down or cost it land. |
 | `--history-turmoil` | Turmoil | history | 0 to 1 | 0.5 | How often states conquer each other, break apart and gather into empires; 0 only lets them grow. |
 | `--faith-count` | First faiths | faiths | 1 to 8, whole | 3 | The faiths preached at the dawn of the history; more begin later, and some break apart. |
