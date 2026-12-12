@@ -2,7 +2,7 @@
 // can be tested: an era as rows the map's names and rings can use, its
 // colours, the readout and the key, and the list for the timeline.
 
-import type { CityRow, CountryRow, HistoryData, Reign } from './api/client';
+import type { CityRow, CountryRow, HistoryData, LostTown, Reign } from './api/client';
 import { COUNTRY_UNCLAIMED, countryColor, formatPeople, listNames } from './countries';
 import type { TimelineEvent } from './ui/timeline';
 import { formatWhole } from './ui/probe';
@@ -56,6 +56,21 @@ export function eraRows(history: HistoryData, era: number): CountryRow[] {
  * that stood then and are gone today. None from a server that does not tell
  * the towns of the past.
  */
+/**
+ * Who held a town of the past in an era: the holder of its province, or for an
+ * outpost in the wild the holder of the march it stood in. 0 for no one, or
+ * where the server does not say who held what.
+ */
+export function lostHolder(history: HistoryData, era: number, town: LostTown): number {
+  const row = history.eras[era];
+  if (!row) return 0;
+  if (town.cause === 'march' && history.marches && row.marches) {
+    const m = history.marches.findIndex((march) => march.name === town.name);
+    if (m >= 0) return row.marches[m] ?? 0;
+  }
+  return row.owner?.[town.province] ?? 0;
+}
+
 export function eraTowns(history: HistoryData, era: number): CityRow[] {
   const row = history.eras[era];
   if (!row?.towns) return [];

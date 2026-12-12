@@ -146,10 +146,14 @@ func (s *Server) exportHexKey(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]keyRow, len(rows))
 	entries := make([]export.HexEntry, len(rows))
+	skies := lore.skies(len(rows), func(i int) (float64, float64) { return rows[i].Lon, rows[i].Lat })
 	t := table{append([]string{"hex", "col", "row", "lon", "lat", "terrain", "country", "river", "road", "settlement", "kind", "people", "sights", "ruin", "minority"}, tableColumns...)}
 	for i, h := range rows {
 		f := export.HexFacts{Hex: h.Hex, Terrain: h.Terrain, Water: strings.HasSuffix(h.Terrain, "sea") || h.Terrain == "Lake", Country: h.Country,
 			River: h.River > 0, Road: h.Road, Settlement: h.Settlement, Kind: h.Kind, Sights: h.Sights, Ruin: oneRuin(h.Ruin), Minority: h.Minority}
+		if skies != nil {
+			f.Weather = skies[i]
+		}
 		lore.fill(&f, h.Lon, h.Lat, hexKm)
 		out[i].HexRow = h
 		out[i].hexTables, entries[i] = lore.tablesOf(f)
@@ -225,7 +229,7 @@ func (s *Server) regionHexKey(w http.ResponseWriter, r *http.Request) {
 	if p, ok := s.regions.world(r.PathValue("id")); ok {
 		if e, found := s.runner.Cache().Get(s.runner.Pipeline().Keys(p)["countries"]); found {
 			if co, _ := e.Out.(*world.Countries); co != nil {
-				lore = s.loreOf(p, co)
+				lore = s.loreOf(withFantasy(p, r), co)
 			}
 		}
 	}
@@ -235,6 +239,7 @@ func (s *Server) regionHexKey(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]keyRow, len(rows))
 	entries := make([]export.HexEntry, len(rows))
+	skies := lore.skies(len(rows), func(i int) (float64, float64) { return rows[i].Lon, rows[i].Lat })
 	t := table{append([]string{"hex", "col", "row", "lon", "lat", "terrain", "relief", "fields", "country", "river_m3s", "road", "bridge", "settlement", "kind", "people", "sights", "ruin", "minority"}, tableColumns...)}
 	for i, h := range rows {
 		ground := h.Terrain
@@ -243,6 +248,9 @@ func (s *Server) regionHexKey(w http.ResponseWriter, r *http.Request) {
 		}
 		f := export.HexFacts{Hex: h.Hex, Terrain: ground, Water: h.Terrain == "Sea" || h.Terrain == "Lake", Country: h.Country,
 			River: h.River > 0, Road: h.Road != "", Bridge: h.Bridge, Settlement: h.Settlement, Kind: h.Kind, Sights: h.Sights, Ruin: h.Ruin, Minority: h.Minority}
+		if skies != nil {
+			f.Weather = skies[i]
+		}
 		if lore != nil {
 			lore.fill(&f, h.Lon, h.Lat, km)
 			out[i].hexTables, entries[i] = lore.tablesOf(f)

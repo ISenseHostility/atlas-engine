@@ -873,6 +873,11 @@ input[type='range']::-moz-range-thumb {
   filter: drop-shadow(0 0 2px #05080d);
 }
 
+/* A moon in the planet's shadow goes a dull red. */
+.moon-mark-dark .moon-lit {
+  fill: #a8482c;
+}
+
 /* The tides at a country's harbours, on its card. */
 .card-tide + .card-tide {
   margin-top: 10px;
@@ -917,6 +922,34 @@ input[type='range']::-moz-range-thumb {
   cursor: pointer;
 }
 
+.clock-eclipse {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.clock-eclipse[hidden] {
+  display: none;
+}
+
+.clock-eclipse svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* An eclipse is under way at the clock's time. */
+.clock-eclipse.on {
+  color: var(--amber);
+}
+
+.clock-eclipse:hover,
 .clock-play:hover,
 .clock-free:hover {
   color: var(--ink);
@@ -1268,7 +1301,8 @@ input[type='range']::-moz-range-thumb {
   --dot: #5fc0b8;
 }
 
-.events li[data-kind='mine'] {
+.events li[data-kind='mine'],
+.events li[data-kind='leave'] {
   --dot: #b89a6a;
 }
 
@@ -3925,4 +3959,66 @@ input[type='range']::-moz-range-thumb {
   margin: 0;
   font-size: 13px;
   color: var(--ink-soft);
+}
+
+/* The week's weather in the readout, over the year's climate. */
+#probe .probe-forecast + .probe-chart {
+  margin-top: 8px;
+}
+
+/* A measured journey day by day: a line a day, a dot for its sky. */
+.ruler-log {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.ruler-log summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+}
+
+.ruler-log ol {
+  max-height: 220px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-log li {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+  line-height: 1.35;
+}
+
+.ruler-log li i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ruler-log .ruler-log-gap {
+  color: var(--ink-soft);
+}
+
+/* The beasts and plants on a country's card: a name tells more when pointed at. */
+.card-wildlife {
+  margin: 12px 0 0;
+}
+
+.card-wildlife h3 {
+  margin-bottom: 4px;
+}
+
+.card-kind {
+  cursor: help;
+  border-bottom: 1px dotted var(--ink-soft);
+}
+
+.card-kind-danger {
+  border-bottom-color: var(--amber);
 }

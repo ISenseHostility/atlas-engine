@@ -10,10 +10,10 @@ import (
 	"planet/internal/rng"
 )
 
-// A town plan is the last step of the zoom: the streets of one town of a
-// region, a few hundred metres to a few km across. A region's raster is
-// about a km a pixel, so the plan is not read off it: it is laid out from
-// what the region knows of the town. How many people live there sets its
+// A town plan is the last step of the zoom: the streets of one town, a few
+// hundred metres to a few km across. A region's raster is about a km a
+// pixel, so the plan is not read off it: it is laid out from what the world
+// knows of the town, and is the same whatever region the town is opened in. How many people live there sets its
 // size and its blocks, the sea or lake beside it gives it a quay and piers,
 // the river through it its banks and bridges, the roads of the world its
 // main streets and gates, the higher ground its castle, and its wealth its
@@ -253,7 +253,7 @@ func compass(d vec) string {
 	return names[((int(math.Round(a/(math.Pi/4)))%8)+8)%8]
 }
 
-// setting is what the region knows of a town's ground.
+// setting is the ground of a town, as the world's grid has it (ground.go).
 type setting struct {
 	water    string // "sea" or "lake", "" for none near
 	toWater  vec    // unit, toward the water
@@ -265,121 +265,6 @@ type setting struct {
 	hasRoads bool
 }
 
-// settingOf reads the ground of a town off the region's raster.
-func (r *Region) settingOf(t Town) setting {
-	var s setting
-	wd := r.Size
-	cx, cy := int(t.X), int(t.Y)
-	at := func(x, y int) int { return max(0, min(wd-1, y))*wd + max(0, min(wd-1, x)) }
-	// Water: the nearest sea or lake, and the way to it.
-	look := 2.2
-	if t.Port {
-		look = 6
-	}
-	near, kind := math.Inf(1), ""
-	for dy := -6; dy <= 6; dy++ {
-		for dx := -6; dx <= 6; dx++ {
-			x, y := cx+dx, cy+dy
-			if x < 0 || y < 0 || x >= wd || y >= wd {
-				continue
-			}
-			i := y*wd + x
-			if d := math.Hypot(float64(dx), float64(dy)); (r.Ocean[i] == 1 || r.Lake[i] == 1) && d < near {
-				near, kind = d, "sea"
-				if r.Ocean[i] == 0 {
-					kind = "lake"
-				}
-			}
-		}
-	}
-	if near <= look {
-		var sum vec
-		for dy := -7; dy <= 7; dy++ {
-			for dx := -7; dx <= 7; dx++ {
-				x, y := cx+dx, cy+dy
-				if x < 0 || y < 0 || x >= wd || y >= wd {
-					continue
-				}
-				d := math.Hypot(float64(dx), float64(dy))
-				if i := y*wd + x; (r.Ocean[i] == 1 || r.Lake[i] == 1) && d <= near+1.6 && d > 0 {
-					sum = sum.add(vec{float64(dx) / d, float64(dy) / d})
-				}
-			}
-		}
-		if sum.len() > 1e-6 {
-			s.water, s.toWater = kind, sum.unit()
-		}
-	}
-	if s.water == "" && t.Port {
-		// A port's harbour is on the water, however far the raster puts the
-		// town from it: toward the nearest water of the region.
-		far := math.Inf(1)
-		for y := 0; y < wd; y += 2 {
-			for x := 0; x < wd; x += 2 {
-				i := y*wd + x
-				if d := math.Hypot(float64(x-cx), float64(y-cy)); (r.Ocean[i] == 1 || r.Lake[i] == 1) && d < far && d > 0 {
-					far = d
-					s.toWater = vec{float64(x-cx) / d, float64(y-cy) / d}
-					s.water = "sea"
-					if r.Ocean[i] == 0 {
-						s.water = "lake"
-					}
-				}
-			}
-		}
-	}
-	// The river: the nearest stretch of one that passes the town.
-	best := 1.8
-	p := vec{t.X, t.Y}
-	for _, rv := range r.Rivers {
-		for k := 1; k < len(rv.Points); k++ {
-			a, b := vec{float64(rv.Points[k-1][0]), float64(rv.Points[k-1][1])}, vec{float64(rv.Points[k][0]), float64(rv.Points[k][1])}
-			e := b.sub(a)
-			l2 := e.dot(e)
-			if l2 < 1e-9 {
-				continue
-			}
-			u := math.Max(0, math.Min(1, p.sub(a).dot(e)/l2))
-			if d := p.sub(a.add(e.mul(u))).len(); d < best {
-				best = d
-				s.river, s.along = true, e.unit()
-				s.flow = math.Max(float64(rv.Points[k-1][2]), float64(rv.Points[k][2]))
-				if rv.Points[k][2] < rv.Points[k-1][2] {
-					s.along = s.along.mul(-1)
-				}
-			}
-		}
-	}
-	// The higher ground.
-	g := vec{float64(r.Height[at(cx+2, cy)] - r.Height[at(cx-2, cy)]), float64(r.Height[at(cx, cy+2)] - r.Height[at(cx, cy-2)])}
-	if g.len() > 8 {
-		s.uphill = g.unit()
-	}
-	// The roads of the world that leave the town.
-	for _, line := range r.Roads {
-		hit, d0 := -1, 2.5
-		for k, q := range line {
-			if d := math.Hypot(float64(q[0])-t.X, float64(q[1])-t.Y); d < d0 {
-				hit, d0 = k, d
-			}
-		}
-		if hit < 0 {
-			continue
-		}
-		for _, step := range []int{1, -1} {
-			for k := hit + step; k >= 0 && k < len(line); k += step {
-				d := vec{float64(line[k][0]) - t.X, float64(line[k][1]) - t.Y}
-				if d.len() >= 5 || ((k == 0 || k == len(line)-1) && d.len() >= 2) {
-					s.roads = append(s.roads, d.unit())
-					break
-				}
-			}
-		}
-	}
-	s.hasRoads = len(s.roads) > 0
-	return s
-}
-
 // Plan lays out the streets of town n of the region.
 func (r *Region) Plan(n int) (*Plan, bool) {
 	if n < 0 || n >= len(r.Towns) {
@@ -389,9 +274,10 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 	if !r.Inside(t.X, t.Y) {
 		return nil, false
 	}
-	lon, lat := r.LonLat(t.X, t.Y)
-	rnd := rand.New(rand.NewPCG(uint64(rng.Derive(r.seed, "town-plan")), uint64(placeID(lon, lat))))
-	s := r.settingOf(t)
+	// Drawn from the world's seed and the town itself, and laid out on the
+	// ground the world has there: the same plan in every region.
+	rnd := rand.New(rand.NewPCG(uint64(rng.Derive(r.seed, "town-plan")), uint64(t.Site)+1))
+	s := t.ground
 	wealth := t.Wealth
 	if wealth <= 0 {
 		wealth = 100
@@ -763,7 +649,7 @@ func (r *Region) Plan(n int) (*Plan, bool) {
 	}
 	if qc, share := r.quarterOf(t); qc > 0 && len(blocks) >= 8 {
 		// Its own stream of numbers, so a town without one is laid out as before.
-		qr := rand.New(rand.NewPCG(uint64(rng.Derive(r.seed, "town-quarter")), uint64(placeID(lon, lat))))
+		qr := rand.New(rand.NewPCG(uint64(rng.Derive(r.seed, "town-quarter")), uint64(t.Site)+1))
 		dir := polar(2 * math.Pi * qr.Float64())
 		for try := 0; try < 12 && ((castle && dir.dot(keepDir) > 0.3) || (sea && dir.dot(seaN) > 0.4)); try++ {
 			dir = polar(2 * math.Pi * qr.Float64())
@@ -998,7 +884,7 @@ func joinAnd(parts []string) string {
 }
 
 // quarterOf is the people who keep a quarter of their own in a town: one
-// whose land begins within a short ride of it, or, in a capital, a port or
+// whose land begins within a short ride of it on the world's map, or, in a capital, a port or
 // a town of some size, the largest other people of its country. It answers
 // with their culture, 0 for none, and the share of the town's blocks that
 // are theirs.
@@ -1007,35 +893,8 @@ func (r *Region) quarterOf(t Town) (int, float64) {
 	if c == nil || ch == nil || t.culture < 1 || t.culture > len(c.Cultures) {
 		return 0, 0
 	}
-	if r.Culture != nil {
-		wd := r.Size
-		rad := max(3, min(30, int(math.Round(40/r.KmPerPixel))))
-		step := max(1, rad/10)
-		count := map[int]int{}
-		all := 0
-		for dy := -rad; dy <= rad; dy += step {
-			for dx := -rad; dx <= rad; dx += step {
-				x, y := int(t.X)+dx, int(t.Y)+dy
-				if x < 0 || y < 0 || x >= wd || y >= wd || dx*dx+dy*dy > rad*rad {
-					continue
-				}
-				if u := int(r.Culture[y*wd+x]); u >= 1 && u <= len(c.Cultures) {
-					all++
-					if u != t.culture {
-						count[u]++
-					}
-				}
-			}
-		}
-		best, most := 0, 0
-		for u, n := range count {
-			if n > most || (n == most && u < best) {
-				best, most = u, n
-			}
-		}
-		if all > 0 && float64(most) >= 0.12*float64(all) {
-			return best, clamp(0.6*float64(most)/float64(all), 0.08, 0.3)
-		}
+	if t.strangers > 0 && t.strangerShare >= 0.12 {
+		return t.strangers, clamp(0.6*t.strangerShare, 0.08, 0.3)
 	}
 	if (t.Capital || t.Port || t.Population >= 5000) && t.country >= 1 && t.country <= len(ch.Tongues.Countries) {
 		for _, l := range ch.Tongues.Countries[t.country-1].Languages {

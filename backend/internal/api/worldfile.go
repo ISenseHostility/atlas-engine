@@ -255,6 +255,11 @@ func historyText(seed string, co *world.Countries, hi *world.History, fa *world.
 					what = t.What
 				}
 				line += "left when its " + what + " gave out"
+			case world.LostMarch:
+				line += "an outpost in the wild, left"
+				if of := polity(t.Of); of != "" {
+					line += " when " + of + " gave the land up"
+				}
 			default:
 				line += "left as its people drifted away"
 			}

@@ -32,7 +32,7 @@ func (Stage) Name() string { return "chronicle" }
 
 // Version also seeds the stage's random stream: bumping it rewrites every
 // chronicle.
-func (Stage) Version() int        { return 2 }
+func (Stage) Version() int        { return 3 }
 func (Stage) Deps() []string      { return []string{"countries", "nature", "trade1", "history", "faiths"} }
 func (Stage) ParamKeys() []string { return nil }
 
@@ -584,6 +584,9 @@ func (w *writer) lostTowns() {
 			note = fmt.Sprintf("%s and sacked %s, when %s took the land from %s.", stood, about(left), w.ref(t.By), w.ref(t.Of))
 		case world.LostDisaster:
 			note = fmt.Sprintf("%s and destroyed %s.", stood, about(left))
+		case world.LostMarch:
+			note = fmt.Sprintf("An outpost of some %s people in the wild beyond %s, held from %s and empty since %s, when %s gave the march up.",
+				whole(int(t.Peak)), near, about(w.yearsAgo(t.From)), about(left), w.ref(t.Of))
 		case world.LostMine:
 			kind = world.RuinMine
 			note = fmt.Sprintf("A mining town of some %s people near %s, founded %s for its %s and left %s, when the seams gave out.",

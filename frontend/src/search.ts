@@ -58,7 +58,7 @@ export const SIGHT_WORD: Record<SightKind, string> = {
 /** Where each kind stands among equally good matches. */
 const RANK = { country: 0, continent: 1, ocean: 1, sea: 2, range: 2, desert: 2, river: 2, lake: 3, island: 3, capital: 4, culture: 5, ruler: 5, house: 5, sight: 6, deposit: 7, city: 8, lost: 8, peak: 9, pastRuler: 10 };
 
-const LOST_CAUSE: Record<string, string> = { dwindled: 'it dwindled away', war: 'lost in a war', disaster: 'left after a disaster', mine: 'its mine ran out' };
+const LOST_CAUSE: Record<string, string> = { dwindled: 'it dwindled away', war: 'lost in a war', disaster: 'left after a disaster', mine: 'its mine ran out', march: 'an outpost given up to the wild' };
 
 /**
  * What the history adds to the names: who rules each country today and the

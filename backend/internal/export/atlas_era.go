@@ -69,13 +69,13 @@ func EraCountries(co *world.Countries, h *world.History, e int) (*world.Countrie
 	}
 	out.Country = make([]uint8, len(h.Province))
 	for i, p := range h.Province {
-		switch {
+		switch id := row[h.Holder(e, i)]; {
 		case p == world.ProvinceWater:
 			out.Country[i] = world.CountryWater
-		case p < 0 || owner(int(p)) == 0:
+		case id == 0:
 			out.Country[i] = world.CountryUnclaimed
 		default:
-			out.Country[i] = uint8(owner(int(p)))
+			out.Country[i] = uint8(id)
 		}
 	}
 	// The towns that stood: each province's own once it is founded, where a

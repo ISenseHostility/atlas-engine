@@ -4,6 +4,7 @@
 import { metresText } from './units';
 import type { Calendar } from './api/client';
 import { listNames } from './countries';
+import { eclipsesAYear } from './eclipses';
 
 /** Earth's tides beside its Moon's alone: the Moon and the Sun together. */
 export const EARTH_TIDE = 1.46;
@@ -34,6 +35,11 @@ export function calendarLines(c: Calendar): string[] {
   const over = c.oddDays >= 0.5 ? ` and ${trimNumber(c.oddDays, 0)} ${Math.round(c.oddDays) === 1 ? 'day' : 'days'} over` : '';
   lines.push(`${c.months} ${c.months === 1 ? 'month' : 'months'} of ${trimNumber(c.monthDays)} days${over}`);
   lines.push(`Tides ${tideWord(c.tide)}: ${trimNumber(c.tide / EARTH_TIDE, 1)}× Earth’s`);
+  if (c.moons.length > 0) {
+    const rate = eclipsesAYear(c);
+    const count = (v: number) => trimNumber(v, v >= 10 ? 0 : 1);
+    lines.push(`Eclipses: about ${count(rate.star)} of the star and ${count(rate.moon)} of the ${c.moons.length === 1 ? 'moon' : 'moons'} a year`);
+  }
   return lines;
 }
 

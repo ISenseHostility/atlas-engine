@@ -134,6 +134,17 @@ type Params struct {
 	// faiths
 	FaithCount int `json:"faithCount"`
 
+	// Monsters puts the things out of tales among the beasts and plants,
+	// and FantasyRaces makes some of the peoples something other than human
+	// (1 for each, 0 for a world without). No stage reads either: the beasts
+	// and the peoples are read off the finished world when asked for.
+	Monsters     int `json:"monsters"`
+	FantasyRaces int `json:"fantasyRaces"`
+	// SpeciesRichness is how many kinds of beast, plant and monster each
+	// sort of country has in a realm: 1 is two to four beasts, a plant or
+	// two and one to three monsters, 2 twice that. No stage reads it either.
+	SpeciesRichness float64 `json:"speciesRichness"`
+
 	// Notes holds the pins stuck on the planet by hand, as canonical JSON
 	// (see notes.go). No stage reads it.
 	Notes string `json:"notes"`
@@ -260,6 +271,9 @@ var specs = []ParamSpec{
 	{Key: "wastelandBarrier", Label: "Poor land barrier", Stage: "countries", Kind: "number", Min: 0, Max: 5, Step: 0.1, Default: 1.0, Advanced: true, Hint: "how strongly land with a low habitability score stops a country growing"},
 	{Key: "riverTravel", Label: "Travel along rivers", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "how much more easily a country spreads up and down a river than over open ground"},
 	{Key: "heartlandAdvantage", Label: "Heartland advantage", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "the head start a capital gets from rich land around it; 0 treats every capital alike"},
+	{Key: "fantasyRaces", Label: "Fantasy races", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "about half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. The map itself does not change"},
+	{Key: "speciesRichness", Label: "Kinds per place", Stage: "countries", Kind: "number", Min: 0.5, Max: 4, Step: 0.5, Default: 2, Hint: "how many beasts, plants and monsters each sort of country has in a realm: at 1 two to four beasts, a plant or two and one to three monsters, at 2 twice that, at 4 four times. It changes only what lives on the map, and generates nothing again"},
+	{Key: "monsters", Label: "Monsters", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "puts dragons, trolls, krakens and the like among the beasts and plants, a few to each kind of country in each realm. Off leaves only the natural beasts, which stay as they are"},
 	{Key: "edits", Label: "Edits", Stage: "countries", Kind: "text", Default: "", Hidden: true},
 	// The pins and notes stuck on the planet: saved with the recipe, read by no stage.
 	{Key: "notes", Label: "Notes", Stage: "notes", Kind: "text", Default: "", Hidden: true},

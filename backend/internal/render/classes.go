@@ -29,3 +29,16 @@ func Classes(level int, class []uint8, palette color.Palette, width int) ([]byte
 	gray := raster(category("classes", level, class), width).(*image.Gray)
 	return encode(&image.Paletted{Pix: gray.Pix, Stride: gray.Stride, Rect: gray.Rect, Palette: palette})
 }
+
+// Category draws a class to every cell as a layer the page colours itself:
+// a greyscale PNG whose pixels are the class ids, width pixels wide and
+// half as high.
+func Category(level int, class []uint8, width int) ([]byte, error) {
+	if err := checkSize(width); err != nil {
+		return nil, err
+	}
+	if len(class) != grid.CellCount(level) {
+		return nil, fmt.Errorf("a class to every cell is needed")
+	}
+	return encode(raster(category("classes", level, class), width))
+}

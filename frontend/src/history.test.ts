@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryData } from './api/client';
 import { COUNTRY_UNCLAIMED, countryColor } from './countries';
-import { eraAt, eraLayer, eraLegend, eraPalette, eraReadout, eraRows, byHouse, eraTownCount, eraTowns, lifespan, ordinal, reignLine, rulerRow, pastEras, presentPalette, timelineEras } from './history';
+import { eraAt, eraLayer, eraLegend, eraPalette, eraReadout, eraRows, byHouse, eraTownCount, eraTowns, lifespan, lostHolder, ordinal, reignLine, rulerRow, pastEras, presentPalette, timelineEras } from './history';
 import { historyTicks, yearsAgo } from './ui/timeline';
 
 /** Two countries today, Ostra (1) and Velm (2); a hundred years ago the Empire of Kor (3) held both. */
@@ -117,6 +117,23 @@ describe('the towns of an era', () => {
     expect(eraTowns(PEOPLED, 2)).toEqual([]);
     expect(eraTownCount(PEOPLED, 0)).toBe(2);
     expect(eraTownCount(PEOPLED, 1)).toBe(3);
+  });
+
+  it('ties a lost town to whoever held it: its province, or the march an outpost stood in', () => {
+    const [kor] = PEOPLED.lost!;
+    const owners = PEOPLED.eras.map((e) => e.owner?.[0] ?? 0);
+    expect([0, 1, 2].map((e) => lostHolder(PEOPLED, e, kor))).toEqual(owners);
+    // An outpost in the wild: the province it is told with is held by one state, the march by another.
+    const outpost = { name: 'Fesur', lon: 30, lat: 40, province: 0, from: 1, to: 1, peak: 200, cause: 'march', of: 7 };
+    const wild: HistoryData = {
+      ...PEOPLED,
+      marches: [{ name: 'Fesur', lon: 30, lat: 40, culture: 1, areaKm2: 5000, from: 1, to: 1 }],
+      eras: PEOPLED.eras.map((e, k) => ({ ...e, marches: [k === 1 ? 7 : 0] })),
+    };
+    expect([0, 1, 2].map((e) => lostHolder(wild, e, outpost))).toEqual([0, 7, 0]);
+    // A server that lists no marches: the province's holder stands in.
+    expect(lostHolder(PEOPLED, 1, outpost)).toBe(owners[1]);
+    expect(lostHolder(PEOPLED, 9, outpost)).toBe(0);
   });
 
   it('gives a seat its size then, and counts the people of the time', () => {

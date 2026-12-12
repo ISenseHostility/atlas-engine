@@ -1,16 +1,19 @@
-// Package history is stage 14: how the present countries came to be. It
-// works backwards from the finished map, so that whatever happens on the way
-// the story ends exactly on it. Going back one era at a time it undoes what
-// happened in that era: land settled last falls back to no one, a state that
-// broke away rejoins the one it left, a conquered state rises again out of its
-// conqueror, and a group of neighbours turns back into the empire that once
-// held them all. Read forwards, that is a history of states rising in the
-// cradles of the cultures, spreading over the land, conquering, splitting and
-// gathering into empires that fall apart again.
+// Package history is stage 14: how the present countries came to be. It is
+// played forward. The first states rise in the cradles of the cultures and
+// spread over the land as it is settled; they conquer each other, break
+// apart, gather into empires that fall again, fight over what lies in the
+// ground and push into the wild beyond today's borders. What happens is not
+// decided by the map of today, but where it ends is: every piece of land has
+// an era in which it passes for good to the country that holds it now, and
+// until that era anyone may hold it. So a country of today may rise late out
+// of an empire, hold land that is another's now, or lose its own for a
+// while, and the last era is still exactly the map the countries stage drew.
 //
 // The unit of land is the province: a town and the land of its country
 // nearest to it. Provinces never split, so every border of the past runs
-// along a border of today or between two towns of one country.
+// along a border of today or between two towns of one country. Beside them
+// are the marches: stretches of land no country holds today, at the edge of
+// the wild, which a state of the past may hold for a while and give up.
 package history
 
 import (
@@ -18,7 +21,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"sort"
-	"strings"
 
 	"planet/internal/geo"
 	"planet/internal/grid"
@@ -33,7 +35,7 @@ func (Stage) Name() string { return "history" }
 
 // Version also seeds the stage's random stream: bumping it rewrites every
 // history.
-func (Stage) Version() int        { return 2 }
+func (Stage) Version() int        { return 3 }
 func (Stage) Deps() []string      { return []string{"countries", "resources", "nature", "trade1"} }
 func (Stage) ParamKeys() []string { return []string{"historyCenturies", "historyTurmoil", "disasters"} }
 
@@ -54,29 +56,46 @@ func (Stage) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Params, r *
 	return h, nil
 }
 
-// How often, per era and at full turmoil, each kind of change is undone.
+// How often, per era and at full turmoil, each kind of change comes about.
 const (
-	// Chance that one empire is rebuilt out of neighbours that are its pieces today.
-	empireChance = 0.4
-	// Per state: chance that a state it conquered rises out of it again,
-	// reached in full by a state of conquestFull provinces.
-	conquestChance = 0.24
-	conquestFull   = 6.0
-	// Per state: chance that it rejoins a neighbour it broke away from.
-	splitChance = 0.13
+	// Chance that an empire is founded somewhere: a state brings two to
+	// four of its neighbours under it.
+	empireChance = 0.45
+	// Per empire: chance that it falls apart, twice that for one holding
+	// empireShare of the land. A state that is no empire falls apart only
+	// when it has grown large, half as often at bigShare.
+	breakupChance = 0.14
+	// Per state: chance that it conquers a weaker neighbour, reached in
+	// full by a state of conquestFull provinces.
+	conquestChance = 0.2
+	conquestFull   = 5.0
+	// Per state of three provinces or more: chance that a far part of it
+	// breaks away, more often the larger it is.
+	splitChance = 0.09
+	// Chance that newly settled land with a state beside it founds a state
+	// of its own instead of joining that one.
+	riseChance = 0.22
+	// Per march: chance that the state beside it pushes into it.
+	marchChance = 0.07
 	// Share of the history over which the land fills up; the rest has no
 	// unclaimed land left that will ever be claimed.
 	settleShare = 0.6
 	// The most states one era holds: their ids fit a byte with water and
 	// unclaimed land.
 	maxStates = 250
-	// Shares of all the land: a state past bigShare is broken up the more
-	// often the larger it is; no empire is rebuilt larger than empireShare,
-	// and no state that broke away rejoins one if together they hold more than
-	// maxShare.
+	// Shares of all the land: a state past bigShare breaks up the more
+	// often the larger it is; no empire is founded larger than empireShare,
+	// and no state grows past maxShare by conquest.
 	bigShare    = 0.06
 	empireShare = 0.22
 	maxShare    = 0.25
+
+	// The marches: how far into the wild beyond the countries of today a
+	// state of the past may reach, km, the most marches a world has, and
+	// the stream their names are drawn from.
+	marchReachKm = 400.0
+	maxMarches   = 60
+	streamMarch  = 46
 )
 
 // writer holds the history while it is written.
@@ -87,14 +106,41 @@ type writer struct {
 	names *countries.StateNamer
 	h     *world.History
 
-	adj [][]int32 // provinces next to each province, over land or along a sea lane
-	// The seat of each polity (by id), a province: capital as of the era
-	// being worked out, lastSeat as of its last era. -1 for id 0.
-	capital, lastSeat []int
-	owner             []int // polity id per province in the era being worked out
-	// Once the eras are written: the seat of each polity in each era, and
-	// per province the size of the state seated there (0 for none, negative
-	// for an empire).
+	// The land that passes from state to state: the provinces, then the
+	// marches. n is the number of provinces, and every list below runs over
+	// both.
+	n        int
+	cell     []int32 // the town, or where the outpost of a march stood
+	label    []string
+	area     []float64 // km²
+	folk     []float64 // living there today
+	culture  []int
+	lon, lat []float64
+	adj      [][]int32 // the land next to each, over land or along a sea lane
+	// reach is how far each lies from the cradles as settlement travels, and
+	// open the era from which a state may hold it.
+	reach []float64
+	open  []int
+	// dest is the country a province ends in, 0 for a march. lock is the era
+	// in which a province passes to that country for good, and for a march
+	// the era it is given up; locked says that era has come, and spent that
+	// a march has had its time.
+	dest, lock    []int
+	locked, spent []bool
+	owner         []int   // who holds what in the era being worked out
+	start         []int   // who held it when that era began
+	hist          [][]int // and in every era before it
+	// By polity id: home is the capital of today of a country, -1 for a
+	// state of the past; capital the seat as of the era being worked out,
+	// -1 for a country that has not risen; born the era it began in.
+	home, capital, born []int
+	now                 int // the era being worked out
+	// due is the era laid down for each country of today to rise in, by
+	// id, and early how many eras before it the country may rise.
+	due   []int
+	early int
+	// The seat of each polity in each era, and per province the size of the
+	// state seated there (0 for none, negative for an empire).
 	seatOf  []map[int]int
 	court   [][]int
 	turmoil float64
@@ -106,42 +152,33 @@ type writer struct {
 	// How often calamity strikes, 0…1, and the stream it is drawn from.
 	disasterRate float64
 	dr           *rand.Rand
-	// The stream the wars over deposits and the colonies are drawn from.
-	tradeR *rand.Rand
-	// site is the route finder's site of each province's town, wealth the
-	// wealth index of the country each province lies in today (100 where
-	// it is not known), deposit the richest named deposit in each province
-	// (an index into the countries' deposits, -1 for none) and port
-	// whether its town has a harbour.
+	// The streams the wars over deposits and the plan of the ending are
+	// drawn from.
+	tradeR, planR *rand.Rand
+	// By province: site is the route finder's site of its town, wealth the
+	// wealth index of the country it lies in today (100 where it is not
+	// known), deposit the richest named deposit in it (an index into the
+	// countries' deposits, -1 for none) and port whether its town has a
+	// harbour.
 	site    []int
 	wealth  []float64
 	deposit []int
 	port    []bool
 	risk    map[string][]float64
-	land    float64 // kmÂ² of all provinces
+	land    float64 // km² of all provinces
+	// By march: the people living on it today, and once the marches no
+	// state ever held are dropped, the place of each that is kept.
+	marchFolk []float64
+	marchNode []int
 }
 
-// share is the part of all the land that provinces cover.
-func (w *writer) share(provs []int) float64 {
+// share is the part of all the provinces' land that some land covers.
+func (w *writer) share(nodes []int) float64 {
 	a := 0.0
-	for _, k := range provs {
-		a += w.h.Provinces[k].AreaKm2
+	for _, k := range nodes {
+		a += w.area[k]
 	}
 	return a / math.Max(w.land, 1)
-}
-
-// ref is how a sentence names a polity: "Velmora", or "the Empire of Senar".
-func (w *writer) ref(id int) string {
-	if w.h.Polities[id-1].Empire {
-		return "the " + w.name(id)
-	}
-	return w.name(id)
-}
-
-// Ref is ref at the start of a sentence.
-func (w *writer) Ref(id int) string {
-	s := w.ref(id)
-	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // World is what the history is written from: the map of today, and what
@@ -171,45 +208,26 @@ func Write(co *world.Countries, eras int, turmoil float64, r *rand.Rand) *world.
 
 // WriteWorld writes a history on a finished world.
 func WriteWorld(in World, opt Options, r *rand.Rand) *world.History {
-	co, eras, turmoil := in.Countries, opt.Eras, opt.Turmoil
-	w := &writer{co: co, g: grid.Get(co.Level), r: r, turmoil: turmoil, na: in.Nature, tr: in.Trade, res: in.Resources,
+	co, eras := in.Countries, opt.Eras
+	w := &writer{co: co, g: grid.Get(co.Level), r: r, turmoil: opt.Turmoil, na: in.Nature, tr: in.Trade, res: in.Resources,
 		h: &world.History{Level: co.Level, StepYears: StepYears, Disasters: []world.Disaster{}}}
 	base := r.Uint64()
 	w.names = countries.NewStateNamer(co, base)
-	// What is added to the political history draws from streams of its own,
-	// so it leaves the states and their wars as they were.
+	// What is added to the political history draws from streams of its own.
 	stream := func(n uint64) *rand.Rand { return rand.New(rand.NewPCG(base, n)) }
-	w.dr, w.tradeR = stream(12), stream(13)
+	w.dr, w.tradeR, w.planR = stream(12), stream(13), stream(15)
 	if in.Nature != nil && in.Trade != nil {
 		w.disasterRate = opt.Disasters
 	}
 	w.provinces()
+	if eras > 0 && opt.Turmoil > 0 {
+		w.marchland()
+	}
+	w.links()
 	w.settle(eras)
 	w.present()
-	w.h.Eras = make([]world.Era, eras+1)
-	w.h.Eras[eras] = world.Era{Owner: append([]int(nil), w.owner...)}
-	for _, p := range w.h.Provinces {
-		w.land += p.AreaKm2
-	}
 	w.ground()
-	for t := eras; t >= 1; t-- {
-		var events []world.Event
-		before := w.components()
-		events = append(events, w.retreat(t)...)
-		touched := map[int]bool{}
-		events = append(events, w.disunite(t, before, touched)...)
-		struck := len(w.h.Disasters)
-		events = append(events, w.calamities(t, touched)...)
-		events = append(events, w.undo(t, touched)...)
-		events = append(events, w.commerce(t, touched)...)
-		// Whom a disaster struck is who held the town before the era's changes.
-		for i := struck; i < len(w.h.Disasters); i++ {
-			w.h.Disasters[i].Polity = w.owner[w.h.Disasters[i].Province]
-		}
-		w.h.Eras[t].Events = order(events)
-		w.h.Eras[t-1] = world.Era{Owner: append([]int(nil), w.owner...)}
-	}
-	// Drawn from the present back: told from the oldest on.
+	w.run(eras)
 	sort.SliceStable(w.h.Disasters, func(a, b int) bool { return w.h.Disasters[a].YearsAgo > w.h.Disasters[b].YearsAgo })
 	for e := range w.h.Eras {
 		w.h.Eras[e].YearsAgo = (eras - e) * StepYears
@@ -217,6 +235,7 @@ func WriteWorld(in World, opt Options, r *rand.Rand) *world.History {
 	if eras > 0 {
 		w.h.Eras[0].Events = w.dawn()
 	}
+	w.tenures()
 	w.lifetimes()
 	w.colour()
 	w.seats()
@@ -227,8 +246,6 @@ func WriteWorld(in World, opt Options, r *rand.Rand) *world.History {
 	w.count()
 	return w.h
 }
-
-func (w *writer) km(a, b int32) float64 { return geo.Dist(w.g.Pos[a], w.g.Pos[b]) * w.co.RadiusKm }
 
 // provinces splits the land of every country among its towns: each cell goes
 // to the nearest town of its own country.
@@ -287,10 +304,166 @@ func (w *writer) provinces() {
 	for k := range h.Provinces {
 		h.Provinces[k].AreaKm2 = math.Round(h.Provinces[k].AreaKm2)
 		h.Provinces[k].People = math.Round(h.Provinces[k].People)
+		w.land += h.Provinces[k].AreaKm2
 	}
+}
 
+// marchland cuts the edge of the wild into marches: the land no country
+// holds today that people can live on, within reach of the countries. Each
+// is about as large as a province and has the spot the most can live on as
+// its outpost.
+func (w *writer) marchland() {
+	co, g, h := w.co, w.g, w.h
 	n := len(h.Provinces)
-	seen := make([]map[int32]bool, n)
+	if n == 0 || len(co.Density) != g.N {
+		return
+	}
+	wild := func(i int32) bool { return co.Country[i] == world.CountryUnclaimed && co.Density[i] > 0 }
+	cellKm := co.RadiusKm * math.Sqrt(4*math.Pi/float64(g.N))
+	hops := min(12, max(2, int(math.Round(marchReachKm/cellKm))))
+	in := make([]bool, g.N)
+	var ring, next, cells []int32
+	for i := 0; i < g.N; i++ {
+		if h.Province[i] < 0 {
+			continue
+		}
+		for _, j := range g.Neighbors(i) {
+			if !in[j] && wild(j) {
+				in[j] = true
+				ring = append(ring, j)
+			}
+		}
+	}
+	for d := 1; len(ring) > 0; d++ {
+		cells = append(cells, ring...)
+		next = next[:0]
+		if d < hops {
+			for _, i := range ring {
+				for _, j := range g.Neighbors(int(i)) {
+					if !in[j] && wild(j) {
+						in[j] = true
+						next = append(next, j)
+					}
+				}
+			}
+		}
+		ring, next = next, ring
+	}
+	if len(cells) == 0 {
+		return
+	}
+	sizes := make([]float64, n)
+	for k, p := range h.Provinces {
+		sizes[k] = p.AreaKm2
+	}
+	sort.Float64s(sizes)
+	typical := sizes[n/2]
+	// The outposts: the best ground first, none close to another.
+	sort.Slice(cells, func(a, b int) bool {
+		if da, db := co.Density[cells[a]], co.Density[cells[b]]; da != db {
+			return da > db
+		}
+		return cells[a] < cells[b]
+	})
+	near := math.Cos(1.5 * math.Sqrt(typical/math.Pi) / co.RadiusKm)
+	var seeds []int32
+	for _, c := range cells {
+		if len(seeds) >= maxMarches {
+			break
+		}
+		free := true
+		for _, s := range seeds {
+			if g.Pos[c].Dot(g.Pos[s]) > near {
+				free = false
+				break
+			}
+		}
+		if free {
+			seeds = append(seeds, c)
+		}
+	}
+	// Each takes the land nearest it over the wild.
+	march := make([]int32, g.N)
+	for i := range march {
+		march[i] = -1
+	}
+	queue := append([]int32(nil), seeds...)
+	for j, s := range seeds {
+		march[s] = int32(j)
+	}
+	for i := 0; i < len(queue); i++ {
+		c := queue[i]
+		for _, j := range g.Neighbors(int(c)) {
+			if in[j] && march[j] < 0 {
+				march[j] = march[c]
+				queue = append(queue, j)
+			}
+		}
+	}
+	size, folk := make([]float64, len(seeds)), make([]float64, len(seeds))
+	for _, c := range queue {
+		a := float64(g.Area[c]) * co.RadiusKm * co.RadiusKm
+		size[march[c]] += a
+		folk[march[c]] += float64(co.Density[c]) * a
+	}
+	// A sliver is no march.
+	deg := 180 / math.Pi
+	renum := make([]int32, len(seeds))
+	for j, s := range seeds {
+		if size[j] < 0.25*typical {
+			renum[j] = -1
+			continue
+		}
+		renum[j] = int32(len(h.Marches))
+		culture := 0
+		if co.Culture != nil {
+			if c := int(co.Culture[s]); c >= 1 && c <= len(co.Cultures) {
+				culture = c
+			}
+		}
+		lon, lat := geo.LonLat(g.Pos[s])
+		h.Marches = append(h.Marches, world.March{Name: w.names.Place(culture, streamMarch, s), Cell: s, Lon: lon * deg, Lat: lat * deg,
+			Culture: culture, AreaKm2: math.Round(size[j]), From: -1, To: -1})
+		w.marchFolk = append(w.marchFolk, math.Round(folk[j]))
+	}
+	if len(h.Marches) == 0 {
+		return
+	}
+	for i, m := range march {
+		if m >= 0 {
+			march[i] = renum[m]
+		}
+	}
+	h.March = march
+}
+
+// links lists the land the history moves, provinces and marches, and what
+// lies next to what.
+func (w *writer) links() {
+	h, g := w.h, w.g
+	w.n = len(h.Provinces)
+	total := w.n + len(h.Marches)
+	w.cell, w.label, w.culture = make([]int32, total), make([]string, total), make([]int, total)
+	w.area, w.folk, w.lon, w.lat = make([]float64, total), make([]float64, total), make([]float64, total), make([]float64, total)
+	for k, p := range h.Provinces {
+		w.cell[k], w.label[k], w.culture[k] = p.Town, p.Name, p.Culture
+		w.area[k], w.folk[k], w.lon[k], w.lat[k] = p.AreaKm2, p.People, p.Lon, p.Lat
+	}
+	for j, m := range h.Marches {
+		k := w.n + j
+		w.cell[k], w.label[k], w.culture[k] = m.Cell, m.Name, m.Culture
+		w.area[k], w.folk[k], w.lon[k], w.lat[k] = m.AreaKm2, w.marchFolk[j], m.Lon, m.Lat
+	}
+	node := func(i int32) int32 {
+		if p := h.Province[i]; p >= 0 {
+			return p
+		}
+		if h.March != nil && h.March[i] >= 0 {
+			return int32(w.n) + h.March[i]
+		}
+		return -1
+	}
+	seen := make([]map[int32]bool, total)
 	for k := range seen {
 		seen[k] = map[int32]bool{}
 	}
@@ -300,33 +473,37 @@ func (w *writer) provinces() {
 		}
 	}
 	for i := 0; i < g.N; i++ {
-		if a := h.Province[i]; a >= 0 {
+		if a := node(int32(i)); a >= 0 {
 			for _, j := range g.Neighbors(i) {
-				link(a, h.Province[j])
+				link(a, node(j))
 			}
 		}
 	}
-	for _, lane := range co.LanePaths {
+	for _, lane := range w.co.LanePaths {
 		if len(lane) >= 2 {
 			link(h.Province[lane[0]], h.Province[lane[len(lane)-1]])
 		}
 	}
-	w.adj = make([][]int32, n)
+	w.adj = make([][]int32, total)
 	for k := range seen {
 		for b := range seen[k] {
 			w.adj[k] = append(w.adj[k], b)
 		}
 		sort.Slice(w.adj[k], func(i, j int) bool { return w.adj[k][i] < w.adj[k][j] })
 	}
+	w.owner, w.dest, w.lock, w.open = make([]int, total), make([]int, total), make([]int, total), make([]int, total)
+	w.locked, w.spent, w.reach = make([]bool, total), make([]bool, total), make([]float64, total)
 }
 
-// settle works out when each province was first held by a state. Settlement
-// spreads from the cradles, the provinces the cultures spread from, along the
-// links between provinces; it goes faster into crowded land than into empty,
-// and slower over the sea. The land is full after settleShare of the eras.
+// settle works out when each province was first held by a state, and from
+// when a march may be. Settlement spreads from the cradles, the provinces
+// the cultures spread from, along the links between the land; it goes
+// faster into crowded land than into empty, and slower over the sea. The
+// land is full after settleShare of the eras.
 func (w *writer) settle(eras int) {
 	h := w.h
-	n := len(h.Provinces)
+	n := w.n
+	total := len(w.cell)
 	if n == 0 {
 		return
 	}
@@ -361,28 +538,28 @@ func (w *writer) settle(eras int) {
 		}
 	}
 
-	// Crowded land fills first: the quantile of a province's density, 0â€¦1.
-	density := make([]float64, n)
-	rank := make([]int, n)
-	for k, p := range h.Provinces {
-		density[k] = p.People / math.Max(p.AreaKm2, 1)
+	// Crowded land fills first: the quantile of its density, 0…1.
+	density := make([]float64, total)
+	rank := make([]int, total)
+	for k := range rank {
+		density[k] = w.folk[k] / math.Max(w.area[k], 1)
 		rank[k] = k
 	}
 	sort.SliceStable(rank, func(i, j int) bool { return density[rank[i]] < density[rank[j]] })
-	crowd := make([]float64, n)
+	crowd := make([]float64, total)
 	for q, k := range rank {
-		crowd[k] = float64(q) / math.Max(1, float64(n-1))
+		crowd[k] = float64(q) / math.Max(1, float64(total-1))
 	}
 
-	dist := make([]float64, n)
-	done := make([]bool, n)
+	dist := w.reach
+	done := make([]bool, total)
 	for k := range dist {
 		dist[k] = math.Inf(1)
 	}
 	for _, c := range cradles {
 		dist[c] = 0
 	}
-	// n is a few hundred at most: a plain scan finds the next province.
+	// A few hundred at most: a plain scan finds the next.
 	for {
 		cur := -1
 		for k := range dist {
@@ -398,7 +575,7 @@ func (w *writer) settle(eras int) {
 			if done[b] {
 				continue
 			}
-			step := w.km(h.Provinces[cur].Town, h.Provinces[b].Town) / (0.35 + 0.65*crowd[b])
+			step := w.km(w.cell[cur], w.cell[b]) / (0.35 + 0.65*crowd[b])
 			if !w.landLinked(cur, int(b)) {
 				step *= 1.5
 			}
@@ -408,65 +585,72 @@ func (w *writer) settle(eras int) {
 		}
 	}
 	far := 0.0
-	for _, d := range dist {
+	for _, d := range dist[:n] {
 		if !math.IsInf(d, 1) {
 			far = math.Max(far, d)
 		}
 	}
 	span := float64(eras) * settleShare
-	for k := range h.Provinces {
+	for k := range dist {
 		f := 1.0 // out of reach of every cradle: settled by the last wave
 		if !math.IsInf(dist[k], 1) && far > 0 {
-			f = dist[k] / far
+			f = math.Min(1, dist[k]/far)
 		}
-		h.Provinces[k].Settled = int(math.Round(math.Pow(f, 0.85) * span))
-		if taken[k] {
-			h.Provinces[k].Settled = 0
+		w.open[k] = int(math.Round(math.Pow(f, 0.85) * span))
+		switch {
+		case taken[k]:
+			w.open[k] = 0
+		case k >= n:
+			w.open[k]++ // the wild is entered after the land beside it
+		}
+		if k < n {
+			h.Provinces[k].Settled = w.open[k]
 		}
 	}
 }
 
-// landLinked reports whether two provinces share a border on land.
+// landLinked reports whether two pieces of land share a border on land.
 func (w *writer) landLinked(a, b int) bool {
-	ta, tb := w.h.Provinces[a].Town, w.h.Provinces[b].Town
-	// Two provinces linked only by a sea lane lie far apart compared with
-	// their size; this test only shapes the pace of settlement.
-	reach := 3 * math.Sqrt(w.h.Provinces[a].AreaKm2+w.h.Provinces[b].AreaKm2)
-	return w.km(ta, tb) <= reach
+	// Two linked only by a sea lane lie far apart compared with their size.
+	reach := 3 * math.Sqrt(w.area[a]+w.area[b])
+	return w.km(w.cell[a], w.cell[b]) <= reach
 }
 
-// present makes every country of today a polity, holding its provinces.
+// present makes every country of today a polity. It holds nothing yet: it
+// rises when the first of its land passes to it.
 func (w *writer) present() {
 	co, h := w.co, w.h
-	w.capital, w.lastSeat = []int{-1}, []int{-1} // polity ids start at 1
+	w.home, w.capital, w.born = []int{-1}, []int{-1}, []int{0} // polity ids start at 1
 	for _, c := range co.Table {
 		h.Polities = append(h.Polities, world.Polity{ID: c.ID, Name: c.Name, Culture: c.Culture, Color: c.Color, Country: c.ID})
-		w.capital = append(w.capital, int(h.Province[c.Capital]))
-		w.lastSeat = append(w.lastSeat, int(h.Province[c.Capital]))
+		w.home = append(w.home, int(h.Province[c.Capital]))
+		w.capital = append(w.capital, -1)
+		w.born = append(w.born, 0)
 	}
-	w.owner = make([]int, len(h.Provinces))
 	for k, p := range h.Provinces {
-		w.owner[k] = p.Country
+		w.dest[k] = p.Country
+	}
+	for k := w.n; k < len(w.lock); k++ {
+		w.lock[k] = math.MaxInt32 // a march is given up some time after it is taken
 	}
 }
 
 // newPolity adds a state of the past with its seat in a province.
 func (w *writer) newPolity(seat, moment int, empire bool) int {
-	p := w.h.Provinces[seat]
-	name := w.names.Name(p.Culture, p.Town, moment)
+	name := w.names.Name(w.culture[seat], w.cell[seat], moment)
 	if empire {
 		name = "Empire of " + name
 	}
 	id := len(w.h.Polities) + 1
-	w.h.Polities = append(w.h.Polities, world.Polity{ID: id, Name: name, Culture: p.Culture, Empire: empire})
+	w.h.Polities = append(w.h.Polities, world.Polity{ID: id, Name: name, Culture: w.culture[seat], Empire: empire})
+	w.home = append(w.home, -1)
 	w.capital = append(w.capital, seat)
-	w.lastSeat = append(w.lastSeat, seat)
+	w.born = append(w.born, w.now)
 	return id
 }
 
-func (w *writer) name(id int) string { return w.h.Polities[id-1].Name }
-
-// holdings lists each polity's provinces in the era being worked out, by id.
+// holdings lists the land each polity holds in the era being worked out,
+// marches and all, by id.
 func (w *writer) holdings() map[int][]int {
 	held := map[int][]int{}
 	for k, o := range w.owner {
@@ -477,28 +661,68 @@ func (w *writer) holdings() map[int][]int {
 	return held
 }
 
-// alive lists the polities holding land, in id order.
-func alive(held map[int][]int) []int {
-	ids := make([]int, 0, len(held))
-	for id := range held {
-		ids = append(ids, id)
+// provsOf picks the provinces out of some land.
+func (w *writer) provsOf(nodes []int) []int {
+	var out []int
+	for _, k := range nodes {
+		if k < w.n {
+			out = append(out, k)
+		}
 	}
-	sort.Ints(ids)
-	return ids
+	return out
 }
 
-func (w *writer) people(provs []int) float64 {
+// holds reports whether a polity holds a province.
+func (w *writer) holds(id int) bool {
+	for _, o := range w.owner[:w.n] {
+		if o == id {
+			return true
+		}
+	}
+	return false
+}
+
+// room reports whether the era has room for one more state.
+func (w *writer) room() bool {
+	seen := map[int]bool{}
+	for _, o := range w.owner[:w.n] {
+		if o > 0 {
+			seen[o] = true
+		}
+	}
+	return len(seen) < maxStates
+}
+
+func (w *writer) people(nodes []int) float64 {
 	sum := 0.0
-	for _, k := range provs {
-		sum += w.h.Provinces[k].People
+	for _, k := range nodes {
+		sum += w.folk[k]
 	}
 	return sum
 }
 
-// neighbours lists the polities next to one, in id order.
-func (w *writer) neighbours(provs []int, self int) []int {
+// labels names some land.
+func (w *writer) labels(nodes []int) []string {
+	names := make([]string, len(nodes))
+	for i, k := range nodes {
+		names[i] = w.label[k]
+	}
+	return names
+}
+
+// refs names some polities as a sentence does.
+func (w *writer) refs(ids []int) []string {
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = w.ref(id)
+	}
+	return names
+}
+
+// neighbours lists the polities next to some land of one, in id order.
+func (w *writer) neighbours(nodes []int, self int) []int {
 	set := map[int]bool{}
-	for _, k := range provs {
+	for _, k := range nodes {
 		for _, b := range w.adj[k] {
 			if o := w.owner[b]; o > 0 && o != self {
 				set[o] = true
@@ -513,137 +737,44 @@ func (w *writer) neighbours(provs []int, self int) []int {
 	return ids
 }
 
-func (w *writer) at(province int) (float64, float64) {
-	p := w.h.Provinces[province]
-	return p.Lon, p.Lat
+func (w *writer) event(kind, text string, node int, polities ...int) world.Event {
+	return world.Event{Kind: kind, Text: text, Lon: w.lon[node], Lat: w.lat[node], Polities: polities}
 }
 
-func (w *writer) event(kind, text string, province int, polities ...int) world.Event {
-	lon, lat := w.at(province)
-	return world.Event{Kind: kind, Text: text, Lon: lon, Lat: lat, Polities: polities}
+// seat is where a polity sits in the era being worked out: a country of
+// today in its capital of today once it holds that, anyone in the seat it
+// had while it still holds it, and else in its most crowded town. -1 for a
+// polity without a province.
+func (w *writer) seat(id int, nodes []int) int {
+	if home := w.home[id]; home >= 0 && w.owner[home] == id {
+		w.capital[id] = home
+		return home
+	}
+	if s := w.capital[id]; s >= 0 && w.owner[s] == id {
+		return s
+	}
+	best := -1
+	for _, k := range nodes {
+		if k < w.n && (best < 0 || w.folk[k] > w.folk[best]) {
+			best = k
+		}
+	}
+	if best >= 0 {
+		w.capital[id] = best
+	}
+	return best
 }
 
-// retreat undoes the settling of era t: land first held in it goes back to
-// no one. Read forwards, a state spreads into new land, or rises on it.
-func (w *writer) retreat(t int) []world.Event {
-	lost := map[int][]int{}
-	for k, o := range w.owner {
-		if o > 0 && w.h.Provinces[k].Settled >= t {
-			lost[o] = append(lost[o], k)
-			w.owner[k] = 0
-		}
-	}
-	held := w.holdings()
-	var events []world.Event
-	for _, id := range alive(lost) {
-		provs := lost[id]
-		names := make([]string, len(provs))
-		for i, k := range provs {
-			names[i] = w.h.Provinces[k].Name
-		}
-		if len(held[id]) == 0 {
-			seat := w.capital[id]
-			if seat < 0 || w.owner[seat] != 0 || !contains(provs, seat) {
-				seat = provs[0]
-			}
-			text := w.Ref(id) + " rose at " + w.h.Provinces[seat].Name + "."
-			if len(provs) > 1 {
-				text = w.Ref(id) + " rose at " + w.h.Provinces[seat].Name + " and took " + listNames(without(names, w.h.Provinces[seat].Name), "other lands") + "."
-			}
-			events = append(events, w.event(world.EventRise, text, seat, id))
-			continue
-		}
-		if w.colony(id, provs, held[id]) {
-			// Land over the sea, reached from a harbour: a colony of the traders.
-			events = append(events, w.event(world.EventColony, w.Ref(id)+" sent ships from "+w.h.Provinces[w.capital[id]].Name+
-				" and founded "+listNames(names, "other colonies")+" over the sea.", provs[0], id))
-		} else {
-			events = append(events, w.event(world.EventSettle, w.Ref(id)+" spread to "+listNames(names, "other lands")+".", provs[0], id))
-		}
-		// A state whose seat lay in the new land sat elsewhere before.
-		if w.owner[w.capital[id]] != id {
-			w.capital[id] = w.oldest(held[id])
-		}
-	}
-	return events
-}
-
-// disunite splits every state whose land, after the retreat of era t, lies in
-// pieces with no link between them: the piece with its seat stays it, each
-// other becomes a state of its own. Read forwards, the settling of era t
-// joins them, and the states unite.
-//
-// Pieces that lay apart already before the retreat, such as an island no
-// sea lane reaches, stay with the state: before is the piece each province
-// lay in then, from components.
-func (w *writer) disunite(t int, before []int, touched map[int]bool) []world.Event {
-	held := w.holdings()
-	var events []world.Event
-	for _, id := range alive(held) {
-		parts := w.pieces(held[id])
-		if len(parts) < 2 {
-			continue
-		}
-		// The pieces of one former piece part ways; the first of them (the
-		// seat's, or the largest) stays with the state, and so does every
-		// piece that is the first of its former piece.
-		stays := map[int]bool{}
-		var joined []int
-		for _, part := range parts {
-			if was := before[part[0]]; !stays[was] {
-				stays[was] = true
-				continue
-			}
-			b := w.newPolity(w.oldest(part), t, false)
-			for _, k := range part {
-				w.owner[k] = b
-			}
-			joined = append(joined, b)
-			touched[b] = true
-		}
-		if len(joined) == 0 {
-			continue
-		}
-		touched[id] = true
-		if w.owner[w.capital[id]] != id {
-			w.capital[id] = w.oldest(w.holdings()[id])
-		}
-		names := make([]string, len(joined))
-		for i, b := range joined {
-			names[i] = w.ref(b)
-		}
-		events = append(events, w.event(world.EventUnite, listNames(names, "other states")+" joined "+w.ref(id)+".", w.capital[joined[0]], append([]int{id}, joined...)...))
-	}
-	return events
-}
-
-// components labels each held province with the first province of the piece
-// of its state's land it lies in; -1 for a province no state holds.
-func (w *writer) components() []int {
-	label := make([]int, len(w.owner))
-	for k := range label {
-		label[k] = -1
-	}
-	for _, provs := range w.holdings() {
-		for _, part := range w.pieces(provs) {
-			for _, k := range part {
-				label[k] = part[0]
-			}
-		}
-	}
-	return label
-}
-
-// pieces splits provinces into the groups linked among themselves, the one
-// holding the polity's seat (or else the largest) first.
-func (w *writer) pieces(provs []int) [][]int {
-	in := map[int]bool{}
-	for _, k := range provs {
+// pieces splits land into the groups linked among themselves, the one
+// holding seat first (the largest for a seat of -1).
+func (w *writer) pieces(nodes []int, seat int) [][]int {
+	in := make(map[int]bool, len(nodes))
+	for _, k := range nodes {
 		in[k] = true
 	}
 	seen := map[int]bool{}
 	var parts [][]int
-	for _, start := range provs {
+	for _, start := range nodes {
 		if seen[start] {
 			continue
 		}
@@ -659,328 +790,62 @@ func (w *writer) pieces(provs []int) [][]int {
 		}
 		parts = append(parts, part)
 	}
-	if len(parts) > 1 {
-		id := w.owner[provs[0]]
-		first := 0
-		for i, part := range parts {
-			if contains(part, w.capital[id]) {
-				first = i
-				break
-			}
-			if len(part) > len(parts[first]) {
-				first = i
-			}
+	first := 0
+	for i, part := range parts {
+		if seat >= 0 && contains(part, seat) {
+			first = i
+			break
 		}
+		if seat < 0 && len(part) > len(parts[first]) {
+			first = i
+		}
+	}
+	if len(parts) > 1 {
 		parts[0], parts[first] = parts[first], parts[0]
 	}
 	return parts
 }
 
-// oldest is the province settled first, the most crowded on a tie.
-func (w *writer) oldest(provs []int) int {
-	best := provs[0]
-	for _, k := range provs[1:] {
-		a, b := w.h.Provinces[k], w.h.Provinces[best]
-		if a.Settled < b.Settled || (a.Settled == b.Settled && a.People > b.People) {
-			best = k
-		}
-	}
-	return best
-}
-
-// undo undoes the wars and the breaks of era t, on the land already held
-// before it. Each state takes part in one change at most: touched lists those
-// that already did.
-func (w *writer) undo(t int, touched map[int]bool) []world.Event {
-	var events []world.Event
-	held := w.holdings()
-
-	// An empire that fell apart in this era: rebuilt from a few neighbours.
-	if w.r.Float64() < empireChance*w.turmoil {
-		if ev, ok := w.rebuildEmpire(t, held, touched, 0); ok {
-			events = append(events, ev)
-			held = w.holdings()
-		}
-	}
-
-	// A state conquered in this era rises again out of its conqueror.
-	ids := alive(held)
-	w.r.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
-	for _, a := range ids {
-		if touched[a] || len(held[a]) < 2 || len(alive(held)) >= maxStates {
-			continue
-		}
-		// A state holding much of the world was built by much conquest, and
-		// a rich one by more than a poor one.
-		chance := conquestChance * w.turmoil * math.Min(1, float64(len(held[a]))/conquestFull) * (1 + w.share(held[a])/bigShare) * w.purse(a)
-		if w.r.Float64() >= math.Min(0.9, chance) {
-			continue
-		}
-		if ev, ok := w.unconquer(t, a, held[a], touched, -1); ok {
-			events = append(events, ev)
-			held = w.holdings()
-		}
-	}
-
-	// A state that broke away in this era rejoins the one it left.
-	ids = alive(held)
-	w.r.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
-	for _, b := range ids {
-		if touched[b] || w.r.Float64() >= splitChance*w.turmoil {
-			continue
-		}
-		var cand []int
-		var weight []float64
-		total := 0.0
-		for _, a := range w.neighbours(held[b], b) {
-			if touched[a] || w.share(held[a])+w.share(held[b]) > maxShare {
-				continue
-			}
-			wt := math.Sqrt(w.people(held[a]) + 1)
-			if w.h.Polities[a-1].Culture == w.h.Polities[b-1].Culture {
-				wt *= 3
-			}
-			// The one left behind is the larger.
-			if len(held[a]) < len(held[b]) {
-				wt *= 0.2
-			}
-			cand, weight = append(cand, a), append(weight, wt)
-			total += wt
-		}
-		if len(cand) == 0 {
-			continue
-		}
-		a := cand[pickWeighted(w.r, weight, total)]
-		events = append(events, w.unsplit(b, a, held[b], touched))
-		held = w.holdings()
-	}
-	return events
-}
-
-// unsplit puts state b back into a, the state it broke away from in this
-// era. Read forwards, b breaks away from a.
-func (w *writer) unsplit(b, a int, provs []int, touched map[int]bool) world.Event {
-	for _, k := range provs {
-		w.owner[k] = a
-	}
-	touched[a], touched[b] = true, true
-	text := w.Ref(b) + " broke away from " + w.ref(a) + "."
-	if w.h.Polities[a-1].Culture != w.h.Polities[b-1].Culture {
-		text = w.Ref(b) + " threw off the rule of " + w.ref(a) + "."
-	}
-	return w.event(world.EventSplit, text, w.capital[b], b, a)
-}
-
-func pickWeighted(r *rand.Rand, weight []float64, total float64) int {
-	x := r.Float64() * total
-	for i, wt := range weight {
-		if x < wt {
-			return i
-		}
-		x -= wt
-	}
-	return len(weight) - 1
-}
-
-// rebuildEmpire joins a large state and a few of its neighbours into the
-// empire they were once part of. Read forwards, the empire falls apart into them.
-//
-// heart is the state the empire is rebuilt around, 0 to pick one.
-func (w *writer) rebuildEmpire(t int, held map[int][]int, touched map[int]bool, heart int) (world.Event, bool) {
-	ids := alive(held)
-	if len(ids) < 3 {
-		return world.Event{}, false
-	}
-	if heart == 0 {
-		// The heart of the empire: a state picked by its weight, not one that
-		// already holds much of the world.
-		weight := make([]float64, len(ids))
-		total := 0.0
-		for i, id := range ids {
-			if !touched[id] && w.share(held[id]) < bigShare*2 {
-				weight[i] = w.people(held[id]) + 1
-			}
-			total += weight[i]
-		}
-		if total == 0 {
-			return world.Event{}, false
-		}
-		heart = ids[pickWeighted(w.r, weight, total)]
-	}
-	members := []int{heart}
-	in := map[int]bool{heart: true}
-	want := 3 + w.r.IntN(4)
-	culture := w.h.Polities[heart-1].Culture
-	size := w.share(held[heart])
-	for len(members) < want {
-		// The next member: a neighbour of the empire so far, of its culture
-		// if there is one, that leaves it no larger than an empire gets.
-		var cand []int
-		for _, m := range members {
-			for _, nb := range w.neighbours(held[m], m) {
-				if !in[nb] && !touched[nb] && size+w.share(held[nb]) <= empireShare {
-					cand = append(cand, nb)
+// tenures notes when each march was held, and drops the marches no state
+// ever reached.
+func (w *writer) tenures() {
+	h := w.h
+	place := make([]int32, len(h.Marches))
+	var kept []world.March
+	for j, m := range h.Marches {
+		m.From, m.To = -1, -1
+		for e, full := range w.hist {
+			if full[w.n+j] > 0 {
+				if m.From < 0 {
+					m.From = e
 				}
+				m.To = e
 			}
 		}
-		if len(cand) == 0 {
-			break
-		}
-		sort.Ints(cand)
-		pick := cand[w.r.IntN(len(cand))]
-		for _, c := range cand {
-			if w.h.Polities[c-1].Culture == culture && w.r.Float64() < 0.6 {
-				pick = c
-				break
-			}
-		}
-		in[pick] = true
-		members = append(members, pick)
-		size += w.share(held[pick])
-	}
-	if len(members) < 3 {
-		return world.Event{}, false
-	}
-	seat := w.capital[heart]
-	empire := w.newPolity(seat, 2*t, true)
-	for _, m := range members {
-		for _, k := range held[m] {
-			w.owner[k] = empire
-		}
-		touched[m] = true
-	}
-	touched[empire] = true
-	names := make([]string, len(members))
-	for i, m := range members {
-		names[i] = w.ref(m)
-	}
-	ev := w.event(world.EventCollapse, w.Ref(empire)+" fell apart into "+listNames(names, "other states")+".", seat, append([]int{empire}, members...)...)
-	return ev, true
-}
-
-// unconquer raises, out of state a, a state it conquered in this era: a few
-// provinces away from its seat. Read forwards, a conquers it.
-//
-// from is a province the risen state must hold, -1 for any far from the seat.
-func (w *writer) unconquer(t, a int, provs []int, touched map[int]bool, from int) (world.Event, bool) {
-	seat := w.capital[a]
-	// Steps from the seat over a's own provinces: the conquered land lies far from it.
-	steps := map[int]int{seat: 0}
-	queue := []int{seat}
-	mine := map[int]bool{}
-	for _, k := range provs {
-		mine[k] = true
-	}
-	for len(queue) > 0 {
-		k := queue[0]
-		queue = queue[1:]
-		for _, b := range w.adj[k] {
-			if _, ok := steps[int(b)]; !ok && mine[int(b)] {
-				steps[int(b)] = steps[k] + 1
-				queue = append(queue, int(b))
-			}
+		place[j] = -1
+		if m.From >= 0 {
+			place[j] = int32(len(kept))
+			kept = append(kept, m)
+			w.marchNode = append(w.marchNode, w.n+j)
 		}
 	}
-	var cand []int
-	far := 0
-	for _, k := range provs {
-		if k == seat {
-			continue
-		}
-		s, ok := steps[k]
-		if !ok {
-			s = 1 << 20 // over the sea from the seat
-		}
-		if s > far {
-			far, cand = s, cand[:0]
-		}
-		if s >= far-1 {
-			cand = append(cand, k)
+	for i, m := range h.March {
+		if m >= 0 {
+			h.March[i] = place[m]
 		}
 	}
-	if len(cand) == 0 || from == seat {
-		return world.Event{}, false
-	}
-	start := from
-	if start < 0 {
-		start = cand[w.r.IntN(len(cand))]
-	}
-	size := 1 + w.r.IntN(max(1, (len(provs)-1)/3))
-	chunk := []int{start}
-	in := map[int]bool{start: true}
-	for i := 0; i < len(chunk) && len(chunk) < size; i++ {
-		for _, b := range w.adj[chunk[i]] {
-			if k := int(b); mine[k] && !in[k] && k != seat && len(chunk) < size {
-				in[k] = true
-				chunk = append(chunk, k)
-			}
+	for e := range h.Eras {
+		row := make([]int, len(kept))
+		for j, node := range w.marchNode {
+			row[j] = w.hist[e][node]
 		}
+		h.Eras[e].Marches = row
 	}
-	// Its seat: a capital of today if one lies in it, else its most crowded town.
-	bseat := chunk[0]
-	for _, k := range chunk {
-		isCap := w.co.Table[w.h.Provinces[k].Country-1].Capital == w.h.Provinces[k].Town
-		bestCap := w.co.Table[w.h.Provinces[bseat].Country-1].Capital == w.h.Provinces[bseat].Town
-		if (isCap && !bestCap) || (isCap == bestCap && w.h.Provinces[k].People > w.h.Provinces[bseat].People) {
-			bseat = k
-		}
+	h.Marches = kept
+	if len(kept) == 0 {
+		h.March = nil
 	}
-	b := w.newPolity(bseat, 2*t+1, false)
-	for _, k := range chunk {
-		w.owner[k] = b
-	}
-	touched[a], touched[b] = true, true
-	text := w.Ref(a) + " conquered " + w.ref(b) + "."
-	if w.h.Polities[a-1].Culture == w.h.Polities[b-1].Culture && w.r.Float64() < 0.5 {
-		text = w.Ref(a) + " took in " + w.ref(b) + "."
-	}
-	return w.event(world.EventConquest, text, bseat, a, b), true
-}
-
-// dawn is the first era's one event: the first states.
-func (w *writer) dawn() []world.Event {
-	held := w.holdingsOf(w.h.Eras[0].Owner)
-	ids := alive(held)
-	if len(ids) == 0 {
-		return nil
-	}
-	names := make([]string, len(ids))
-	for i, id := range ids {
-		names[i] = w.ref(id)
-	}
-	text := "The first states rose: " + listNames(names, "others") + "."
-	if len(ids) == 1 {
-		text = "The first state rose: " + names[0] + "."
-	}
-	return []world.Event{w.event(world.EventRise, text, held[ids[0]][0], ids...)}
-}
-
-func (w *writer) holdingsOf(owner []int) map[int][]int {
-	held := map[int][]int{}
-	for k, o := range owner {
-		if o > 0 {
-			held[o] = append(held[o], k)
-		}
-	}
-	return held
-}
-
-// lifetimes notes the first and the last era each polity held land.
-func (w *writer) lifetimes() {
-	for k := range w.h.Polities {
-		w.h.Polities[k].From, w.h.Polities[k].To = -1, -1
-	}
-	for e, era := range w.h.Eras {
-		for _, o := range era.Owner {
-			if o > 0 {
-				p := &w.h.Polities[o-1]
-				if p.From < 0 {
-					p.From = e
-				}
-				p.To = e
-			}
-		}
-	}
+	h.Stats.Marches = len(kept)
 }
 
 // colour gives every polity a colour index no polity it ever bordered has.
@@ -992,14 +857,14 @@ func (w *writer) colour() {
 	for k := range clash {
 		clash[k] = map[int]bool{}
 	}
-	for _, era := range w.h.Eras {
+	for _, full := range w.hist {
 		for a, nbs := range w.adj {
-			oa := era.Owner[a]
+			oa := full[a]
 			if oa == 0 {
 				continue
 			}
 			for _, b := range nbs {
-				if ob := era.Owner[b]; ob > 0 && ob != oa {
+				if ob := full[b]; ob > 0 && ob != oa {
 					clash[oa][ob], clash[ob][oa] = true, true
 				}
 			}
@@ -1095,25 +960,28 @@ func (w *writer) describe() {
 	}
 
 	deg := 180 / math.Pi
-	land := 0.0
-	for _, p := range h.Provinces {
-		land += p.AreaKm2
-	}
+	land := w.land
 	for e := range h.Eras {
 		era := &h.Eras[e]
 		held := w.holdingsOf(era.Owner)
 		ids := alive(held)
+		// The marches a state holds count to its land.
+		wild := map[int]float64{}
+		for j, o := range era.Marches {
+			if o > 0 {
+				wild[o] += h.Marches[j].AreaKm2
+			}
+		}
 		era.States = make([]world.EraState, 0, len(ids))
 		for i, id := range ids {
 			provs := held[id]
-			st := world.EraState{ID: i + 1, Polity: id, Provinces: len(provs)}
+			st := world.EraState{ID: i + 1, Polity: id, Provinces: len(provs), AreaKm2: wild[id]}
 			var c geo.Vec3
 			for _, k := range provs {
 				st.AreaKm2 += h.Provinces[k].AreaKm2
 				st.People += era.People[k]
 				c = c.Add(centre[k])
 			}
-			// Its seat: the polity's own where it holds it, else its oldest province.
 			st.Capital = w.seatOf[e][id]
 			st.Ruler = RulerAt(h, id, era.YearsAgo)
 			// The name stands at the middle of the land where that lies in it,
@@ -1151,69 +1019,16 @@ func (w *writer) describe() {
 		if p.Empire {
 			h.Stats.Empires++
 		}
-	}
-}
-
-// seatIn is where a polity sat in an era: its last seat (today's capital for
-// a country of today) when it holds that, else its first, else its province
-// settled first.
-func (w *writer) seatIn(e, id int, provs []int) int {
-	owner := w.h.Eras[e].Owner
-	for _, s := range []int{w.lastSeat[id], w.capital[id]} {
-		if s >= 0 && owner[s] == id {
-			return s
+		if p.Country > 0 && p.From > 0 {
+			h.Stats.Risen++
 		}
 	}
-	return w.oldest(provs)
 }
 
 // order puts an era's events in a fixed order: the great changes first.
 func order(events []world.Event) []world.Event {
 	rank := map[string]int{world.EventCollapse: 0, world.EventUnite: 1, world.EventConquest: 2, world.EventWar: 3, world.EventSplit: 4,
-		world.EventRise: 5, world.EventColony: 6, world.EventSettle: 7, world.EventMine: 8}
+		world.EventRise: 5, world.EventColony: 6, world.EventSettle: 7, world.EventLeave: 8, world.EventMine: 9}
 	sort.SliceStable(events, func(i, j int) bool { return rank[events[i].Kind] < rank[events[j].Kind] })
 	return events
-}
-
-func contains(list []int, v int) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
-func without(names []string, drop string) []string {
-	var out []string
-	for _, n := range names {
-		if n != drop {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
-// listNames is "A", "A and B", "A, B and C", or past three "A, B and 4 others".
-func listNames(names []string, others string) string {
-	switch len(names) {
-	case 0:
-		return ""
-	case 1:
-		return names[0]
-	case 2, 3:
-		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
-	}
-	return names[0] + ", " + names[1] + " and " + itoa(len(names)-2) + " " + others
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for ; n > 0; n /= 10 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-	}
-	return string(b)
 }

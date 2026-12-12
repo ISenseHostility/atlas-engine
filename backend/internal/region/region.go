@@ -124,6 +124,12 @@ type Town struct {
 	country, culture, province int
 	// firstPeople is how many lived in it in the first era it stood.
 	firstPeople float64
+	// The ground its plan is laid out on, read off the world's grid; and the
+	// people other than its own with the most land around it, with their
+	// share of that land, 0 for none.
+	ground        setting
+	strangers     int
+	strangerShare float64
 }
 
 // Ruin is a place people once lived and left, as the chronicle tells it.

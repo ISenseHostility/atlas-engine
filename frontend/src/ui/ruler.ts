@@ -1,5 +1,6 @@
-import type { JourneyProfile, Route } from '../api/client';
-import { nowRows, profileSVG, seasonRows, seasonSVG, uneasyBorders, type JourneyNow } from '../journey';
+import type { JourneyLog, JourneyProfile, Route } from '../api/client';
+import { borderRows, nowRows, profileSVG, seasonRows, seasonSVG, uneasyBorders, type JourneyNow } from '../journey';
+import { logLines, logRows } from '../weather';
 import { crowKm, formatKm, RADIUS_KM, routeRows, type Town } from '../measure';
 import { h } from './controls';
 import { ICONS } from './icons';
@@ -21,6 +22,8 @@ export interface RulerNow {
   /** The countries the way keeps out of, by id. */
   avoid: number[];
   countryName(id: number): string;
+  /** The journey followed day by day through the weather from the clock's moment; null until the server has it, or where it cannot. */
+  log?: JourneyLog | null;
 }
 
 /** What the measure tool has to say: 'loading' while the server looks for the way, 'failed' when it could not be asked. */
@@ -28,6 +31,9 @@ export type RoadAnswer = Route | 'loading' | 'failed';
 
 /** The measure tool's panel: which towns, how far as the crow flies, how far by road and by sea. */
 export class Ruler {
+  /** Whether the day-by-day list is unfolded: kept while the panel is drawn again. */
+  private logOpen = false;
+
   constructor(private root: HTMLElement, private actions: RulerActions) {
     root.hidden = true;
   }
@@ -79,8 +85,31 @@ export class Ruler {
       else for (const line of routeRows(road, straight, names)) row(...line);
       if (journey && road && typeof road === 'object') for (const line of seasonRows(journey)) row(...line);
       // The journey begun at the clock's day and hour: the tides at each quay, the nights, the borders.
-      if (journey && now && road && typeof road === 'object') for (const line of nowRows(journey, now.journey, now.countryName)) row(...line);
+      const log = journey && now?.log?.entries.length ? now.log : null;
+      if (journey && now && road && typeof road === 'object') {
+        // With the weather of each day known, the days are counted through it; else from the month's means.
+        if (log) for (const line of [...logRows(log, now.journey.dayHours), ...borderRows(journey, now.countryName)]) row(...line);
+        else for (const line of nowRows(journey, now.journey, now.countryName)) row(...line);
+      }
       parts.push(facts);
+      if (log && road && typeof road === 'object') {
+        const fold = h('details', 'ruler-log') as HTMLDetailsElement;
+        fold.open = this.logOpen;
+        fold.addEventListener('toggle', () => (this.logOpen = fold.open));
+        const { lines, skipped, head } = logLines(log);
+        fold.append(h('summary', '', `Day by day · ${log.entries.length} ${log.entries.length === 1 ? 'day' : 'days'}`));
+        const list = h('ol');
+        lines.forEach((line, i) => {
+          if (skipped && i === head) list.append(h('li', 'ruler-log-gap', `… ${skipped} days more …`));
+          const li = h('li');
+          const dot = h('i');
+          dot.style.background = line.sky;
+          li.append(dot, line.text);
+          list.append(li);
+        });
+        fold.append(list);
+        parts.push(fold);
+      }
       if (now && road && typeof road === 'object') {
         // A way round an uneasy neighbour, and the way back to the direct road.
         const round = h('p', 'card-chips ruler-round');

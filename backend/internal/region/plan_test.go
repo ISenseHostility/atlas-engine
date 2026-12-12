@@ -121,3 +121,49 @@ func TestTownsHaveStreetPlans(t *testing.T) {
 	}
 	t.Logf("%d plans: %d walled, %d on the water, %d with a river", plans, walled, onWater, bridged)
 }
+
+// A town has one plan: it is laid out on the world's ground at the town, so
+// a square of another size and another centre shows the very same streets.
+func TestATownHasOnePlanInEveryRegion(t *testing.T) {
+	w, _, _ := coastWorld(t)
+	compared, onWater, rivers := 0, 0, 0
+	for _, c := range w.Countries.Table {
+		if compared >= 12 {
+			break
+		}
+		near := build(t, w, region.Request{Lon: c.CapitalLon, Lat: c.CapitalLat, SizeKm: 400, Size: 512})
+		wide := build(t, w, region.Request{Lon: c.CapitalLon + 0.8, Lat: c.CapitalLat - 0.6, SizeKm: 900, Size: 768})
+		plans := map[int]string{}
+		for n, town := range near.Towns {
+			if p, ok := near.Plan(n); ok {
+				b, _ := json.Marshal(p)
+				plans[town.Site] = string(b)
+			}
+		}
+		for n, town := range wide.Towns {
+			want, ok := plans[town.Site]
+			if !ok {
+				continue
+			}
+			p, ok := wide.Plan(n)
+			if !ok {
+				t.Fatalf("%s has a plan in one region and none in the other", town.Name)
+			}
+			b, _ := json.Marshal(p)
+			if string(b) != want {
+				t.Fatalf("%s is laid out differently in a square of 900 km than in one of 400 km:\n%s\n%s", town.Name, want, b)
+			}
+			compared++
+			if p.Water != "" {
+				onWater++
+			}
+			if len(p.River) > 0 {
+				rivers++
+			}
+		}
+	}
+	if compared < 4 || onWater == 0 {
+		t.Fatalf("%d towns compared: %d on the water, %d on a river", compared, onWater, rivers)
+	}
+	t.Logf("%d towns compared: %d on the water, %d on a river", compared, onWater, rivers)
+}

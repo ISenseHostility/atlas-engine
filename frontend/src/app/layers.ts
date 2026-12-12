@@ -1,16 +1,20 @@
-import { api } from '../api/client';
+import { api, fantasyTag } from '../api/client';
 import { countriesLegend, countryColor, cultureColor, formatPeople, toHex } from '../countries';
 import { diplomacyLegend, diplomacyPalette } from '../diplomacy';
 import { eraDiplomacyLegend, eraDiplomacyPalette, eraTonguesLegend, eraTonguesPalette, unsplitThen } from '../erastate';
 import { faithColor, faithLayer, faithLegend, faithStep } from '../faiths';
 import { eraFlags, eraLegend, eraPalette, presentPalette } from '../history';
-import { MONTH_RAIN_SCALE, monthLayer, monthRainLabels } from '../months';
+import { MONTH_RAIN_SCALE, monthLayer, monthRainLabels, MONTHS } from '../months';
 import { CVD_ECOSYSTEMS, CVD_HAZARDS, ECO_PATTERNS, HAZARD_PATTERNS, natureLegend } from '../nature';
 import { CVD_CATEGORY, CVD_LIMITS, CVD_RESOURCES, cvdBiome, cvdKoppen, RAMPS } from '../palettes';
 import { biomePattern, cyclePattern, koppenPattern, LIMIT_PATTERNS, RESOURCE_PATTERNS } from '../patterns';
 import { byFamily, familyOf } from '../peoples';
 import { calendarLines, tideText } from '../calendar';
 import { SWING_MAX } from '../climatechart';
+import { OPEN_SKIES, SKIES } from '../weather';
+import { bestiaryCount, realmColor, realmLegend } from '../wildlife';
+import { raceOf } from '../races';
+import { peoplesNow } from './folk';
 import { resourceLegend } from '../resources';
 import { tonguesLegend, tonguesPalette } from '../tongues';
 import { WEALTH_RANGE, wealthLegend } from '../trade';
@@ -292,6 +296,9 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       const families = manifest('countries')?.families ?? [];
       // Family by family, each from its homeland outward; the arrows on the planet are the branchings.
       const family = (c: (typeof cultures)[number]) => familyOf(c, families)?.name;
+      // What manner of people each is, where the world has more than humans; the key is drawn again when the server has said.
+      const peoples = peoplesNow(app);
+      const race = (c: (typeof cultures)[number]) => raceOf(peoples, c.id)?.plural;
       drawLegend = () =>
         legend.swatches(
           families.length ? 'Cultures by language family · share of the people · arrows: who branched from whom' : 'Cultures and their languages · share of the people',
@@ -299,7 +306,7 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
             id: c.id,
             name: c.name,
             color: toHex(cultureColor(c.id)),
-            note: `${family(c) ? `${family(c)} · ` : ''}${((100 * c.speakers) / all).toFixed(1)}%`,
+            note: `${race(c) ? `${race(c)} · ` : ''}${family(c) ? `${family(c)} · ` : ''}${((100 * c.speakers) / all).toFixed(1)}%`,
             pattern: keyGlyph(cyclePattern(c.id)),
           })),
         );
@@ -448,6 +455,70 @@ export function chooseLayer(app: App, at: LayerSetting): LayerDrawing {
       uniforms.uRange.value.set(0, 3000);
       const icePct = (manifest(climate)?.stats as { icePct?: number } | undefined)?.icePct ?? 0;
       drawLegend = () => legend.ramp(`Ice sheets · ${icePct.toFixed(1)}% of the land`, ['#94c7ed', '#ffffff'], ['thin', tall(1.5), `${tall(3)} thick`]);
+      break;
+    }
+    case 'realms': {
+      // The realms: the stretches of the world that have beasts and plants of their own.
+      if (!manifest('countries')?.countries || scrubbing) {
+        missing = scrubbing ? frameOnly : 'Beasts and plants appear once the countries are drawn.';
+        break;
+      }
+      const key = world.keys.countries;
+      // A world has other kinds with monsters than without: the answer is kept under both.
+      const held = key + fantasyTag();
+      if (state.bestiary?.key !== held) {
+        // Asked for once; the picture is drawn again when the answer is in.
+        state.bestiary = { key: held, data: null };
+        missing = 'Reading the beasts and plants…';
+        api.wildlife(key).then(
+          (data) => {
+            if (state.bestiary?.key !== held) return;
+            state.bestiary = { key: held, data };
+            app.display.queueDisplay();
+          },
+          () => {
+            if (state.bestiary?.key !== held) return;
+            state.bestiary = { key: held, data: null, failed: true };
+            app.display.queueDisplay();
+          },
+        );
+        break;
+      }
+      const bestiary = state.bestiary.data;
+      if (!bestiary) {
+        missing = state.bestiary.failed ? 'The server could not tell of this world’s beasts and plants.' : 'Reading the beasts and plants…';
+        break;
+      }
+      mode = Mode.category;
+      catURL = api.wildlifeLayerURL(key, view.textureSize);
+      palette = new Map(bestiary.realms.filter((r) => !r.sea).map((r) => [r.id, opaque(realmColor(r, safe)!)]));
+      glyphs = new Map(bestiary.realms.filter((r) => !r.sea).map((r) => [r.id, cyclePattern(r.id)]));
+      drawLegend = () =>
+        legend.swatches(
+          `Beasts and plants · ${bestiaryCount(bestiary.species)}, realm by realm`,
+          realmLegend(bestiary.realms, safe).map((item) => ({ ...item, pattern: keyGlyph(cyclePattern(item.id)) })),
+        );
+      break;
+    }
+    case 'weather': {
+      // The day's weather is made from the finished climate, month by month.
+      if (manifest('climate')?.months !== MONTHS || scrubbing) {
+        missing = scrubbing ? frameOnly : 'The weather of the day appears once generation reaches the final climate.';
+        break;
+      }
+      mode = Mode.category;
+      const day = Math.max(0, Math.round(view.clockDay));
+      // The great storms follow the cyclone risk, so the picture is asked for again once the hazards are mapped.
+      catURL = api.weatherLayerURL(world.keys.climate, day, view.textureSize, world.keys.nature && manifest('nature') ? world.keys.nature : '');
+      const skies = SKIES.map((s) => ({ ...s, color: safe ? s.safe : s.color }));
+      // A clear day and a fair one are left as the terrain.
+      palette = new Map(skies.filter((s) => !OPEN_SKIES.has(s.id)).map((s) => [s.id, opaque(s.color)]));
+      glyphs = new Map(skies.map((s) => [s.id, s.glyph]));
+      drawLegend = () =>
+        legend.swatches(
+          `Weather · day ${day + 1} of the clock`,
+          skies.filter((s) => !OPEN_SKIES.has(s.id)).map((s) => ({ id: s.id, name: s.name, color: s.color, pattern: keyGlyph(s.glyph) })),
+        );
       break;
     }
     case 'swing': {

@@ -195,6 +195,110 @@ func TestHistoryWithoutTurmoilOnlyGrows(t *testing.T) {
 	}
 }
 
+// The history is played forward and only its ending is fixed: states of the
+// past hold land that is wild today, countries of today hold land that is
+// another's now and lose their own for a while, and most of them rise late,
+// out of the states before them.
+func TestThePastIsNotBoundToTodaysBorders(t *testing.T) {
+	co := present(t)
+	h := write(co, 40, 0.8, 9)
+	last := len(h.Eras) - 1
+	if len(h.Marches) == 0 || h.Stats.Marches != len(h.Marches) || len(h.March) != len(co.Country) {
+		t.Fatalf("%d marches, stats %+v", len(h.Marches), h.Stats)
+	}
+	cells := make([]int, len(h.Marches))
+	for i, m := range h.March {
+		if m < 0 {
+			continue
+		}
+		if co.Country[i] != world.CountryUnclaimed || h.Province[i] != world.ProvinceNone || int(m) >= len(h.Marches) {
+			t.Fatalf("cell %d of march %d is held by country %d today", i, m, co.Country[i])
+		}
+		cells[m]++
+	}
+	drawn := false
+	for j, m := range h.Marches {
+		if m.Name == "" || cells[j] == 0 || m.AreaKm2 <= 0 || m.From < 1 || m.To < m.From || m.To >= last {
+			t.Fatalf("march %+v of %d cells", m, cells[j])
+		}
+		for e, era := range h.Eras {
+			if len(era.Marches) != len(h.Marches) {
+				t.Fatalf("era %d lists %d marches of %d", e, len(era.Marches), len(h.Marches))
+			}
+			o := era.Marches[j]
+			if (o > 0) != (e >= m.From && e <= m.To) {
+				t.Fatalf("march %s is held from era %d to %d, and by %d in era %d", m.Name, m.From, m.To, o, e)
+			}
+			if o > 0 && indexOf(era.States, o) < 0 {
+				t.Fatalf("era %d: march %s is held by %d, which holds no province", e, m.Name, o)
+			}
+		}
+		// The era's layer draws it in the colour of its state.
+		ids := h.EraIDs(m.From)
+		drawn = drawn || ids[m.Cell] != world.CountryUnclaimed && ids[m.Cell] != world.CountryWater
+	}
+	if !drawn {
+		t.Error("no march is drawn in the era it was first held in")
+	}
+	// A state's land counts its marches.
+	for e, era := range h.Eras {
+		for _, s := range era.States {
+			area := 0.0
+			for k, o := range era.Owner {
+				if o == s.Polity {
+					area += h.Provinces[k].AreaKm2
+				}
+			}
+			for j, o := range era.Marches {
+				if o == s.Polity {
+					area += h.Marches[j].AreaKm2
+				}
+			}
+			if s.AreaKm2 != area {
+				t.Fatalf("era %d: %s holds %v km², its land adds up to %v", e, h.Polities[s.Polity-1].Name, s.AreaKm2, area)
+			}
+		}
+	}
+	// Today's countries beyond their borders of today, and inside them late.
+	abroad, absent, late, out := 0, 0, 0, 0
+	for e, era := range h.Eras[:last] {
+		for k, o := range era.Owner {
+			p := h.Provinces[k]
+			switch {
+			case o >= 1 && o <= len(co.Table) && o != p.Country:
+				abroad++
+			case o > 0 && o != p.Country && h.Polities[p.Country-1].From <= e:
+				absent++
+			}
+		}
+	}
+	for _, p := range h.Polities[:len(co.Table)] {
+		if p.From > last/2 {
+			late++
+		}
+	}
+	for e, era := range h.Eras {
+		for _, ev := range era.Events {
+			if (ev.Kind == world.EventSplit || ev.Kind == world.EventCollapse) && len(ev.Polities) >= 2 {
+				for _, id := range ev.Polities {
+					if id <= len(co.Table) && e > 0 && h.Polities[id-1].From == e {
+						out++
+					}
+				}
+			}
+		}
+	}
+	if abroad == 0 || absent == 0 || late == 0 || out == 0 || h.Stats.Risen == 0 {
+		t.Fatalf("%d province-eras held by a country of today that are not its own now, %d its own held by another while it stood, %d countries risen in the second half, %d out of a state before them, stats %+v",
+			abroad, absent, late, out, h.Stats)
+	}
+	// Without turmoil nothing reaches into the wild, and no state is gone.
+	calm := write(co, 40, 0, 9)
+	if len(calm.Marches) != 0 || calm.March != nil || len(calm.Polities) != len(co.Table) {
+		t.Fatalf("without turmoil: %d marches, %d polities for %d countries", len(calm.Marches), len(calm.Polities), len(co.Table))
+	}
+}
+
 // No centuries, no history: only the present.
 func TestHistoryOfNoCenturies(t *testing.T) {
 	h := write(present(t), 0, 0.5, 4)
@@ -291,14 +395,25 @@ func TestTownsAndPeopleChangeThroughTheHistory(t *testing.T) {
 		taken[p.Town] = true
 		names[p.Name] = true
 	}
-	sacked := 0
+	sacked, outposts := 0, 0
 	for _, l := range h.Lost {
-		if l.Name == "" || names[l.Name] || taken[l.Cell] || h.Province[l.Cell] != int32(l.Province) {
+		if l.Name == "" || names[l.Name] || taken[l.Cell] {
 			t.Fatalf("lost town %+v", l)
 		}
 		taken[l.Cell], names[l.Name] = true, true
-		if l.From < h.Provinces[l.Province].Settled || l.To <= l.From || l.To >= last || l.Peak <= 0 {
+		if l.To <= l.From || l.To >= last || l.Peak <= 0 {
 			t.Fatalf("lost town %s stood from era %d to %d of %d", l.Name, l.From, l.To, last)
+		}
+		if l.Cause == world.LostMarch {
+			// An outpost in the wild: it stood in a march, and whoever gave the march up is named.
+			outposts++
+			if h.Province[l.Cell] != world.ProvinceNone || h.March[l.Cell] < 0 || l.Of < 1 || h.Holder(l.To, int(l.Cell)) != l.Of || h.Holder(l.To+1, int(l.Cell)) != 0 {
+				t.Fatalf("outpost %+v", l)
+			}
+			continue
+		}
+		if h.Province[l.Cell] != int32(l.Province) || l.From < h.Provinces[l.Province].Settled {
+			t.Fatalf("lost town %+v in a province settled in era %d", l, h.Provinces[l.Province].Settled)
 		}
 		if l.Cause == world.LostWar {
 			sacked++
@@ -309,6 +424,9 @@ func TestTownsAndPeopleChangeThroughTheHistory(t *testing.T) {
 	}
 	if sacked == 0 {
 		t.Error("no lost town fell in a war")
+	}
+	if outposts == 0 {
+		t.Error("no outpost was left in the wild")
 	}
 }
 

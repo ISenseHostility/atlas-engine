@@ -183,6 +183,157 @@ export interface JourneyProfile {
   avoided?: number[];
 }
 
+/** A stretch of the world with beasts and plants of its own: a landmass, a part of a great one, or the seas of one half of the world. */
+export interface Realm {
+  /** The value in the realms layer. */
+  id: number;
+  name: string;
+  sea?: boolean;
+  areaKm2: number;
+  lon: number;
+  lat: number;
+  /** The countries with land in it, the largest share first. */
+  countries: number[];
+  /** How many kinds live in it. */
+  species: number;
+}
+
+/** One kind of beast or plant. */
+export interface Species {
+  id: number;
+  /** What the people who live among it call it, in lower case, and what that says in their language. */
+  name: string;
+  meaning?: string;
+  /** That people: its culture's id and name. */
+  culture: number;
+  people?: string;
+  /** What it is, in plain words: "grey antelope". */
+  common: string;
+  /** beast, bird, fish, reptile, insect, tree, plant or monster. */
+  kind: string;
+  plant?: boolean;
+  /** A thing out of a tale: a dragon, a troll, a kraken. */
+  monster?: boolean;
+  /** 0 harmless, 1 a nuisance, 2 dangerous, 3 deadly. */
+  danger: number;
+  /** What people have of it. */
+  use: string;
+  /** The key of where it lives. */
+  habitat: string;
+  realms: number[];
+  areaKm2: number;
+  countries: number[];
+}
+
+/** The beasts and plants of a whole world. */
+export interface Bestiary {
+  realms: Realm[];
+  habitats: { id: number; key: string; name: string; sea?: boolean }[];
+  species: Species[];
+}
+
+/** One manner of people: humans, or a people of the tales. */
+export interface Race {
+  key: string;
+  /** "dwarf", "dwarves", "dwarven". */
+  name: string;
+  plural: string;
+  adjective: string;
+  /** A long life among them, in years, and how they are built. */
+  years: number;
+  stature: string;
+  /** What they live in, and what the others say of them. */
+  homes: string;
+  known: string;
+}
+
+/** The races of a world: those it has, the humans first, and the race of each culture by its key. */
+export interface Peoples {
+  races: Race[];
+  peoples: { culture: number; name: string; race: string }[];
+}
+
+/** The beasts and plants of one place, or of one country, the widest ranging first. */
+export interface WildlifeAt {
+  lon?: number;
+  lat?: number;
+  country?: number;
+  realm?: string;
+  habitat?: string;
+  species: Species[];
+}
+
+/** The weather of one day at one place, as the server makes it from the climate. */
+export interface WeatherDay {
+  /** The day of the clock, from 0, and the month of the climate it falls in, 0 to 11. */
+  day: number;
+  month: number;
+  /** The day in a word, by its key ("rain", "gale"…), and the same as the weather layer's id. */
+  sky: string;
+  skyId: number;
+  /** How much of the sky is covered, 0 to 1. */
+  cloud: number;
+  /** The afternoon and the cold before dawn, °C. */
+  highC: number;
+  lowC: number;
+  /** What falls, as water, mm; snow says it falls as snow. */
+  rainMm: number;
+  snow?: boolean;
+  /** The wind, m/s, and where it blows from, degrees clockwise from north. */
+  windMs: number;
+  windFrom: number;
+  sea?: boolean;
+  /** The sea is frozen over. */
+  ice?: boolean;
+}
+
+/** The weather of a run of days at one place. */
+export interface Forecast {
+  lon: number;
+  lat: number;
+  sea?: boolean;
+  yearDays: number;
+  days: WeatherDay[];
+}
+
+/** One day of a journey followed day by day. */
+export interface JourneyLogDay {
+  day: number;
+  fromKm: number;
+  toKm: number;
+  lon: number;
+  lat: number;
+  sea?: boolean;
+  weather: WeatherDay;
+  /** What cost the most time: snow, mud, heat, sea ice, storms, calm, headwind, fog, tide or harbour. */
+  note?: string;
+  port?: string;
+}
+
+/** A sea leg as it was sailed; times are days at longitude 0. */
+export interface JourneyLogSailing {
+  port: string;
+  lon: number;
+  reach: number;
+  sail: number;
+  /** The water the ship sailed on, metres above the lowest low water; null where the tide is not waited for. */
+  highM: number | null;
+  heldDays: number;
+  held?: string;
+}
+
+/** A journey begun at a moment of the clock and followed through each day's weather. */
+export interface JourneyLog {
+  start: number;
+  arrive: number;
+  days: number;
+  done: boolean;
+  tideDays: number;
+  heldDays: number;
+  entries: JourneyLogDay[];
+  sailings: JourneyLogSailing[];
+}
+
 /** One month of a journey: how long it takes, and how warm the afternoons and how cold the nights are along the way, °C. */
 export interface JourneyMonth {
   days: number;
@@ -745,8 +896,10 @@ export interface LostTown {
   to: number;
   /** The most people it held. */
   peak: number;
-  /** "dwindled", "war", "disaster" or "mine". */
+  /** "dwindled", "war", "disaster", "mine" or "march" (an outpost in the wild, left when its state gave the land up). */
   cause: string;
+  /** The polity that lost it in a war, or that gave up the march it stood in. */
+  of?: number;
   /** What a mining town dug: "silver", "coal", "salt". */
   what?: string;
 }
@@ -802,7 +955,19 @@ export interface EraState {
   ruler?: string;
 }
 
-export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite' | 'war' | 'colony' | 'mine' | 'faith' | 'schism';
+export type HistoryEventKind = 'rise' | 'settle' | 'conquest' | 'split' | 'collapse' | 'unite' | 'war' | 'colony' | 'mine' | 'leave' | 'faith' | 'schism';
+
+/** A stretch of land no country holds today that a state of the past held for a while, with the outpost it kept there. */
+export interface MarchRow {
+  name: string;
+  lon: number;
+  lat: number;
+  culture: number;
+  areaKm2: number;
+  /** The first and the last era a state held it. */
+  from: number;
+  to: number;
+}
 
 /** Something that happened between the era before and this one. */
 export interface HistoryEvent {
@@ -819,6 +984,8 @@ export interface EraRow {
   events: HistoryEvent[] | null;
   /** The polity holding each province in this era, 0 for none. Missing on an older server. */
   owner?: number[];
+  /** The polity holding each march in this era, 0 for none. Missing on an older server. */
+  marches?: number[];
   /** The people in each province's town in this era, 0 for a town not yet founded. Missing on an older server. */
   towns?: number[];
   /** Everyone living under a state in this era. */
@@ -833,6 +1000,8 @@ export interface HistoryData {
   eras: EraRow[];
   /** The towns of the past that are gone. Missing on an older server. */
   lost?: LostTown[];
+  /** The land beyond today's countries that states of the past held. Missing on an older server. */
+  marches?: MarchRow[];
 }
 
 export interface Manifest {
@@ -1057,6 +1226,35 @@ export interface Explored {
 /** The notes on the planet, for an export: no stage reads them, so the server has only what it is told here. */
 const notesQuery = (notes: string): string => (notes ? `&notes=${encodeURIComponent(notes)}` : '');
 
+/**
+ * Whether the world on screen has monsters and fantasy races, and how many
+ * kinds live in a place. No stage reads any of the three, so the server is
+ * told with every request that turns on them. The app says where the recipe
+ * is to be read.
+ */
+let recipe: () => Record<string, unknown> = () => ({});
+export const readFantasyFrom = (params: () => Record<string, unknown>): void => {
+  recipe = params;
+};
+const switchedOn = (value: unknown): boolean => value === undefined || Number(value) !== 0;
+export const fantasy = (): { monsters: boolean; races: boolean; kinds: number | null } => {
+  const kinds = Number(recipe().speciesRichness);
+  // An older server has no such setting: nothing is said of it then.
+  return { monsters: switchedOn(recipe().monsters), races: switchedOn(recipe().fantasyRaces), kinds: Number.isFinite(kinds) && kinds > 0 ? kinds : null };
+};
+/** The three as a query, always in full: the server may hold the world as it was drawn with other ones. */
+export const fantasyQuery = (): string => {
+  const f = fantasy();
+  return `&monsters=${f.monsters ? 1 : 0}&races=${f.races ? 1 : 0}${f.kinds === null ? '' : `&kinds=${f.kinds}`}`;
+};
+/** A mark of the three, for the keys of what was fetched under them. */
+export const fantasyTag = (): string => {
+  const f = fantasy();
+  return `${f.monsters ? '' : '/no-monsters'}${f.races ? '' : '/no-races'}${f.kinds === null ? '' : `/x${f.kinds}`}`;
+};
+/** The same query to open a URL that has none yet. */
+const fantasyOnly = (): string => fantasyQuery().replace(/^&/, '?');
+
 export const api = {
   schema: () => fetch('/api/schema').then((r) => unwrap<Schema>(r)),
   plan: (params: Params) => post<Plan>('/api/plan', params),
@@ -1084,19 +1282,38 @@ export const api = {
   /** The journey between two towns: heights, marks and days by month. Missing on an older server. */
   profile: (key: string, from: number, to: number, avoid: number[] = []) =>
     fetch(`/api/stages/${key}/profile?from=${from}&to=${to}${avoid.length ? `&avoid=${avoid.join(',')}` : ''}`).then((r) => unwrap<JourneyProfile>(r)),
+  /** The same journey day by day from a moment of the clock, in days at longitude 0. Missing on an older server. */
+  journey: (key: string, from: number, to: number, start: number, avoid: number[] = []) =>
+    fetch(`/api/stages/${key}/journey?from=${from}&to=${to}&start=${start.toFixed(4)}${avoid.length ? `&avoid=${avoid.join(',')}` : ''}`).then((r) => unwrap<JourneyLog>(r)),
+  /** The beasts and plants of a world, by the key of its countries. Missing on an older server. */
+  wildlife: (key: string) => fetch(`/api/stages/${key}/wildlife${fantasyOnly()}`).then((r) => unwrap<Bestiary>(r)),
+  /** The races of a world's cultures, by the key of its countries. Missing on an older server. */
+  peoples: (key: string) => fetch(`/api/stages/${key}/peoples${fantasyOnly()}`).then((r) => unwrap<Peoples>(r)),
+  /** Those that live at a place, degrees. */
+  wildlifeAt: (key: string, lon: number, lat: number) => fetch(`/api/stages/${key}/wildlife?lon=${lon.toFixed(2)}&lat=${lat.toFixed(2)}${fantasyQuery()}`).then((r) => unwrap<WildlifeAt>(r)),
+  /** Those of a country, by its id. */
+  wildlifeOf: (key: string, country: number) => fetch(`/api/stages/${key}/wildlife?country=${country}${fantasyQuery()}`).then((r) => unwrap<WildlifeAt>(r)),
+  /** The realms as a layer of categories. */
+  wildlifeLayerURL: (key: string, size: number) => `/api/stages/${key}/wildlife/layer?size=${size}`,
+  /** The weather at a place for some days from a day of the clock on. key is any stage's of the world. */
+  weather: (key: string, lon: number, lat: number, day: number, days = 1) =>
+    fetch(`/api/stages/${key}/weather?lon=${lon.toFixed(2)}&lat=${lat.toFixed(2)}&day=${Math.max(0, Math.round(day))}&days=${days}`).then((r) => unwrap<Forecast>(r)),
+  /** The sky of one day over the whole planet, as a layer of categories. withKey names what else of the world is known, so the picture is asked for again once the hazards are. */
+  weatherLayerURL: (key: string, day: number, size: number, withKey = '') =>
+    `/api/stages/${key}/weather/layer?day=${Math.max(0, Math.round(day))}&size=${size}${withKey ? `&with=${withKey}` : ''}`,
   heightmapURL: (key: string, size: number) => `/api/export/heightmap?key=${key}&size=${size}`,
   vectorURL: (key: string, format: 'svg' | 'geojson') => `/api/export/vector?key=${key}&format=${format}`,
   /** The world as a book of its countries. */
-  gazetteerURL: (key: string, format: 'html' | 'md', notes = '') => `/api/export/gazetteer?key=${key}&format=${format}${notesQuery(notes)}`,
+  gazetteerURL: (key: string, format: 'html' | 'md', notes = '') => `/api/export/gazetteer?key=${key}&format=${format}${notesQuery(notes)}${fantasyQuery()}`,
   /** The world as a folder of linked pages, in a ZIP. */
-  siteURL: (key: string, notes = '') => `/api/export/site?key=${key}${notesQuery(notes)}`,
+  siteURL: (key: string, notes = '') => `/api/export/site?key=${key}${notesQuery(notes)}${fantasyQuery()}`,
   /** The world as map tiles for a web map, down to a zoom, in a ZIP. */
   tilesURL: (key: string, zoom = 5) => `/api/export/tiles?key=${key}&zoom=${zoom}`,
   layerURL: (key: string, layer: string, size: number) => `/api/stages/${key}/layers/${layer}?size=${size}`,
   frameURL: (key: string, n: number, layer: string) => `/api/stages/${key}/frames/${n}?layer=${layer}`,
   /** The world as a file: the .planet save, the recipe, or the .world of everything generated. */
   exportURL: (key: string, kind: 'full' | 'recipe' | 'world', frames: boolean, notes = '') =>
-    `/api/export?key=${key}&kind=${kind}${frames ? '&frames=1' : ''}${notesQuery(notes)}`,
+    `/api/export?key=${key}&kind=${kind}${frames ? '&frames=1' : ''}${notesQuery(notes)}${fantasyQuery()}`,
   defaultBiomeTable: () => fetch('/api/biomes/default').then((r) => r.text()),
   habitabilitySettings: () => fetch('/api/habitability/default').then((r) => r.text()),
 
@@ -1116,7 +1333,7 @@ export const api = {
   regionAtlasURL: (id: string, style: 'parchment' | 'ink' | 'hex', title: string) => `/api/regions/${id}/atlas?style=${style}&title=${encodeURIComponent(title)}`,
   /** The key to a region's hex map: a row for every numbered hex, as CSV or JSON. */
   /** The key to a region's hex map, or as md the booklet of its encounters and rumours. */
-  regionHexKeyURL: (id: string, format: 'csv' | 'json' | 'md') => `/api/regions/${id}/hexkey?format=${format}`,
+  regionHexKeyURL: (id: string, format: 'csv' | 'json' | 'md') => `/api/regions/${id}/hexkey?format=${format}${fantasyQuery()}`,
   /** The street plan of town n of a region, counted as in the region's list of towns. */
   regionTownPlan: (id: string, n: number, signal?: AbortSignal) => fetch(`/api/regions/${id}/towns/${n}/plan`, { signal }).then((r) => unwrap<TownPlan>(r)),
   regionProbe: (id: string, x: number, y: number, signal?: AbortSignal) =>

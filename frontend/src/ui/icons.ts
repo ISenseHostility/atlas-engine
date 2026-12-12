@@ -21,6 +21,7 @@ export const ICONS: Record<string, string> = {
   recentre: stroke('<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.500v4M2.500 12h4M17.500 12h4"/>'),
   check: stroke('<path d="M5.5 12.5l4.200 4.200l8.800 -9.200"/>'),
   close: stroke('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
+  eclipse: stroke('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>'),
   sliders: stroke('<path d="M4 7.5h8M17 7.5h3M4 16.5h3M12 16.5h8"/><circle cx="14.5" cy="7.5" r="2.5"/><circle cx="9.500" cy="16.500" r="2.500"/>'),
   search: stroke('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
   ruler: stroke('<path d="M3.5 16.5l13-13l4 4l-13 13z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>'),

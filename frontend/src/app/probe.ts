@@ -1,4 +1,8 @@
-import { api } from '../api/client';
+import { api, fantasyTag, type Forecast, type Species } from '../api/client';
+import { wildlifeRows } from '../wildlife';
+import { raceOf, withRace } from '../races';
+import { peoplesNow } from './folk';
+import { dayText, forecastCaption, forecastSVG, skyName } from '../weather';
 import { chartCaption, chartSpot, climateChartSVG, swingText, type ClimateChart } from '../climatechart';
 import { countryReadout, formatPeople, placeNear, sightNear } from '../countries';
 import { eraReadout, eraRows, eraTowns } from '../history';
@@ -11,7 +15,8 @@ import { dialectReadout } from '../tongues';
 import { tideText } from '../calendar';
 import { relicNear, townPastLine, townPastNear } from '../chronicle';
 import { localTime, localTimeText } from '../daytime';
-import { skyText } from '../moons';
+import { moonAltitude, skyText } from '../moons';
+import { moonShade, moonShadeText, shadowNow, starCover, starCoverText } from '../eclipses';
 import { diplomacyReadout } from '../diplomacy';
 import { eraDiplomacyReadout, eraTongueReadout } from '../erastate';
 import { noteNear } from '../notes';
@@ -40,6 +45,8 @@ export type ProbeData = {
   tide: Layer | null;
   /** The daily swing of the temperature, °C; missing on a climate that does not know it. */
   swing: Layer | null;
+  /** The sky of the clock's day, by id; only loaded on the Weather layer. */
+  sky: Layer | null;
   culture: Layer | null;
   score: Layer | null;
   limit: Layer | null;
@@ -122,6 +129,66 @@ export function createProbe(app: App): ProbeReadout {
     return undefined;
   }
 
+  // ---- the weather of the clock's day and the week after it, asked for like the charts ----
+  /** The days of weather the readout shows from the clock's day on. */
+  const FORECAST_DAYS = 7;
+  const forecasts = new Map<string, Forecast | null>();
+  let forecastTimer: number | undefined;
+  let forecastWanted = '';
+  /** The forecast for the readout: at once when it is known, else asked for once the pointer rests (undefined meanwhile); null where there is no weather. */
+  function probeForecast(lonDeg: number, latDeg: number): Forecast | null | undefined {
+    const key = world.keys.climate;
+    if (!key || manifest('climate')?.months !== MONTHS) return null;
+    const day = Math.max(0, Math.round(view.clockDay));
+    // The great storms need the hazards: a forecast from before they were mapped is asked for again.
+    const spot = `${key}/${manifest('nature') ? world.keys.nature : ''}/${day}/${chartSpot(lonDeg, latDeg)}`;
+    if (forecasts.has(spot)) return forecasts.get(spot)!;
+    if (forecastWanted !== spot) {
+      forecastWanted = spot;
+      window.clearTimeout(forecastTimer);
+      forecastTimer = window.setTimeout(() => {
+        if (forecastWanted !== spot) return;
+        api.weather(key, lonDeg, latDeg, day, FORECAST_DAYS).then(
+          (f) => f,
+          () => null,
+        ).then((f) => {
+          if (forecasts.size > 500) forecasts.delete(forecasts.keys().next().value!);
+          forecasts.set(spot, f);
+          queueProbe();
+        });
+      }, 140);
+    }
+    return undefined;
+  }
+
+  // ---- what lives at the spot, asked for like the charts ----
+  const livings = new Map<string, Species[]>();
+  let livingTimer: number | undefined;
+  let livingWanted = '';
+  /** The beasts and plants for the readout: at once when known, else asked for once the pointer rests (undefined meanwhile). */
+  function probeWildlife(lonDeg: number, latDeg: number): Species[] | undefined {
+    const key = world.keys.countries;
+    if (!key || !manifest('countries')?.countries) return [];
+    const spot = `${key}${fantasyTag()}/${chartSpot(lonDeg, latDeg)}`;
+    if (livings.has(spot)) return livings.get(spot)!;
+    if (livingWanted !== spot) {
+      livingWanted = spot;
+      window.clearTimeout(livingTimer);
+      livingTimer = window.setTimeout(() => {
+        if (livingWanted !== spot) return;
+        api.wildlifeAt(key, lonDeg, latDeg).then(
+          (at) => at.species,
+          () => [] as Species[],
+        ).then((list) => {
+          if (livings.size > 500) livings.delete(livings.keys().next().value!);
+          livings.set(spot, list);
+          queueProbe();
+        });
+      }, 140);
+    }
+    return undefined;
+  }
+
   function readProbe(): void {
     const { elevation, sea } = shown;
     const hovered = pointer ? app.scene.pick(pointer.x, pointer.y) : null;
@@ -139,11 +206,24 @@ export function createProbe(app: App): ProbeReadout {
       const hour = view.night && state.frameIndex === null ? localTime(app.scene.sunLonNow(), lon) : null;
       if (swing >= 0.25) rows.push(['Day and night', swingText(sampleScalar(state.probeData.temp, lon, lat), swing, hour)]);
     }
+    // The weather of the clock's day, while the clock is out: with the night side on, or on the Weather layer.
+    const clockOut = state.frameIndex === null && (view.night || view.layer === 'weather');
+    const forecast = clockOut ? probeForecast(lon / RAD, lat / RAD) : null;
+    if (forecast?.days.length) {
+      rows.push(['Weather', dayText(forecast.days[0], view.night ? localTime(app.scene.sunLonNow(), lon) : null)]);
+    } else if (clockOut && state.probeData.sky) {
+      const sky = skyName(sampleCategory(state.probeData.sky, lon, lat));
+      if (sky) rows.push(['Weather', sky]);
+    }
     if (state.probeData.rain) rows.push(['Rain', `${rainText(Math.max(0, sampleScalar(state.probeData.rain, lon, lat)) * state.probeData.rainScale)}${state.probeData.rainUnit.replace('mm', '')}`]);
     if (state.probeData.biome) {
       const id = sampleCategory(state.probeData.biome, lon, lat);
       const biome = world.manifests.get('biomes')?.biomes?.find((b) => b.id === id);
       if (biome) rows.push(['Biome', biome.name]);
+    }
+    // What lives there, on the layers that are about it.
+    if ((view.layer === 'realms' || view.layer === 'biomes') && state.frameIndex === null && atPresent()) {
+      for (const row of wildlifeRows(probeWildlife(lon / RAD, lat / RAD) ?? [])) rows.push(row);
     }
     if (state.probeData.zone && height >= 0) {
       const id = sampleCategory(state.probeData.zone, lon, lat);
@@ -223,7 +303,7 @@ export function createProbe(app: App): ProbeReadout {
     } else if (state.probeData.culture && height >= 0) {
       const id = sampleCategory(state.probeData.culture, lon, lat);
       const culture = world.manifests.get('countries')?.cultures?.find((c) => c.id === id);
-      rows.push(['Culture', culture ? `${culture.name} · ${formatPeople(culture.speakers)} speakers` : 'none']);
+      rows.push(['Culture', culture ? `${withRace(culture.name, raceOf(peoplesNow(app), culture.id))} · ${formatPeople(culture.speakers)} speakers` : 'none']);
     }
     if (view.sights && state.frameIndex === null) {
       const sight = sightNear((lon * 180) / Math.PI, (lat * 180) / Math.PI, world.manifests.get('countries')?.sights ?? []);
@@ -250,8 +330,18 @@ export function createProbe(app: App): ProbeReadout {
     if (view.night && state.frameIndex === null) {
       rows.push(['Local time', localTimeText(app.scene.sunLonNow(), app.scene.globe.declination, lon, lat, Number(app.params.dayLength) || 24)]);
       // Which moons stand over the place, and in what phase.
-      const sky = skyText(app.scene.moonsNow(), lon, lat);
+      const moons = app.scene.moonsNow();
+      const sky = skyText(moons, lon, lat);
       if (sky) rows.push(['Sky', sky]);
+      // An eclipse as the place sees it: the star behind a moon, or a moon that is up in the planet's shadow.
+      const calendar = app.manifest('nature')?.calendar;
+      const time = app.scene.timeNow();
+      const cover = starCover(shadowNow(calendar, time), app.scene.sunLonNow(), app.scene.globe.declination, lon, lat);
+      if (cover) rows.push(['Eclipse', starCoverText(cover, moons.length)]);
+      for (const m of moons) {
+        const dark = moonAltitude(m, lon, lat) > 0 ? moonShadeText(moonShade(calendar, m.k, time), moons.length, m.k) : '';
+        if (dark) rows.push(['Eclipse', dark]);
+      }
     }
     if (state.probeData.tide) {
       const range = sampleScalar(state.probeData.tide, lon, lat);
@@ -270,6 +360,8 @@ export function createProbe(app: App): ProbeReadout {
       rows.push(['Plate', plate ? `${id} · ${plate.continental ? 'continental' : 'oceanic'}` : String(id)]);
     }
     probe.show(lon, lat, rows, !hovered);
+    if (forecast?.days.length) probe.setForecast(`${unitSystem()}/${forecast.lon},${forecast.lat}/${forecast.days[0].day}`, forecastSVG(forecast.days), `The week from day ${forecast.days[0].day + 1} · ${forecastCaption(forecast.days)}`);
+    else probe.setForecast('', null);
     // The year at this place, while the world on screen is the finished one.
     const chart = state.frameIndex === null ? probeChart(lon / RAD, lat / RAD) : null;
     if (chart === null) probe.setChart('', null);

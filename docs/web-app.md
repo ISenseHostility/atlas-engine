@@ -63,7 +63,13 @@ turn the planet; on the flat map it follows the map's centre. The season
 buttons tilt it. Beside the switches a **clock** appears: drag it to set the
 hour at longitude 0, which puts the star where that hour has it, or press
 play to let a day run by in 48 seconds. The ✕ hands the star back to the
-view. With the night side on, the readout gives the local time under the
+view. On a planet with a moon the clock also carries the moons' faces and a
+ring-and-disc button for the **next eclipse**: its tooltip says what kind it
+is and when, a press sets the clock to its middle and turns the view to
+where it is seen, and the button glows while an eclipse is under way. A
+moon's shadow darkens the day side where it falls, and a moon in the
+planet's shadow turns red; the readout's *Eclipse* line says what the place
+under the pointer sees of it. With the night side on, the readout gives the local time under the
 pointer, on a clock of the planet's own day length, and says whether it is
 day, night, dawn or dusk there.
 
@@ -97,6 +103,17 @@ disputed border on the way there is a **Go round** button: the way is found
 again keeping out of that country (never out of the countries the two towns
 lie in), the panel says so when nothing leads round, and *Take the direct
 way* goes back.
+
+Where the climate has its months, the journey is also **followed day by
+day through the weather** from the clock's moment. *Setting out now* then
+counts the days as they fall: rain and mud, snow, heat and fog slow the road;
+at sea a fair wind helps, a headwind, a calm or a storm costs days; and a
+ship **stays in harbour** while a gale blows, the sea is frozen or there is
+no wind, and then leaves on the next high water. The row says when the
+traveller arrives by the clock of the place, *Weather on the way* what was
+met, each sailing what it waited for, and **Day by day** unfolds the log: a
+line a day with its sky, its night and afternoon, the way made and what held
+it up. Step the clock a day and the same journey meets other weather.
 
 The pin button is the **Notes tool**. Click a spot to pin a note there: a
 title, a few lines, and one of five marks. Click a note to change it or take
@@ -151,8 +168,9 @@ by the world's own data and a hash of its place, so two regions of the same
 size that overlap hold the same villages, with the same names and people,
 and the same tracks between them. Click a town for its **street plan**: its
 walls, districts, market, harbour and bridges, laid out on the river, the
-coast and the roads that the region gives it and sized by its people and its
-wealth; the plan saves as an SVG. A region of a world whose history and
+coast, the slope and the roads the world has at the town and sized by its
+people and its wealth. A town has one plan: it is the same in whatever
+square, of whatever size, the town is opened. The plan saves as an SVG. A region of a world whose history and
 chronicle have run **knows the past**: the chronicle's lost towns and fallen
 capitals lie in it as **ruins**, dashed rings on the map with the Sights
 switch, listed beside it and read out under the pointer with how many lived
@@ -322,6 +340,48 @@ without inland seas; gentle or rugged), and looking goes on until eight match
 or 48 were tried. *Generate this one* takes the seed; its drift is already
 cached.
 
+**Beasts and plants.** The **Beasts and plants** layer colours the
+*realms*: every landmass is one, a great landmass is several, and each has
+its own kinds of beast and plant for every sort of country it holds, so the
+antelope of one continent's steppe is not that of another's. The key lists
+the realms with how many kinds live in each. On this layer and on Biomes the
+readout names the **beasts** and the **plants** at the pointer, the
+dangerous first, each by the name the people who live among it give it with
+what it is in brackets. A country's card lists the kinds that range widest
+in it under *Beasts and plants*; point at a name for what it says in the
+people's language and what they have of the creature. The same kinds are met
+in the encounter tables of the hex key and are written up in the gazetteer.
+
+**Monsters and fantasy races.** Two switches under **Countries**, both on
+in a new world. **Monsters** adds dragons, trolls, krakens and the like to
+the bestiary: the readout has a **Monsters** row under the beasts and the
+plants, a country's card a *Monsters* line, the key of the layer counts
+them, and the hex key and the gazetteer tell of them. **Fantasy races**
+makes about half the cultures something other than human (elves in the old
+woods, dwarves in the mountains, lizardfolk in the marshes and so on): the
+key of the **Cultures** layer and the readout's *Culture* row say what each
+people is, and a country's card has a **Race** row; point at it for how
+they are built, how long they live and what they live in. **Kinds per
+place**, beside them, sets how many beasts, plants and monsters each sort
+of country has in a realm: 1 is two to four beasts, a plant or two and one
+to three monsters, a new world has 2 (twice that), and 4 is the most. None
+of the three generates anything again: the map stays as it is and only
+what is said of it changes, at once.
+
+**Weather.** The **Weather of the day** layer draws the sky of the clock's
+day over the whole planet: overcast, fog, showers, rain, heavy rain,
+thunderstorms, sleet, snow, blizzards, gales, storms and great storms, with
+clear and fair days left as the terrain. The clock's day counter comes out
+with the layer (− and + step a day; with Night on, play runs the days by),
+and the readout gives the day at the pointer in a line, with the temperature
+at the hour of the clock when Night is on, and under it **the week to come**:
+a chip for each day's sky, a bar from its night to its afternoon and the rain
+that falls. The weather is made from the climate, so a year of days adds up
+to the month's rain and warmth on the climate chart, wet spells and dry ones
+last a few days and move with the wind, and the same day of the same world
+always has the same weather. Great storms come where the Hazards layer shows
+cyclones, in the warm months.
+
 **Clouds.** The *Clouds* switch draws clouds over the globe and the map. The
 cover follows the rain of the month picked (or of the year): mostly cloud
 where much rain falls, a few wisps over deserts. The clouds are fractal noise
@@ -379,7 +439,7 @@ its card and pin without flying to them: the view is the one that was sent.
 | Word | Says |
 | --- | --- |
 | `L` | the layer, by its id (`Ltides`, `Ldiplomacy`); left out for Terrain |
-| `D`, `T` | the clock: the day, the first being 1, and the time of day at longitude 0 in thousandths (`T750` is three quarters through the day). With them the night side is on |
+| `D`, `T` | the clock: the day, the first being 1, and the time of day at longitude 0 in thousandths (`T750` is three quarters through the day). With them the night side is on. The day is also the one the Weather layer shows |
 | `M` | the month, 1 to 12 |
 | `E` | the era of the history, the oldest being 0 |
 | `C` | the id of the country whose card is open |

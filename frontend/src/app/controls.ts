@@ -1,5 +1,6 @@
 import { api } from '../api/client';
-import { clockOfSun } from '../daytime';
+import { clockOfSun, sunLongitude, wrapDay } from '../daytime';
+import { eclipseNow, nextEclipse, shadowNow, shadowPlace, type Eclipse } from '../eclipses';
 import { ICONS } from '../ui/icons';
 import { Pipeline } from '../ui/pipeline';
 import { Settings } from '../ui/settings';
@@ -45,7 +46,9 @@ export function createControls(app: App): Controls {
     if (key === 'clock' || key === 'clockDay' || key === 'clockPlaying' || key === 'night') app.places.refreshTides();
     // A measured journey sets out at the clock's day and hour, in the month shown.
     if (app.measure.on && ['clock', 'clockDay', 'clockPlaying', 'night', 'month', 'season'].includes(key)) app.tools.paintRuler();
-    if (['layer', 'season', 'month', 'textureSize', 'flow', 'currents', 'borders', 'night', 'clouds', 'palette', 'patterns'].includes(key)) app.display.queueDisplay();
+    // The Weather layer shows the clock's day.
+    if (['layer', 'season', 'month', 'textureSize', 'flow', 'currents', 'borders', 'night', 'clouds', 'palette', 'patterns'].includes(key) || (key === 'clockDay' && view.layer === 'weather'))
+      app.display.queueDisplay();
     else app.scene.queueOverlays();
     app.probe.queueProbe();
     // A shared link carries the layer, the clock and the month.
@@ -84,6 +87,12 @@ export function createControls(app: App): Controls {
   const settings = new Settings(el('settings'), schema, params, defaults, view, viewDefaults, {
     paramsChanged: (final, key) => {
       if (terrainKeys.has(key)) state.importId = null;
+      // Monsters, fantasy races and the kinds to a place change no stage: only what is said of the beasts and the peoples.
+      if (final && (key === 'monsters' || key === 'fantasyRaces' || key === 'speciesRichness')) {
+        app.display.queueDisplay();
+        app.probe.queueProbe();
+        if (app.places.card.country !== null) app.places.openCountry(app.places.card.country);
+      }
       app.scene.applyView(); // the axial tilt sets the season's light
       app.run.syncChrome();
       if (final) app.run.queuePlan();
@@ -116,10 +125,34 @@ export function createControls(app: App): Controls {
     },
   });
 
+  /** How far round from the star the globe is turned to show a moon in the planet's shadow, in radians. */
+  const MOON_VIEW = (55 * Math.PI) / 180;
+  // The next eclipse is looked for once, and again when the clock has passed it or gone back before the search began.
+  let ahead: { calendar: unknown; from: number; next: Eclipse | null } | null = null;
   const toolbar = new Toolbar(el('toolbar'), view, viewChanged, layersFor(schema.stages), {
     hours: () => Number(params.dayLength) || 24,
     shown: () => clockOfSun(app.scene.sunLonNow()),
     moons: () => app.scene.moonsNow(),
+    eclipse: () => {
+      const calendar = app.manifest('nature')?.calendar;
+      const time = app.scene.timeNow();
+      if (!ahead || ahead.calendar !== calendar || time < ahead.from || (ahead.next !== null && time >= ahead.next.time)) {
+        ahead = { calendar, from: time, next: nextEclipse(calendar, time + 1e-6) };
+      }
+      return { now: eclipseNow(calendar, time), next: ahead.next, moons: calendar?.moons.length ?? 0 };
+    },
+    showEclipse: (e) => {
+      // An eclipse of the star is seen under the moon's shadow; one of a moon wherever that moon is up.
+      const calendar = app.manifest('nature')?.calendar;
+      const sunLon = sunLongitude(wrapDay(e.time));
+      const tilt = app.scene.globe.declination;
+      const shadow = e.of === 'star' ? shadowNow(calendar, e.time) : null;
+      const [lon, lat] = shadow ? shadowPlace(shadow, sunLon, tilt) : e.of === 'moon' ? [sunLon + Math.PI, -tilt] : [sunLon, tilt];
+      if (view.view !== 'globe') app.scene.map.flyTo(lon, lat);
+      // The globe is seen from outside: straight over the darkened moon only its far side would show, so it is looked at from the evening side, past the edge of the night.
+      else if (e.of === 'moon') app.scene.globe.flyTo(sunLon + MOON_VIEW, 0);
+      else app.scene.globe.flyTo(lon, lat);
+    },
   });
 
   const timeline = new Timeline(

@@ -260,6 +260,12 @@ export function nowRows(p: JourneyProfile, now: JourneyNow, countryName: (id: nu
         : `on the high water, ${metresText(s.highM)} · ${hoursText(wait, now.dayHours)} after reaching the quay · the harbour’s own clock`;
     rows.push([s.port ? `Sails from ${s.port}` : 'Puts to sea', when, note]);
   });
+  return [...rows, ...borderRows(p, countryName)];
+}
+
+/** The ruler's rows for the borders a journey crosses and the countries it was told to keep out of. */
+export function borderRows(p: JourneyProfile, countryName: (id: number) => string = () => ''): [string, string, string][] {
+  const rows: [string, string, string][] = [];
   const borders = p.borders ?? [];
   if (borders.length) {
     const uneasy = borders.filter((b) => b.relation === 'rival' || b.relation === 'tense' || b.disputed).length;

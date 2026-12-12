@@ -244,6 +244,7 @@ func TestDeeperHistoryIsServed(t *testing.T) {
 				Hazards    []string `json:"hazards"`
 				Encounters []string `json:"encounters"`
 				Rumours    []string `json:"rumours"`
+				Weather    []string `json:"weather"`
 			} `json:"hexes"`
 			Columns map[string]string `json:"columns"`
 		}
@@ -257,11 +258,15 @@ func TestDeeperHistoryIsServed(t *testing.T) {
 			if len(h.Encounters) != 6 || h.Rumours == nil || h.Hazards == nil {
 				t.Fatalf("%s: hex %s has %d encounters, rumours %v, hazards %v", at, h.Hex, len(h.Encounters), h.Rumours, h.Hazards)
 			}
+			// A die of weather for each of the four seasons.
+			if len(h.Weather) != 4 || !strings.Contains(h.Weather[0], "(d6): 1") || !strings.Contains(h.Weather[3], "°C by day") {
+				t.Fatalf("%s: the weather of hex %s is %q", at, h.Hex, h.Weather)
+			}
 		}
 		// The same tables as a booklet, a heading a hex.
 		r, booklet := get(t, ts.URL+at+sep+"format=md")
 		if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/markdown") || !strings.HasSuffix(r.Header.Get("Content-Disposition"), `-hex-tables.md"`) ||
-			!bytes.HasPrefix(booklet, []byte("# Hex tables of ")) || !bytes.Contains(booklet, []byte("\n6. ")) || !bytes.Contains(booklet, []byte("\n## ")) {
+			!bytes.HasPrefix(booklet, []byte("# Hex tables of ")) || !bytes.Contains(booklet, []byte("\n6. ")) || !bytes.Contains(booklet, []byte("\n## ")) || !bytes.Contains(booklet, []byte("\nWeather:\n\n- ")) {
 			t.Fatalf("%s as a booklet: %d %s %s", at, r.StatusCode, r.Header.Get("Content-Type"), r.Header.Get("Content-Disposition"))
 		}
 		if r, _ := get(t, ts.URL+at+sep+"format=xml"); r.StatusCode != 400 {

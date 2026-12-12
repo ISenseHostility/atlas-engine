@@ -237,6 +237,7 @@ export function createDisplay(app: App): Display {
         wealth: null,
         tide: null,
         swing: null,
+        sky: null,
         culture: null,
         score: null,
         limit: null,
@@ -268,6 +269,7 @@ export function createDisplay(app: App): Display {
         | 'wealth'
         | 'tide'
         | 'swing'
+        | 'sky'
         | 'culture'
         | 'score'
         | 'limit'
@@ -295,6 +297,16 @@ export function createDisplay(app: App): Display {
         );
       };
       if (!scrubbing) {
+        // The sky of the clock's day, read out at once while the forecast for the spot is on its way.
+        if (view.layer === 'weather' && catURL && !missing) {
+          store.load(api.weatherLayerURL(world.keys.climate, Math.round(view.clockDay), PROBE_SIZE, world.keys.nature && manifest('nature') ? world.keys.nature : ''), { min: 0, max: 255 }).then(
+            (loadedLayer) => {
+              next.sky = loadedLayer;
+              if (state.probeData === next) app.probe.queueProbe();
+            },
+            () => undefined,
+          );
+        }
         if (climate) {
           if (month !== null) {
             want('temp', climate, monthLayer('temperature', month), { min: -80, max: 80 });

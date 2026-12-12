@@ -427,6 +427,27 @@ export class Card {
     }
   }
 
+  /** The beasts and plants of the country: a line of names for each group, each name with what there is to say of it. */
+  setWildlife(groups: { heading: string; items: { text: string; title: string; danger: boolean }[] }[]): void {
+    this.root.querySelector('.card-wildlife')?.remove();
+    if (!groups.length) return;
+    const block = h('section', 'card-wildlife');
+    block.append(h('h3', 'eyebrow', 'Beasts and plants'));
+    for (const group of groups) {
+      const line = h('p', 'card-note');
+      line.append(`${group.heading}: `);
+      group.items.forEach((item, i) => {
+        const name = h('span', item.danger ? 'card-kind card-kind-danger' : 'card-kind', item.text);
+        name.title = item.title;
+        line.append(name, i < group.items.length - 1 ? ', ' : '');
+      });
+      block.append(line);
+    }
+    const after = this.root.querySelector('.card-climate') ?? this.root.querySelector('.card-facts');
+    if (after) after.after(block);
+    else this.root.append(block);
+  }
+
   setClimate(svg: string, caption: string, capital: string): void {
     this.root.querySelector('.card-climate')?.remove();
     const figure = h('figure', 'card-climate');

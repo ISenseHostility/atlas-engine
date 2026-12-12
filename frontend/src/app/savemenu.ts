@@ -1,4 +1,4 @@
-import { api } from '../api/client';
+import { api, fantasyQuery } from '../api/client';
 import { atlasEra, atlasFileName, atlasURL, hexKeyURL, rasterize, visibleBounds } from '../atlas';
 import { capturePicture } from '../capture';
 import { createAtlasDialog } from '../ui/atlasdialog';
@@ -86,7 +86,7 @@ export function setupSaveMenu(app: App): void {
       setStatus('There is no finished world to make a hex key of yet. Press Generate first.');
       return;
     }
-    download(hexKeyURL(world.keys[stage], options, format));
+    download(hexKeyURL(world.keys[stage], options, format) + fantasyQuery());
     setStatus(format === 'md' ? 'Writing the encounters and rumours of every hex…' : 'Writing the hex key…', 'info', 6);
   });
   for (const item of saveItems) {

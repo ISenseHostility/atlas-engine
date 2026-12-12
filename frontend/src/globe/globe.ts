@@ -43,7 +43,7 @@ function halo(uniforms: Uniforms): THREE.Mesh {
 /** A moon: a small grey ball lit by the planet's star, so its phase is the one the clock says. */
 function moonBall(uniforms: Uniforms): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
-    uniforms: { uSun: uniforms.uSun },
+    uniforms: { uSun: uniforms.uSun, uShade: { value: 0 } },
     vertexShader: `
       varying vec3 vDir;
       void main() {
@@ -52,6 +52,7 @@ function moonBall(uniforms: Uniforms): THREE.Mesh {
       }`,
     fragmentShader: `
       uniform vec3 uSun;
+      uniform float uShade;
       varying vec3 vDir;
       void main() {
         vec3 n = normalize(vDir);
@@ -59,7 +60,10 @@ function moonBall(uniforms: Uniforms): THREE.Mesh {
         // A few broad dark seas, so the ball reads as a moon and not a bead.
         float seas = sin(n.x * 5.1 + 1.3) * sin(n.y * 4.3 - 0.7) * sin(n.z * 6.2 + 2.1);
         vec3 ground = vec3(0.80, 0.78, 0.73) * (0.86 + 0.14 * smoothstep(-0.25, 0.35, seas));
-        gl_FragColor = vec4(mix(vec3(0.035, 0.04, 0.055), ground, lit), 1.0);
+        vec3 color = mix(vec3(0.035, 0.04, 0.055), ground, lit);
+        // In the planet's shadow only the red of its sunsets reaches the moon.
+        color = mix(color, vec3(0.62, 0.19, 0.10) * (0.3 + 0.7 * lit) * ground, uShade);
+        gl_FragColor = vec4(color, 1.0);
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), material);
@@ -73,6 +77,8 @@ export interface SkyMoon {
   lat: number;
   distance: number;
   radius: number;
+  /** How deep it stands in the planet's shadow, 0 to 1; left out for a moon clear of it. */
+  shade?: number;
 }
 
 /** The 3D view: an icosphere displaced by the elevation texture. */
@@ -128,6 +134,7 @@ export class Globe {
       const c = Math.cos(m.lat);
       ball.position.set(c * Math.sin(m.lon), Math.sin(m.lat), c * Math.cos(m.lon)).multiplyScalar(m.distance);
       ball.scale.setScalar(m.radius);
+      (ball.material as THREE.ShaderMaterial).uniforms.uShade.value = m.shade ?? 0;
     });
   }
 

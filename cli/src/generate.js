@@ -237,6 +237,8 @@ export async function generate(opts, extra, io) {
     const stem = fileStem(params.seed);
     const out = resolve(opts.out ?? stem);
     const notes = params.notes || undefined;
+    // No stage reads the monsters, the fantasy races or the kinds to a place either, so every export that tells of them is asked with them.
+    const fantasy = { monsters: params.monsters === 0 ? 0 : 1, races: params.fantasyRaces === 0 ? 0 : 1, kinds: params.speciesRichness || undefined };
 
     const manifests = new Map();
     const manifest = (stage) => {
@@ -281,9 +283,9 @@ export async function generate(opts, extra, io) {
     await mkdir(out, { recursive: true });
 
     for (const kind of opts.save ?? []) {
-      if (kind === 'planet') await save(`${stem}.planet`, `/api/export?${query({ key, kind: 'full', frames: opts.frames ? 1 : undefined, notes })}`);
-      if (kind === 'world') await save(`${stem}.world`, `/api/export?${query({ key, kind: 'world', notes })}`);
-      if (kind === 'recipe') await save(`${stem}.planet.json`, `/api/export?${query({ key, kind: 'recipe', notes })}`);
+      if (kind === 'planet') await save(`${stem}.planet`, `/api/export?${query({ key, kind: 'full', frames: opts.frames ? 1 : undefined, notes, ...fantasy })}`);
+      if (kind === 'world') await save(`${stem}.world`, `/api/export?${query({ key, kind: 'world', notes, ...fantasy })}`);
+      if (kind === 'recipe') await save(`${stem}.planet.json`, `/api/export?${query({ key, kind: 'recipe', notes, ...fantasy })}`);
     }
     if (opts.preview) await save('preview.png', `/api/preview.png?${query({ key })}`);
     for (const kind of opts.map ?? []) {
@@ -295,8 +297,8 @@ export async function generate(opts, extra, io) {
     for (const style of opts.atlas ?? []) {
       await save(atlasFile(style, opts['atlas-era']), `/api/export/atlas?${query({ key, style, ...page, title: opts.title, flags: opts['no-atlas-flags'] ? undefined : 1, era: opts['atlas-era'] })}`);
     }
-    for (const kind of opts.hexkey ?? []) await save(keyFile(kind), `/api/export/hexkey?${query({ key, format: kind, ...page })}`);
-    for (const kind of opts.gazetteer ?? []) await save(`gazetteer.${kind}`, `/api/export/gazetteer?${query({ key, format: kind, notes })}`);
+    for (const kind of opts.hexkey ?? []) await save(keyFile(kind), `/api/export/hexkey?${query({ key, format: kind, ...page, ...fantasy })}`);
+    for (const kind of opts.gazetteer ?? []) await save(`gazetteer.${kind}`, `/api/export/gazetteer?${query({ key, format: kind, notes, ...fantasy })}`);
     // The engine hands a site or a set of tiles over as a ZIP; here it is a folder, ready to open.
     const unpack = async (dir, path) => {
       report.status(`writing ${shown(dir)}`);
@@ -313,7 +315,7 @@ export async function generate(opts, extra, io) {
       report.clear();
       if (!opts.json && !opts.quiet) io.print(`  ${shown(dir)}${sep}  ${files.length} files, ${formatBytes(bytes)}; open ${shown(join(dir, 'index.html'))}`);
     };
-    if (opts.site) await unpack('site', `/api/export/site?${query({ key, notes, maps: opts['no-site-maps'] ? 0 : undefined })}`);
+    if (opts.site) await unpack('site', `/api/export/site?${query({ key, notes, maps: opts['no-site-maps'] ? 0 : undefined, ...fantasy })}`);
     if (opts.tiles !== undefined) await unpack('webmap', `/api/export/tiles?${query({ key, zoom: opts.tiles, format: opts['tile-format'] })}`);
 
     if (opts.layers || opts.textures || opts['list-layers']) {
@@ -383,7 +385,7 @@ export async function generate(opts, extra, io) {
       for (const layer of region.layers) await save(join(dir, `${layer}.png`), `${at}/layers/${layer}`);
       await save(join(dir, 'heightmap.png'), `${at}/heightmap`);
       for (const style of opts['zoom-atlas'] ?? []) await save(join(dir, `atlas-${style}.svg`), `${at}/atlas?${query({ style, title: opts.title })}`);
-      for (const kind of opts['zoom-hexkey'] ?? []) await save(join(dir, keyFile(kind)), `${at}/hexkey?${query({ format: kind })}`);
+      for (const kind of opts['zoom-hexkey'] ?? []) await save(join(dir, keyFile(kind)), `${at}/hexkey?${query({ format: kind, ...fantasy })}`);
       if (opts['zoom-plans']) {
         for (const [n, town] of region.towns.entries()) {
           await save(join(dir, 'plans', `${String(n).padStart(2, '0')}-${slug(town.name, 'town')}.json`), `${at}/towns/${n}/plan`);

@@ -59,6 +59,10 @@ func gazetteerOf(p pipeline.Params, need func(stage string) pipeline.Output) (ex
 	ch, _ := need("chronicle").(*world.Chronicle)
 	hi, _ := need("history").(*world.History)
 	g := gazetteer(p.Seed, p.MasterSeed(), co, bi, er, cl, tr, fa, na, ch, hi)
+	if b := wildlifeFrom(p, need); b != nil {
+		addPeoples(&g, co, peoplesFrom(p, co, b))
+		addWildlife(&g, co, b)
+	}
 	if hi != nil {
 		if s := housesSection(hi, co); len(s.Lines) > 0 {
 			g.Sections = append(g.Sections, s)

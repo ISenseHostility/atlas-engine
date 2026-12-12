@@ -13,17 +13,13 @@ import (
 
 // What the land does to the history: the rich conquer more, states fight
 // over the deposits in the ground, trading states found colonies over the
-// sea that later go their own way, mining towns stand until the seams give
-// out, and a calamity can weaken a state enough to bring it down.
+// sea that may later go their own way, mining towns stand until the seams
+// give out, and a calamity can weaken a state enough to bring it down.
 
 const (
 	// Per era and at full turmoil: the chance that a province with a rich
-	// deposit was taken in that era from a neighbour.
+	// deposit is taken by a neighbour.
 	warChance = 0.09
-	// Per era and at full turmoil: the chance that a small state by the sea
-	// was until then the colony of a trading state across the water. A
-	// colony has at most colonyMost provinces.
-	colonyChance, colonyMost = 0.22, 3
 	// A rich state conquers this many times as readily as the average at
 	// most, a poor one at least this.
 	purseLow, purseHigh = 0.7, 1.6
@@ -156,23 +152,26 @@ func (w *writer) overland(k int, provs map[int]bool) bool {
 	return false
 }
 
-// handBack gives province k of state a back to b, the neighbour it was
-// taken from in this era, if a stays in one piece without it and b does not
-// grow too large with it. Read forwards, a takes k from b and both live on.
-func (w *writer) handBack(k, a, b int, held map[int][]int) bool {
-	if k == w.capital[a] || len(held[a]) < 2 || w.share(held[b])+w.share([]int{k}) > maxShare {
+// take hands province k to state x, if its holder can lose it: it has held
+// it since the era began, it is not the holder's for good nor its seat, the
+// holder keeps other land in one piece, and x does not grow too large with
+// it.
+func (w *writer) take(k, x int, held map[int][]int) bool {
+	o := w.owner[k]
+	if k >= w.n || w.locked[k] || o == 0 || o == x || w.start[k] != o || len(w.provsOf(held[o])) < 2 || k == w.seat(o, held[o]) ||
+		w.share(held[x])+w.share([]int{k}) > maxShare {
 		return false
 	}
-	rest := make([]int, 0, len(held[a])-1)
-	for _, j := range held[a] {
+	rest := make([]int, 0, len(held[o])-1)
+	for _, j := range held[o] {
 		if j != k {
 			rest = append(rest, j)
 		}
 	}
-	if len(w.pieces(rest)) > len(w.pieces(held[a])) {
+	if len(w.pieces(rest, -1)) > len(w.pieces(held[o], -1)) {
 		return false
 	}
-	w.owner[k] = b
+	w.owner[k] = x
 	return true
 }
 
@@ -194,28 +193,17 @@ func (w *writer) rivals(k int, touched map[int]bool) []int {
 	return ids
 }
 
-// commerce undoes what trade brought about in era t: the wars over the
-// deposits, and the colonies that went their own way.
-func (w *writer) commerce(t int, touched map[int]bool) []world.Event {
-	events := w.depositWars(touched)
-	if w.tr != nil {
-		events = append(events, w.freeColonies(touched)...)
-	}
-	return events
-}
-
-// depositWars gives provinces with a deposit back to the neighbour they
-// were taken from. Read forwards, a state goes to war for the ore, the coal
-// or the salt of the land next door, and takes it.
-func (w *writer) depositWars(touched map[int]bool) []world.Event {
+// oreWars lets a state go to war for the ore, the coal or the salt of the
+// land next door, and take the province it lies in.
+func (w *writer) oreWars(touched map[int]bool) []world.Event {
 	var events []world.Event
 	r := w.tradeR
-	for k := range w.h.Provinces {
+	for k := 0; k < w.n; k++ {
 		// The same draws whatever comes of them.
 		draw, pick := r.Float64(), r.Float64()
 		d := w.deposit[k]
-		a := w.owner[k]
-		if d < 0 || a == 0 || touched[a] {
+		o := w.owner[k]
+		if d < 0 || o == 0 || touched[o] || w.locked[k] {
 			continue
 		}
 		dep := w.co.Deposits[d]
@@ -226,91 +214,13 @@ func (w *writer) depositWars(touched map[int]bool) []world.Event {
 		if len(cand) == 0 {
 			continue
 		}
-		b := cand[min(len(cand)-1, int(pick*float64(len(cand))))]
-		if !w.handBack(k, a, b, w.holdings()) {
+		x := cand[min(len(cand)-1, int(pick*float64(len(cand))))]
+		if !w.take(k, x, w.holdings()) {
 			continue
 		}
-		touched[a], touched[b] = true, true
-		text := fmt.Sprintf("%s went to war for the %s of %s, and took %s from %s.", w.Ref(a), dep.What, dep.Name, w.h.Provinces[k].Name, w.ref(b))
-		events = append(events, w.event(world.EventWar, text, k, a, b))
-	}
-	return events
-}
-
-// freeColonies puts small states by the sea back under the trading state
-// across the water that founded them. Read forwards, the colony declares
-// itself free. Further back, the founding itself is told by retreat, when
-// the land is first held.
-func (w *writer) freeColonies(touched map[int]bool) []world.Event {
-	var events []world.Event
-	r := w.tradeR
-	held := w.holdings()
-	for _, b := range alive(held) {
-		draw, pick := r.Float64(), r.Float64()
-		provs := held[b]
-		if touched[b] || len(provs) == 0 || len(provs) > colonyMost || draw >= colonyChance*w.turmoil || w.owner[provs[0]] != b {
-			continue
-		}
-		harbour := false
-		for _, k := range provs {
-			harbour = harbour || w.port[k]
-		}
-		if !harbour {
-			continue
-		}
-		first := w.h.Provinces[w.oldest(provs)].Settled
-		var cand []int
-		var weight []float64
-		total := 0.0
-		for _, a := range w.neighbours(provs, b) {
-			seat := w.capital[a]
-			if touched[a] || seat < 0 || !w.port[seat] || len(held[a]) <= len(provs) || w.share(held[a])+w.share(provs) > maxShare {
-				continue
-			}
-			// The mother country is older than its colony, and lies over the sea.
-			if w.h.Provinces[seat].Settled >= first {
-				continue
-			}
-			mine := map[int]bool{}
-			for _, k := range held[a] {
-				mine[k] = true
-			}
-			byLand := false
-			for _, k := range provs {
-				byLand = byLand || w.overland(k, mine)
-			}
-			if byLand {
-				continue
-			}
-			// Rich market towns send out the most ships.
-			wt := w.wealth[seat]
-			if s := w.site[seat]; s >= 0 && s < len(w.tr.Towns) {
-				wt *= 1 + w.tr.Towns[s].Traffic
-				if w.tr.Towns[s].Hub {
-					wt *= 2
-				}
-			}
-			cand = append(cand, a)
-			weight = append(weight, wt)
-			total += wt
-		}
-		if len(cand) == 0 || total <= 0 {
-			continue
-		}
-		a, at := cand[len(cand)-1], pick*total
-		for i, wt := range weight {
-			if at -= wt; at < 0 {
-				a = cand[i]
-				break
-			}
-		}
-		for _, k := range provs {
-			w.owner[k] = a
-		}
-		touched[a], touched[b] = true, true
-		text := fmt.Sprintf("%s, a colony of %s over the sea, declared itself free.", w.Ref(b), w.ref(a))
-		events = append(events, w.event(world.EventSplit, text, w.capital[b], b, a))
-		held = w.holdings()
+		touched[o], touched[x] = true, true
+		text := fmt.Sprintf("%s went to war for the %s of %s, and took %s from %s.", w.Ref(x), dep.What, dep.Name, w.label[k], w.ref(o))
+		events = append(events, w.event(world.EventWar, text, k, x, o))
 	}
 	return events
 }
@@ -323,7 +233,7 @@ func (w *writer) colony(id int, provs, held []int) bool {
 		return false
 	}
 	seat := w.capital[id]
-	if seat < 0 || !w.port[seat] || w.owner[seat] != id {
+	if seat < 0 || seat >= w.n || !w.port[seat] || w.owner[seat] != id {
 		return false
 	}
 	mine := map[int]bool{}
@@ -339,13 +249,13 @@ func (w *writer) colony(id int, provs, held []int) bool {
 }
 
 // calamities draws the disasters of era t. One grave enough may bring a
-// change on the state it struck, which is undone here: the state falls to a
-// neighbour, loses the stricken town, sees a part of it break away, or
-// falls apart. Whom it struck is known once the era is undone.
+// change on the state it struck: the state falls to a neighbour, loses the
+// stricken town, sees a part of it break away, or falls apart. It strikes
+// land a state held when the era began.
 func (w *writer) calamities(t int, touched map[int]bool) []world.Event {
 	h := w.h
 	n := len(h.Provinces)
-	if w.risk == nil || n == 0 {
+	if w.risk == nil || n == 0 || w.disasterRate <= 0 {
 		return nil
 	}
 	top := map[string]float64{}
@@ -366,7 +276,7 @@ func (w *writer) calamities(t int, touched map[int]bool) []world.Event {
 		total := 0.0
 		for k := range weight {
 			weight[k] = 0
-			if w.owner[k] == 0 || w.risk[kind][k] <= 0 {
+			if w.owner[k] == 0 || w.owner[k] != w.start[k] || w.risk[kind][k] <= 0 {
 				continue
 			}
 			v := w.risk[kind][k] / top[kind]
@@ -435,15 +345,29 @@ func (w *writer) reached(k int, severity float64) []int {
 	return out
 }
 
-// befall undoes what disaster d brought on the state that held province k.
-// which, 0…1, picks among the changes the map allows.
+// befall is what disaster d brought on the state that held province k.
+// which, 0…1, picks among the changes the map allows: a neighbour conquers
+// the weakened state, or takes the stricken town; the land around the town
+// breaks away; or the state falls apart.
 func (w *writer) befall(t, k int, d *world.Disaster, which float64, touched map[int]bool) (world.Event, bool) {
-	a := w.owner[k]
-	if a == 0 || touched[a] {
+	v := w.owner[k]
+	if v == 0 || touched[v] {
 		return world.Event{}, false
 	}
 	held := w.holdings()
+	provs := w.provsOf(held[v])
+	past := w.h.Polities[v-1].Country == 0
+	seat := w.seat(v, held[v])
 	rivals := w.rivals(k, touched)
+	// Who may conquer it: a neighbour that does not grow too large with it.
+	var foes []int
+	if past {
+		for _, x := range w.neighbours(held[v], v) {
+			if !touched[x] && w.share(held[x])+w.share(held[v]) <= maxShare {
+				foes = append(foes, x)
+			}
+		}
+	}
 	type option struct {
 		kind   string
 		weight float64
@@ -454,29 +378,17 @@ func (w *writer) befall(t, k int, d *world.Disaster, which float64, touched map[
 		options = append(options, option{kind, weight})
 		total += weight
 	}
-	away := k != w.capital[a] && len(held[a]) >= 2
-	if away && len(held) < maxStates {
+	away := k != seat && len(provs) >= 2 && !w.locked[k]
+	if len(foes) > 0 {
 		add(world.EventConquest, 3)
 	}
 	if away && len(rivals) > 0 {
 		add(world.EventWar, 3)
 	}
-	// The neighbour the state broke away from: the largest that stays small enough.
-	parent := 0
-	if len(held[a]) <= 4 {
-		for _, b := range w.neighbours(held[a], a) {
-			if touched[b] || len(held[b]) < len(held[a]) || w.share(held[b])+w.share(held[a]) > maxShare {
-				continue
-			}
-			if parent == 0 || w.people(held[b]) > w.people(held[parent]) {
-				parent = b
-			}
-		}
-	}
-	if parent != 0 {
+	if away && len(provs) >= 3 && w.room() {
 		add(world.EventSplit, 2)
 	}
-	if len(held) >= 3 && w.share(held[a]) < bigShare*2 {
+	if past && len(provs) >= 3 {
 		add(world.EventCollapse, 1)
 	}
 	if len(options) == 0 {
@@ -489,27 +401,33 @@ func (w *writer) befall(t, k int, d *world.Disaster, which float64, touched map[
 			break
 		}
 	}
-	town := w.h.Provinces[k].Name
+	town := w.label[k]
+	turn := int(which * 7919)
 	switch pick {
 	case world.EventConquest:
-		ev, ok := w.unconquer(t, a, held[a], touched, k)
-		if ok {
-			d.Outcome, d.Other = world.EventConquest, a
+		x := foes[turn%len(foes)]
+		for _, j := range held[v] {
+			w.owner[j] = x
 		}
-		return ev, ok
+		touched[x], touched[v] = true, true
+		d.Outcome, d.Other = world.EventConquest, x
+		return w.event(world.EventConquest, fmt.Sprintf("%s conquered %s, which the %s had left too weak to stand.", w.Ref(x), w.ref(v), d.Kind), seat, x, v), true
 	case world.EventWar:
-		b := rivals[min(len(rivals)-1, int(which*7919)%len(rivals))]
-		if !w.handBack(k, a, b, held) {
+		x := rivals[turn%len(rivals)]
+		if !w.take(k, x, held) {
 			return world.Event{}, false
 		}
-		touched[a], touched[b] = true, true
-		d.Outcome, d.Other, d.Taken = world.EventWar, a, town
-		return w.event(world.EventWar, fmt.Sprintf("%s took %s from %s, which the %s had left too weak to hold it.", w.Ref(a), town, w.ref(b), d.Kind), k, a, b), true
+		touched[x], touched[v] = true, true
+		d.Outcome, d.Other, d.Taken = world.EventWar, x, town
+		return w.event(world.EventWar, fmt.Sprintf("%s took %s from %s, which the %s had left too weak to hold it.", w.Ref(x), town, w.ref(v), d.Kind), k, x, v), true
 	case world.EventSplit:
-		d.Outcome, d.Other = world.EventSplit, a
-		return w.unsplit(a, parent, held[a], touched), true
+		ev, ok := w.breakAway(t, v, held[v], k, 1+turn%3, true, touched)
+		if ok {
+			d.Outcome, d.Other = world.EventSplit, ev.Polities[0]
+		}
+		return ev, ok
 	default:
-		ev, ok := w.rebuildEmpire(t, held, touched, a)
+		ev, ok := w.fall(t, v, touched)
 		if ok {
 			d.Outcome = world.EventCollapse
 		}

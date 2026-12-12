@@ -6,6 +6,7 @@ import {
   moonAltitude,
   moonPhase,
   moonsNow,
+  nextHighWater,
   phaseIconSVG,
   phaseName,
   portLag,
@@ -184,5 +185,27 @@ describe('the tide at a harbour', () => {
     expect(svg).toContain('class="tide-now" x1="100"');
     expect(svg).not.toContain('NaN');
     expect(tideCurveSVG(three, port, 3)).not.toContain('tide-now');
+  });
+});
+
+// The server follows a journey through the tides with its own copy of these
+// sums (backend/internal/travel/tide.go). The figures below are the ones its
+// test holds too: change one side and the other must follow.
+describe('the tide as the server works it out', () => {
+  const two = {
+    moons: [
+      { days: 29.5, hours: 708, size: 1, tide: 1 },
+      { days: 76.7, hours: 1840.8, size: 0.2, tide: 0.044 },
+    ],
+  };
+  it('stands at the same height', () => {
+    expect(tideHeight(two, { site: 3, lon: 12.5, rangeM: 4.2 }, 10.25)).toBeCloseTo(3.4036, 3);
+    expect(tideHeight(two, { site: 17, lon: -140, rangeM: 2 }, 311.9)).toBeCloseTo(0.5949, 3);
+    expect(tideHeight(two, { site: -1, lon: 0, rangeM: 6 }, 0)).toBeCloseTo(4.1244, 3);
+  });
+  it('comes to its next high water at the same moment', () => {
+    const high = nextHighWater(two, { site: 3, lon: 12.5, rangeM: 4.2 }, 10.25)!;
+    expect(high.time).toBeCloseTo(10.6919, 3);
+    expect(high.m).toBeCloseTo(4.1315, 3);
   });
 });

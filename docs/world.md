@@ -479,13 +479,14 @@ kind shows from far out, the rest as you zoom in.
 
 ## History
 
-The History stage writes how the countries of today came to be. Switch the
+The History stage plays out how the countries of today came to be, forward
+from the first states. Switch the
 timeline to **History**: its stops are eras half a century apart, from the
 first states to **Now**, the map as the Countries stage drew it. Each era
 shows the states of the time in their colours, with their names and a ring at
 each seat, and the key counts them and names the largest and the empires.
 Under the scrubber the era's events are listed: who rose, spread, conquered,
-broke away, joined another or fell apart. Click a line and the view turns to
+broke away, founded an empire, fell apart, pushed into the wild or left it. Click a line and the view turns to
 where it happened. Over a state the readout gives its name, size, seat and the
 years it lasted. Entering History turns the layer to Countries unless the
 Borders switch is on, in which case the era's borders are drawn over any
@@ -519,24 +520,47 @@ and the disputes are those of today and are shown at Now only.
 | Turmoil | How often states conquer each other, break apart and gather into empires, 0 to 1 (default 0.5). At 0 they only grow |
 
 **How it is written.** The land is cut into provinces: each town of today with
-the land of its country nearest to it. The history is written backwards from
-today, so it always ends on the map you see:
+the land of its country nearest to it. The history is played forward, an era
+at a time, and three things move the map:
 
 - **Settling.** Land is settled outward from the cradle of each culture, along
-  the land and the sea routes, and is full after six-tenths of the eras.
-  Stepping back in time, the land settled last falls away. Read forwards, the
-  first states rise in the cradles and spread over the land.
-- **Breaking and joining.** Where taking away that land cuts a state in two,
-  the cut-off pieces become states of their own. Read forwards, they join it.
-- **Undoing.** Each era some changes are undone, more of them the higher the
-  turmoil: a far part of a state is made a state again (read forwards, it was
-  conquered), a state is merged into a neighbour (read forwards, it
-  broke away), or three to six neighbours are put together into an empire
-  (read forwards, the empire fell apart). A state may hold at most a quarter
-  of the land and an empire 22%, and a state takes part in one change an era.
+  the land and the sea routes, and is full after six-tenths of the eras. When
+  a province opens, a state beside it spreads into it (its own people before
+  strangers) or, about one time in five, a state of its own rises there.
+- **Strife.** Each era, the more often the higher the turmoil, a state
+  conquers a weaker neighbour whole, a far part of a state breaks away, a
+  state brings two to four neighbours under it and founds an empire, and an
+  empire or an overgrown state falls apart into the towns that were its
+  strongest. No state grows past a quarter of the land by conquest and no
+  empire is founded larger than 22%, and a state takes part in one change an
+  era.
+- **Destiny.** Only the ending is fixed. Before the first state rises, every
+  province is given the era in which it passes for good to the country that
+  holds it today: its capital first, the land farther from it later, and the
+  borders of today are reached somewhere between a third of the way from the
+  country's rise to the present and the present itself. Until that era the
+  province is anyone's. So a country may rise late, breaking away from the
+  state that held its capital or coming out of the fall of an empire; it may
+  hold land that is another's now, and lose its own for a while. When the era
+  comes the land changes hands, and the event says how: the country took the
+  town in war, conquered the state that held it, or rose there. About a third
+  of the countries (fewer the higher the turmoil) stand from the day their
+  land is settled; the others rise at any time since, and a country never
+  ends once it has risen.
 
-**What else moves it.** The history is still written backwards, and three
-more things are worked into it:
+At a turmoil of 0 every province goes to its country the moment it is settled,
+and the states only rise and grow.
+
+**The marches.** States of the past also reach into what is wilderness today.
+The land no country holds now, where people can live at all and within some
+400 km of a country, is cut into *marches* about the size of a province. A
+state with land beside a march may push into it, keep an outpost there for a
+century or more and give it up again: the era's layer draws the march in the
+state's colour, the events tell of the push and of the retreat (*left*), and
+the outpost is a ruin of today. A march is held once and by no one at the
+present.
+
+**What else moves it.** Three more things are worked into the same eras:
 
 - *Towns and people.* Each era has its own towns and its own count of
   people. A province is settled before its town is founded, a town grows
@@ -552,7 +576,8 @@ more things are worked into it:
   neighbours go to **war** over a deposit and a town changes hands; a state
   with a rich harbour founds a **colony** over the sea, which may later
   declare itself free; a **mine** is opened and, eras later, runs out; and a
-  disaster may bring a conquest, a lost town, a breakaway or a collapse.
+  disaster may bring a conquest, a lost town, a breakaway or a collapse on
+  the state whose town it struck.
 
 States that never reach today get names in their culture's language, unused
 by any country; an empire is "the Empire of" its seat. Colours are picked so
@@ -567,7 +592,11 @@ lasted), and `eras`, oldest first, each with its years ago, its states (id,
 polity, seat, label position, area, the people living on its land today) and
 its events. Each era has a layer, `era00`, `era01` and so on, drawn like the
 country layer: 0 is water, 255 land no state holds, and the rest the ids of
-that era's states.
+that era's states, on the provinces and on the marches they hold. `marches`
+lists the marches some state held (name, place, area and the eras it was
+held in), each era has `marches`, the polity holding each, beside `owner`
+for the provinces, and the stats count the `marches` and the countries
+`risen` after the first era.
 
 ## Peoples, wealth, moons and the chronicle
 
@@ -617,6 +646,29 @@ and across each other at the quarters, so the range runs from springs to
 neaps), and how the water stands now. Every harbour keeps its own lag behind
 the moon.
 
+**Eclipses.** Each moon's round is tilted a few degrees (5°, 9° and 3°)
+against the plane the planet goes round its star in, and the two places
+where it crosses that plane drift backward round the sky in some years
+(18.6, 11.3 and 6.7). So most new and full moons pass the line through
+planet and star by, and now and then one falls on it: at a new moon the moon
+covers the star and its shadow crosses the day side from west to east, at a
+full moon the moon goes into the planet's shadow and turns a dull red.
+Eclipses therefore come in seasons about half a year apart, some 2.4 of the
+star and 1.5 of the moon a year under a moon like Earth's. How far out a
+moon stands follows from how long it takes to go round, and its size from
+its weight, both as for a planet like Earth; its distance swings by a
+twentieth over a round, so a moon like Earth's covers the star whole when it
+is near (a **total** eclipse) and leaves a ring of it when it is far (an
+**annular** one), and where only the half shadow reaches the planet the
+eclipse is **partial**. A moon that goes round in a few days stands so near
+that it eclipses at almost every round. The key of the **Tides** layer says
+how many eclipses a year the sky brings, under the calendar. With **Night** on, the ring-and-disc button
+on the clock tells the next eclipse and sets the clock to its middle,
+turning the view to where it is seen; it glows while one is under way. The
+shadow darkens the ground it lies on, the readout says how much of the
+star's width the moon covers at the pointer or how deep a moon that is up
+there stands in the planet's shadow, and the darkened moon is drawn red.
+
 **Warm afternoons, cold nights.** The climate knows how far a day swings
 from the cold before dawn to the warm afternoon: widely in dry air far from
 the sea and in thin mountain air, little in wet air, on a coast and near the
@@ -625,6 +677,78 @@ readout gives it at a point as an afternoon and a night about the mean (and,
 with Night on, the temperature at the hour of the clock), and the climate
 chart shades a band from each month's nights to its afternoons: a dry month
 swings more than a wet one.
+
+**Beasts and plants.** A finished world has a bestiary. It is not a stage
+either: it is read off the biomes, the terrain, the final climate and the
+map of countries when it is first asked for. The land is parted into
+*realms*: a landmass that holds three hundredths of the world's land or more
+is one, a great one is parted into up to five by land distance, and small
+islands belong to the realm nearest across the water; the seas north and
+south of the equator are two more. Every biome is a *habitat* by its name
+(so a table of your own keeps working), and the seas are warm shallows, cool
+coasts, ice-bound or open by their temperature. For each habitat a realm
+holds enough of, it draws four to eight animals and two to four plants (the
+more, the more of the realm the habitat covers; see **Kinds per place**
+below) from some three hundred forms (an antelope, a wolf, a pine, a reed) that fit the
+habitat and how warm it is there, and gives each a look of its own: the
+grey antelope here, the twin-horned one there. A look is never used twice,
+so when a form runs out of looks one kind ranges over several realms. A
+kind is named by the people with the most land in its range, in their
+language and after what it looks like: *red horn*, *great wing*. The
+**Beasts and plants** layer draws the realms, and the kinds turn up in the
+readout, on the country cards, in the encounter tables of the hex key and
+in the gazetteer.
+
+**Monsters.** Unless the **Monsters** switch (under Countries) is off, the
+bestiary also has the things out of tales and the beasts grown past all
+reason: dragons, wyverns and lindworms, griffins and unicorns, trolls,
+ogres and hags, the walking dead, krakens and sea serpents, spiders the
+size of a cart. They come from a catalogue of their own, some two hundred
+forms in about seven hundred possible kinds, and are drawn like the beasts
+(by habitat, by warmth, a look to a realm, named in the local language)
+but after them and from a draw of their own, so a world's beasts and
+plants are the same with monsters and without. Every habitat of a realm
+has two to six monsters, by how much of the realm it covers. A monster
+has a rumour told of it at the inns and is met in the encounter tables,
+and the gazetteer gives the monsters a chapter of their own. All of them
+are folklore or made up for this.
+
+**Kinds per place.** How many kinds a habitat of a realm has is the
+**Kinds per place** setting (under Countries), from 0.5 to 4. At 1 a
+habitat has two to four animals, one or two plants and one to three
+monsters; the setting multiplies that, and a new world has 2. More kinds to
+a place means more kinds in the world, until a form runs out of looks and
+its kinds range over several realms. One dangerous beast is drawn to every
+four while there are others to choose. Like the two switches it is read by
+no stage and generates nothing again.
+
+**Peoples.** Unless the **Fantasy races** switch (under Countries) is off,
+not every culture is human. Besides humans there are thirteen races:
+elves, dwarves, orcs, halflings, goblins, gnomes, giants, lizardfolk,
+centaurs, catfolk, birdfolk, minotaurs and fauns. About half the cultures
+stay human, and the rest are shared out by the land each culture lives on:
+the mountains go to the dwarves, the old woods to the elves, the marshes
+to the lizardfolk, the grass to the centaurs. A race has one culture
+unless the world has more cultures than races to go round, and a culture
+that branched from another is often of its race. A world with one culture
+is human. A race changes what a people is called and what is said of it
+(its build, how long it lives, what it lives in); the map, the history
+and the languages are worked out the same for every race. Neither switch
+is read by any stage, so turning one on or off generates nothing again.
+
+**The weather of a day.** The clock's day has weather everywhere. It is not
+a stage and nothing is stored: any day at any place is worked out when it is
+asked for, from the seed, the twelve months of the final climate, the daily
+swing and the winds. Fields of noise drift with the season's wind and are
+made anew every few days: one says where the rain systems are, one how the
+day's warmth departs from the month's, two how the wind blows about its mean,
+one where fog lies. A month that is wet has many wet days and a dry one few,
+and what falls on a wet day is drawn so that a year adds up to the climate's
+rain; a wet day swings less than a clear one; rain falls as snow in the cold;
+the wind rises in a rain system and gales follow. Great storms form over warm
+seas where the nature stage marks cyclones. The **Weather of the day** layer
+draws it, the readout gives the week to come, a measured journey is followed
+through it day by day, and the hex key rolls a die on it for each season.
 
 **The chronicle** is the last stage. It ties the history to the world of
 today and writes what the other stages leave out:
@@ -678,9 +802,20 @@ setting. Ice sheets are placed from the
 climate of bare ground and do not feed back into it: an ice sheet's own
 height and brightness are stood in for by a fixed margin, not computed.
 
-Smaller gaps: the clock of the night side turns the star, the moons and the
-tides, not the weather: the daily swing is a figure of the climate, not a
-simulated day, and the moons cast no eclipses; a tide follows the moons with
+Smaller gaps: the beasts and plants are drawn from a fixed list of forms
+and live wherever their habitat is in their realm: nothing is hunted out,
+herded or sown, no kind is told of in the history, and the regional zoom
+does not place them finer than the planet does; the monsters are the same,
+with no lair of their own on the map and no part in the history; a race is
+a name and a description, with no effect on borders, wars, towns or
+trade, and there are no countries of mixed race; the weather of a day is drawn from the climate by drifting
+noise, not by a model of the air: its fronts have no physics, and a day is
+one sky from midnight to midnight at longitude 0; eclipses are reckoned by
+the web app alone, for a star and a planet like the Sun and Earth, with the
+star's height over the equator taken from the season shown and not from the
+day of the year: no export lists them, a moon is never covered by another,
+and the faint half shadow of the planet on a moon is not counted;
+a tide follows the moons with
 a lag each harbour keeps, not the shape of its sea; the swing of a region is
 the planet's, not worked out anew on its fine raster; the
 planet's sights are read
@@ -691,13 +826,17 @@ world: its rivers, lakes and sights do not change the planet's; its villages
 and tracks are the planet's and agree between overlapping regions of one
 size, but regions of different sizes draw from different levels of the
 lattice, and fields and bridges follow each region's own rivers); a town's
-street plan is drawn from the region it is opened in, so the same town may
-be laid out differently in a square of another size; plates keep their
+street plan is laid out on the world's grid of about 30 km, so that it is the
+same in every region: its shore, river and roads lie the way the planet has
+them, which may be a little off from the finer coast and rivers the region
+draws around the town; plates keep their
 speed in cm a year whatever the planet's size, so very small planets are not
 offered; a month's rain is fitted from three states of the moisture model
 unless *Rain month by month* is on; a journey's days by month are reckoned
-from the climate along the way, not from a model of the weather, a ship waits
-for high water but not for wind or daylight, and a way round a country keeps
+from the climate along the way, and only the journey set out on the clock
+meets each day's weather; a ship waits for high water and for wind but not
+for daylight, a traveller by road never waits a day out, and a way round a
+country keeps
 out of its land, not out of its waters; a region's ruins are the chronicle's,
 placed at the cell the lost town stood on, and no ruin is found that the
 chronicle does not tell of; resources
@@ -713,6 +852,7 @@ the diplomacy of an era is read from the wars, breakaways and unions the
 history tells and from who spoke whose language, not from the trade and the
 faiths of the time as today's is, and the languages of an era are drawn on the
 land their speakers hold today;
-and the history is written backwards from today's map, so its towns, wars,
-colonies and disasters are fitted to borders that were already decided, and
-land no country holds today was never held by a state of the past.
+and the history is played forward but ends on a map that was drawn first: when
+each province passes to its country of today is laid down before the first
+state rises, a country of today never falls once it has risen, and only the
+edge of the wilderness, not all of it, was ever held by a state of the past.

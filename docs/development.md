@@ -84,7 +84,10 @@ backend/
     koppen          Köppen climate classes from the stored climate
     pipeline        Stage interface, keys, LRU cache, single-flight job runner, the presets, recipes in a query string
     stages/         supercontinent plates drift surface sealevel climate erosion hydrology biomes habitability resources countries nature trade (twice: before the history, and last) history faiths chronicle
-    travel          a journey between two towns: the heights along it, and the days it takes in each month
+    travel          a journey between two towns: the heights along it, the days it takes in each month, and the log of it day by day through the weather and the tides
+    wildlife        the beasts and plants of a finished world: realms, habitats and the kinds of each, named in the local language, and the monsters where the recipe has them; no stage either
+    folk            the races of a world's peoples: which culture is of which, read off the land it lives on; no stage either
+    weather         the weather of any day at any place, from the seed and the final climate; no stage and nothing stored
     tect            the forces on the plates: slab pull, trench suction, ridge push, drag, collision, the swell (shared by plates and drift)
     hydro           priority-flood, receivers, runoff (shared by erosion and hydrology)
     world           the data each stage produces
@@ -116,6 +119,7 @@ frontend/src/
   daytime.ts        the time of day: where the star stands at an hour, the local time, how brightly a country's lamps burn
   calendar.ts       the planet's calendar: its day, year, moons and months, and the tides in words
   moons.ts          the moons on the clock: each one's phase and place in the sky, and the tide at a harbour by the hour
+  eclipses.ts       eclipses of the star and of the moons: when they fall, where a moon's shadow lies and what a place sees of it
   diplomacy.ts      how countries stand to each other: the layer's colours, the key and the card's lines
   tongues.ts        languages, dialects and minorities: the layer's colours, the key and the card's lines
   townplan.ts       a town's street plan as an SVG
