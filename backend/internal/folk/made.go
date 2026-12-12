@@ -167,8 +167,16 @@ var (
 	raids  = []string{"overran", "swept over", "fell upon", "stormed"}
 )
 
-// made is the peoples of worlds by seed.
-var made sync.Map
+// made is the peoples of the worlds last asked for, by seed. Making them is
+// cheap, so it holds few: a server that draws world after world must not
+// keep the peoples of every one, and when it is full it starts again.
+var made = struct {
+	sync.Mutex
+	of map[uint64][]Race
+}{of: map[uint64][]Race{}}
+
+// madeKept is how many worlds' peoples are kept.
+const madeKept = 64
 
 // madePrefix begins the key of a made race.
 const madePrefix = "kin"
@@ -176,8 +184,11 @@ const madePrefix = "kin"
 // Made are the peoples made for a world, one for each kind of country, in
 // an order of the world's own.
 func Made(seed uint64) []Race {
-	if got, ok := made.Load(seed); ok {
-		return append([]Race(nil), got.([]Race)...)
+	made.Lock()
+	got, ok := made.of[seed]
+	made.Unlock()
+	if ok {
+		return append([]Race(nil), got...)
 	}
 	r := rand.New(rand.NewPCG(seed, 0x6b696e666f6c6b))
 	out := make([]Race, 0, len(cradles))
@@ -266,7 +277,12 @@ func Made(seed uint64) []Race {
 		}
 		out = append(out, rc)
 	}
-	made.Store(seed, out)
+	made.Lock()
+	if len(made.of) >= madeKept {
+		clear(made.of)
+	}
+	made.of[seed] = out
+	made.Unlock()
 	return append([]Race(nil), out...)
 }
 

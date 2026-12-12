@@ -209,3 +209,24 @@ func TestCulturesGetMadeRaces(t *testing.T) {
 		}
 	}
 }
+
+// The peoples of many worlds can be asked for without the first being
+// lost or changed: those kept are few, and a world's are made again the
+// same when they have been let go.
+func TestMadeRacesAreMadeAgainTheSame(t *testing.T) {
+	first := folk.Made(1)
+	for seed := uint64(2); seed < 400; seed++ {
+		if len(folk.Made(seed)) != len(first) {
+			t.Fatalf("world %d has other peoples than the first has", seed)
+		}
+	}
+	again := folk.Made(1)
+	for i := range first {
+		if first[i].Key != again[i].Key || first[i].Line() != again[i].Line() {
+			t.Errorf("%s came back as %s", first[i].Name, again[i].Name)
+		}
+		if got, ok := folk.RaceOf(first[i].Key); !ok || got.Line() != first[i].Line() {
+			t.Errorf("%s is not found by its key after many worlds", first[i].Name)
+		}
+	}
+}

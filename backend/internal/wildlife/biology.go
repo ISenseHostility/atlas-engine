@@ -367,12 +367,15 @@ func (b *Bestiary) Biology(sp *Species) Biology {
 	switch {
 	case sp.Plant:
 		bio.Senses = pick(r, "It turns its leaves to follow the sun.", "It closes at a touch.", "It answers grazing with a bitterness that builds through the season.")
+	case sp.Kind == KindFish && bio.Guild == GuildPredator:
+		// What hunts in the water does not hunt by the senses of the land.
+		bio.Senses = pick(r, "A line of pits along its side feels every movement in the water.", "It tastes blood in the water at a league.", "It feels the heartbeat of what hides in the sand.")
+	case sp.Kind == KindFish:
+		bio.Senses = "A line of pits along its side feels every movement in the water."
 	case bio.Nocturnal:
 		bio.Senses = pick(r, "It finds its way by ear, in the dark.", "Its eyes gather what light there is and give it back green.", "It feels the air move on its whiskers.")
 	case bio.Guild == GuildPredator:
 		bio.Senses = pick(r, "Its eyes face forward, and judge a leap to a hand's breadth.", "Its nose follows a trail a day old.", "It hears a mouse under a foot of snow.")
-	case sp.Kind == KindFish:
-		bio.Senses = "A line of pits along its side feels every movement in the water."
 	case sp.Kind == KindBird:
 		bio.Senses = "It sees a seed or a mouse from a height at which it is itself a speck."
 	case sp.Kind == KindInsect:

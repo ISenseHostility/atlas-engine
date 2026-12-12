@@ -146,3 +146,28 @@ func TestEveryKindIsALivingThing(t *testing.T) {
 	bio := n.BioOf(sp.ID)
 	t.Logf("the %s: %s %s %s %s %s %s %v", sp.Common, bio.Body, bio.Colour, bio.Diet, bio.Behaviour, bio.Breeding, bio.Senses, bio.Adaptations)
 }
+
+// What lives in the water senses the world as a thing of the water does.
+func TestFishDoNotHuntBySnow(t *testing.T) {
+	plain, in := bestiaryOf(t)
+	in.Strange = 1
+	b := wildlife.Build(in)
+	if len(b.Species) <= len(plain.Species) {
+		t.Fatal("no strange life to look at")
+	}
+	n := wildlife.Study(b, in.Seed, in.History)
+	fish := 0
+	for i := range b.Species {
+		sp := &b.Species[i]
+		if sp.Kind != wildlife.KindFish {
+			continue
+		}
+		fish++
+		if s := n.BioOf(sp.ID).Senses; strings.Contains(s, "snow") || strings.Contains(s, "leap") || strings.Contains(s, "whiskers") {
+			t.Errorf("the %s, a thing of the water: %q", sp.Common, s)
+		}
+	}
+	if fish == 0 {
+		t.Fatal("the world has no fish")
+	}
+}
