@@ -1256,6 +1256,67 @@ two countries know the same: each has its six steps and how it came by
 each, and is said to be ahead in one art or behind in another when it
 stands most of a step from the mean.
 
+### Living things
+
+The bestiary says which kinds live where and what people call them. Its
+study, `wildlife.Study`, reads them as living things, and the lore tells
+it in two chapters.
+
+**Biology.** Every kind has a body and a weight (a table for the forms
+whose weight is far from the common one for a beast, a bird or a fish; a
+*great* kind is heavier and a *little* one lighter), a colour (its look,
+or the colour of its ground), a **guild** (grazer, browser, fruit-eater,
+seed-eater, nectar-feeder, insect-eater, fish-eater, predator, omnivore,
+scavenger, filter-feeder, parasite, decomposer or plant), a way of living
+(herds, packs with a range, solitary hunters with a range that grows with
+their weight, flocks, shoals, colonies), a way of breeding (months of
+gestation and size of litter from its weight, clutches, spawn), a
+lifespan that grows with its weight, senses, and one or two
+**adaptations** to its habitat and to how warm its country is.
+
+**Strange life.** The beasts of the bestiary are shapes a reader knows.
+*Strange life* (Countries, off by default) adds kinds no list foresaw:
+sixty forms are put together for each world from a way of making a living
+(grazer, stalker, digger, glider, wader, drifter and eight more), a way of
+moving, a covering and a mark that sets the form apart (a sail of skin on
+the back, forward tusks, a glowing patch), with a weight, a way of
+breeding and a use to people of their own. At 1 about two are settled in
+each sort of country of each realm. They are drawn last and from their
+own stream, so every other kind is the same with them and without, and
+each is named in the local language like any other beast.
+
+**Descent.** The kinds of one form are one **clade**: where they live in
+one realm they came of one stock a few million years ago and parted as
+each took to its own ground; across realms the ancestor is older the more
+realms it spans, and its descendants walked, flew, swam, rafted or came
+as seed by what they are. A kind that lives in several realms has a
+**regional race** in each: larger and paler toward the poles, smaller and
+darker toward the equator, a dwarf or a giant on an island. A kind of
+four countries or more has a marginal race at the edge of its range.
+
+**Journeys.** Fish that run up the rivers to spawn; whales, turtles and
+sea birds between a feeding realm and a warmer one, with the distance;
+birds of the high latitudes that winter in the warmest realm of their
+own; and the herds of the tundra, savanna, mountains and steppe.
+
+**Dyings.** One or two great dyings in deep time, with how many of
+today's lines are older; a lost giant for each land realm, killed by the
+first ships' animals on an island, by hunting and burning where the
+history has towns (dated before the first of them), by the end of the ice
+in the high latitudes or by a drying climate elsewhere; and every living
+kind hunted out of countries it lived in.
+
+**Food webs.** In each sort of country of each realm a hunter takes up to
+three animals it can master (heavier ones for a pack), insect-eaters take
+insects and fish-eaters fish, grazers and browsers eat the plants there,
+a scavenger follows the heaviest hunter, a parasite lives on the largest
+beast, kinds of one guild near in weight **compete**, and there are
+**symbioses**: nectar-feeders with the plants they pollinate, fruit-eaters
+with the trees they plant, a small bird on a great grazer's back. A
+hunter nothing hunts is at the top of its web. The ecology chapter gives
+each realm's web as chains ("the sage feeds the hare, which feeds the
+…"), and each kind's entry says what it eats and what eats it.
+
 ## Not built yet
 
 From the plan's "extras" milestone: rifts that open mid-simulation. Ice
@@ -1265,12 +1326,17 @@ climate of bare ground and do not feed back into it: an ice sheet's own
 height and brightness are stood in for by a fixed margin, not computed.
 
 Smaller gaps: the beasts and plants are drawn from a fixed list of forms
-and live wherever their habitat is in their realm, less where people have
-hunted them out: what is hunted out is read off the people of today, not
-followed through the eras, the herds and crops follow the branching of the
+unless *Strange life* is on, and live wherever their habitat is in their
+realm, less where people have hunted them out: what is hunted out is read
+off the people of today, not followed through the eras; the descent of the
+kinds, their ages and the great dyings are told to fit the realms as they
+are now and are not followed through the drift of the plates, and the food
+web counts no numbers: nothing starves when its prey is hunted out; the
+herds and crops follow the branching of the
 languages and not the trade or the conquests, and nothing a people keeps
-changes how many it feeds; a lair has a tale and a place but no part in the
-events of the history, and no monster is slain or driven off; a race bears
+changes how many it feeds; a lair's legend is tied to the disasters and the
+rulers of its country after the fact, and no monster is slain or driven off
+in the history itself; a race bears
 on the wars of the history, on town plans and on who clears the woods, but
 not on trade, on faith or on how many people the land feeds, and the mix of
 a country is read off the ground of each culture, not from who moved where;

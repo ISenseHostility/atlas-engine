@@ -835,6 +835,9 @@ func withFantasy(p pipeline.Params, r *http.Request) pipeline.Params {
 	if v, err := strconv.ParseFloat(q.Get("kinds"), 64); err == nil && v == v {
 		p.SpeciesRichness = min(max(v, 0.5), 4)
 	}
+	if v, err := strconv.ParseFloat(q.Get("strange"), 64); err == nil && v == v {
+		p.StrangeLife = min(max(v, 0), 1)
+	}
 	return p
 }
 

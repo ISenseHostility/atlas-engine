@@ -302,7 +302,7 @@ func (b *Bestiary) domesticate(in Input, g *grid.Grid, km2 func(int) float64, te
 				best, most = h, a
 			}
 		}
-		sp := Species{ID: len(b.Species) + len(b.Stock) + 1, Common: common, Kind: f.kind, Plant: f.kind == KindCrop, Domestic: true, Use: f.use,
+		sp := Species{ID: len(b.Species) + len(b.Stock) + 1, Common: common, Form: f.noun, Kind: f.kind, Plant: f.kind == KindCrop, Domestic: true, Use: f.use,
 			Habitat: Habitats[best].Key, Realms: []int{}, Countries: []int{}, Kept: []int{k}, hab: best, meet: f.meet, lives: f.habs}
 		if t, people, ok := nm.tongueOf(uint8(k)); ok {
 			sp.Culture, sp.People = people, nm.people(people)

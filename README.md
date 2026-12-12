@@ -38,7 +38,9 @@ globe to explore, maps to print, and data to build on.
 - **Beasts, herds and monsters.** A bestiary for every realm, named in the
   local languages: what people hunted out around their cities, the herds and
   crops each people carried with it, and the lairs of the monsters, each
-  with its tale.
+  with its tale. Every kind has a biology, a line of descent and a place in
+  its realm's food web, and a world can be given strange life of its own:
+  beasts put together part by part that no list foresaw.
 - **Writing and stars.** A script for every language family, to letter flags
   and maps in, and a night sky whose figures each people names in its own
   words, charted over any town at any hour.

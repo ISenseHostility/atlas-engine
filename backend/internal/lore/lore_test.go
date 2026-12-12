@@ -703,3 +703,68 @@ func TestFiguresAreWhole(t *testing.T) {
 		}
 	}
 }
+
+// The living world is told: the kinds one by one with what they eat and
+// what eats them, and the world they make together.
+func TestTheLivingWorldIsTold(t *testing.T) {
+	l, in := theLore(t)
+	if l.Nature == nil {
+		t.Fatal("the lore knows nothing of the living world")
+	}
+	kinds, _ := l.Chapter("species")
+	web, _ := l.Chapter("ecology")
+	if len(kinds.Entries) < 20 || len(web.Entries) < 4 {
+		t.Fatalf("%d kinds told and %d entries on how they hang together", len(kinds.Entries), len(web.Entries))
+	}
+	tied := 0
+	for _, e := range kinds.Entries {
+		if len(e.Facts) < 4 {
+			t.Errorf("%s is told thinly: %v", e.Title, e.Facts)
+		}
+		for _, line := range e.Lines {
+			if strings.HasPrefix(line, "It eats") || strings.HasPrefix(line, "It is eaten") || strings.HasPrefix(line, "Nothing hunts") {
+				tied++
+			}
+		}
+	}
+	if tied < len(kinds.Entries)/3 {
+		t.Errorf("only %d of %d kinds have a place in the food web", tied, len(kinds.Entries))
+	}
+	titles := map[string]bool{}
+	for _, e := range web.Entries {
+		titles[strings.SplitN(e.Title, " of ", 2)[0]] = true
+	}
+	for _, want := range []string{"The great dyings", "The lost giants", "The web", "The line"} {
+		if !titles[want] {
+			t.Errorf("no entry on %q: %v", want, titles)
+		}
+	}
+	// The giants of a land with towns died with the first fields.
+	hunted := false
+	for _, x := range l.Nature.Extinctions {
+		hunted = hunted || strings.Contains(x.Text, "first fields")
+	}
+	if !hunted {
+		t.Error("no lost giant is laid to the first farmers")
+	}
+	found := false
+	for id := 1; id <= len(in.Countries.Table) && !found; id++ {
+		for _, s := range l.Country(id) {
+			if s.Key == "species" && len(s.Lines) > 0 {
+				found = true
+				t.Log(strings.Join(s.Lines, "\n"))
+			}
+		}
+	}
+	if !found {
+		t.Error("no country is told what lives in it")
+	}
+	e := kinds.Entries[0]
+	t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+	for _, e := range web.Entries {
+		if strings.HasPrefix(e.Title, "The web") {
+			t.Logf("%s (%s) %v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+			break
+		}
+	}
+}

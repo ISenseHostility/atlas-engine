@@ -39,6 +39,10 @@ type Input struct {
 	// two to four beasts, a plant or two and one to three monsters, at 2
 	// twice that. 0 is 1.
 	Richness float64
+	// Strange asks for kinds no list foresaw, put together part by part:
+	// at 1 about two to each sort of country in each realm, at 0 none. They
+	// are drawn last of all, so the rest are the same with them and without.
+	Strange float64
 }
 
 // Realm is a stretch of the world with beasts and plants of its own.
@@ -68,10 +72,14 @@ type Species struct {
 	Meaning string `json:"meaning,omitempty"`
 	Culture int    `json:"culture"`
 	People  string `json:"people,omitempty"`
-	// Common is what it is, in plain words: "grey antelope".
-	Common string `json:"common"`
-	Kind   string `json:"kind"`
-	Plant  bool   `json:"plant,omitempty"`
+	// Common is what it is, in plain words: "grey antelope". Form is the
+	// shape it is a kind of, "antelope", and Strange marks a shape no list
+	// foresaw, made for this world.
+	Common  string `json:"common"`
+	Form    string `json:"form,omitempty"`
+	Strange bool   `json:"strange,omitempty"`
+	Kind    string `json:"kind"`
+	Plant   bool   `json:"plant,omitempty"`
 	// Monster marks a thing out of a tale: a dragon, a troll, a kraken.
 	Monster bool `json:"monster,omitempty"`
 	// Danger runs from 0, harmless, to 3, deadly.
@@ -127,6 +135,10 @@ type Bestiary struct {
 	// place is the kinds of each habitat of each realm, by realm id.
 	place     [][habCount][]int32
 	byCountry map[int][]int32
+	// plans is how each made kind is put together, by its form, and heat
+	// how warm the year is where each kind was first found, by its id.
+	plans map[string]plan
+	heat  map[int]float64
 }
 
 // Title is a kind's name as a heading has it: "Veshkar".
@@ -318,7 +330,7 @@ func Build(in Input) *Bestiary {
 		s := math.Sin(lat(c))
 		return 28 - 50*s*s
 	}
-	b := &Bestiary{Level: bi.Level, Realm: make([]uint8, n), Habitat: make([]uint8, n), byCountry: map[int][]int32{}, co: co}
+	b := &Bestiary{Level: bi.Level, Realm: make([]uint8, n), Habitat: make([]uint8, n), byCountry: map[int][]int32{}, co: co, plans: map[string]plan{}, heat: map[int]float64{}}
 	b.Tame = tameCells(co, g, radius)
 
 	// ---- habitats ----------------------------------------------------------
@@ -723,8 +735,12 @@ func Build(in Input) *Bestiary {
 			}
 			return false
 		}
-		sp := Species{ID: len(b.Species) + 1, Common: common(look), Kind: f.kind, Plant: plant, Monster: f.kind == KindMonster, Danger: f.danger, Use: f.use,
+		sp := Species{ID: len(b.Species) + 1, Common: common(look), Form: f.noun, Kind: f.kind, Plant: plant, Monster: f.kind == KindMonster, Danger: f.danger, Use: f.use,
 			Habitat: Habitats[h].Key, Realms: []int{rl.ID}, hab: h, meet: f.meet, told: f.told, Countries: []int{}}
+		_, sp.Strange = b.plans[f.noun]
+		if st.area > 0 {
+			b.heat[sp.ID] = st.heat / st.area
+		}
 		culture := most(st.cultures)
 		if culture == 0 {
 			culture = most(realmCulture[rl.ID])
@@ -858,6 +874,42 @@ func Build(in Input) *Bestiary {
 				want = many(want)
 				for _, f := range fit {
 					if want == 0 {
+						break
+					}
+					if settle(rl, h, st, f, false, r) {
+						want--
+					}
+				}
+			}
+		}
+	}
+
+	// The kinds made for this world come after everything else, from a
+	// stream of their own.
+	if in.Strange > 0 {
+		forms, plans := strangeForms(in.Seed, 60)
+		b.plans = plans
+		for i := range b.Realms {
+			rl := &b.Realms[i]
+			for h := uint8(1); h < habCount; h++ {
+				st := stands[rl.ID][h]
+				if st.cells < habCells || st.area < habShare*realmArea[rl.ID] || Habitats[h].Sea != rl.Sea {
+					continue
+				}
+				var fit []form
+				for _, f := range forms {
+					for _, fh := range f.habs {
+						if fh == h {
+							fit = append(fit, f)
+							break
+						}
+					}
+				}
+				r := rand.New(rand.NewPCG(in.Seed, 0x73747267<<32|uint64(uint32(rl.anchor))<<8^uint64(h)*0x9e3779b97f4a7c15))
+				r.Shuffle(len(fit), func(a, b int) { fit[a], fit[b] = fit[b], fit[a] })
+				want := int(2*math.Min(in.Strange, 1)*rich + r.Float64())
+				for _, f := range fit {
+					if want <= 0 {
 						break
 					}
 					if settle(rl, h, st, f, false, r) {

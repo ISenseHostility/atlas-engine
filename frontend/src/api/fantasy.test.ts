@@ -19,6 +19,12 @@ describe('what no stage reads is sent with the request', () => {
     recipe.speciesRichness = 3.5;
     expect(fantasyQuery()).toBe('&monsters=1&races=0&kinds=3.5');
     expect(fantasyTag()).toBe('/no-races/x3.5');
+    // Life made for the world is said only where there is some.
+    recipe.strangeLife = 0.5;
+    expect(fantasyQuery()).toBe('&monsters=1&races=0&kinds=3.5&strange=0.5');
+    expect(fantasyTag()).toBe('/no-races/x3.5/s0.5');
+    recipe.strangeLife = 0;
+    expect(fantasyQuery()).toBe('&monsters=1&races=0&kinds=3.5');
     expect(api.gazetteerURL('k1', 'md')).toBe('/api/export/gazetteer?key=k1&format=md&monsters=1&races=0&kinds=3.5');
     expect(api.regionHexKeyURL('r1', 'csv')).toBe('/api/regions/r1/hexkey?format=csv&monsters=1&races=0&kinds=3.5');
     expect(api.wildlifeLayerURL('k1', 1024)).toBe('/api/stages/k1/wildlife/layer?size=1024');

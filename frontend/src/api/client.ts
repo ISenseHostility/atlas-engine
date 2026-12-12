@@ -1443,20 +1443,28 @@ export const readFantasyFrom = (params: () => Record<string, unknown>): void => 
   recipe = params;
 };
 const switchedOn = (value: unknown): boolean => value === undefined || Number(value) !== 0;
-export const fantasy = (): { monsters: boolean; races: boolean; kinds: number | null } => {
+export const fantasy = (): { monsters: boolean; races: boolean; kinds: number | null; strange?: number } => {
   const kinds = Number(recipe().speciesRichness);
+  const strange = Number(recipe().strangeLife);
   // An older server has no such setting: nothing is said of it then.
-  return { monsters: switchedOn(recipe().monsters), races: switchedOn(recipe().fantasyRaces), kinds: Number.isFinite(kinds) && kinds > 0 ? kinds : null };
+  const f: { monsters: boolean; races: boolean; kinds: number | null; strange?: number } = {
+    monsters: switchedOn(recipe().monsters),
+    races: switchedOn(recipe().fantasyRaces),
+    kinds: Number.isFinite(kinds) && kinds > 0 ? kinds : null,
+  };
+  // Life made for the world is said only where there is some.
+  if (Number.isFinite(strange) && strange > 0) f.strange = strange;
+  return f;
 };
 /** The three as a query, always in full: the server may hold the world as it was drawn with other ones. */
 export const fantasyQuery = (): string => {
   const f = fantasy();
-  return `&monsters=${f.monsters ? 1 : 0}&races=${f.races ? 1 : 0}${f.kinds === null ? '' : `&kinds=${f.kinds}`}`;
+  return `&monsters=${f.monsters ? 1 : 0}&races=${f.races ? 1 : 0}${f.kinds === null ? '' : `&kinds=${f.kinds}`}${f.strange ? `&strange=${f.strange}` : ''}`;
 };
 /** A mark of the three, for the keys of what was fetched under them. */
 export const fantasyTag = (): string => {
   const f = fantasy();
-  return `${f.monsters ? '' : '/no-monsters'}${f.races ? '' : '/no-races'}${f.kinds === null ? '' : `/x${f.kinds}`}`;
+  return `${f.monsters ? '' : '/no-monsters'}${f.races ? '' : '/no-races'}${f.kinds === null ? '' : `/x${f.kinds}`}${f.strange ? `/s${f.strange}` : ''}`;
 };
 /** The same query to open a URL that has none yet. */
 const fantasyOnly = (): string => fantasyQuery().replace(/^&/, '?');
