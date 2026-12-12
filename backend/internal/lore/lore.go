@@ -45,6 +45,8 @@ type Lore struct {
 
 	// Tech is what each people knows how to do, and how it came to.
 	Tech *Tech `json:"tech"`
+	// Governments is how each country is ruled, by country id - 1.
+	Governments []Government `json:"governments"`
 
 	Stats Stats `json:"stats"`
 
@@ -113,6 +115,7 @@ func Build(in Input) *Lore {
 	l.gr = newGround(in.History, in.Countries)
 	l.tellSagas()
 	l.tellTech()
+	l.tellGovernments()
 	l.Stats.Moments, l.Stats.Sagas = len(l.Moments), len(l.Sagas)
 	return l
 }
@@ -123,7 +126,7 @@ func (l *Lore) Chapters() []Chapter {
 		return nil
 	}
 	var out []Chapter
-	for _, c := range []Chapter{l.sagaChapter(), l.techChapter()} {
+	for _, c := range []Chapter{l.sagaChapter(), l.governChapter(), l.techChapter()} {
 		if len(c.Entries) > 0 {
 			out = append(out, c)
 		}
@@ -147,7 +150,7 @@ func (l *Lore) Country(id int) []Section {
 		return nil
 	}
 	var out []Section
-	for _, s := range []Section{l.techSection(id), l.sagaSection(id)} {
+	for _, s := range []Section{l.governSection(id), l.techSection(id), l.sagaSection(id)} {
 		if len(s.Facts)+len(s.Lines) > 0 {
 			out = append(out, s)
 		}

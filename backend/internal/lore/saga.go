@@ -279,7 +279,7 @@ func (l *Lore) causesOf(m *Moment, by map[int][]int) []Cause {
 				because(nil, 1.2, "Its people spoke %s, another language than their rulers.", l.cultureName(pr.Culture))
 			}
 			if fa, fb := l.faithAt(st.seat, m.Era), l.faithOf(b, m.Era); fa != 0 && fb != 0 && fa != fb {
-				because(back(b, causeReach, is("schism", "faith")), 2.4, "Its people held to %s, which was not the faith of the court.", l.faithName(fa))
+				because(back(b, causeReach, is("schism", "faith")), 2.4, "Its people held to %s, which was not the faith of the court.", l.theFaith(fa))
 			}
 		}
 		if o := struck(b, 2); o != nil {
@@ -487,6 +487,19 @@ func (l *Lore) faithName(id int) string {
 		return f.Faiths[id-1].Name
 	}
 	return ""
+}
+
+// theFaith is a faith's name as it stands in a sentence: "the Light of
+// Vienel", "the Faith of Binur".
+func (l *Lore) theFaith(id int) string {
+	name := l.faithName(id)
+	switch {
+	case strings.HasPrefix(name, "The "):
+		return "the " + name[4:]
+	case name == "" || strings.HasPrefix(name, "the "):
+		return name
+	}
+	return "the " + name
 }
 
 // pickSagas finds the weightiest lines through the web of causes and tells

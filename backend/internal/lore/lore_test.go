@@ -1,6 +1,7 @@
 package lore_test
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -273,5 +274,57 @@ func TestAShortHistoryStartsLate(t *testing.T) {
 				t.Errorf("country %d stands at step %d of %s", c.Country, lv, l.Tech.Fields[f].Key)
 			}
 		}
+	}
+}
+
+// Every country whose rulers are told has a government read off them: a
+// kind, its houses in order, factions with a holder among them, and a word
+// on how firmly it stands.
+func TestGovernmentsAreReadOffTheRulers(t *testing.T) {
+	l, in := theLore(t)
+	kinds := map[string]int{}
+	told, disputes, stab := 0, 0, map[string]int{}
+	for _, g := range l.Governments {
+		if g.Kind == "" {
+			continue
+		}
+		told++
+		kinds[g.Kind]++
+		stab[g.Stability]++
+		disputes += len(g.Disputes)
+		if g.Form == "" || g.Ruler == "" || g.Succession == "" || g.Text == "" || g.Stability == "" {
+			t.Errorf("country %d: the government is not whole: %+v", g.Country, g)
+		}
+		for k, d := range g.Dynasties {
+			if d.Rulers < 1 || d.FromYearsAgo < d.ToYearsAgo || d.House == "" {
+				t.Errorf("country %d: dynasty %+v", g.Country, d)
+			}
+			if k > 0 && g.Dynasties[k-1].FromYearsAgo < d.FromYearsAgo {
+				t.Errorf("country %d: its houses are out of order", g.Country)
+			}
+			if k < len(g.Dynasties)-1 && d.End == "" && !g.Chosen {
+				t.Errorf("country %d: the %s ended without a word on how", g.Country, d.House)
+			}
+		}
+		ruling := 0
+		for _, f := range g.Factions {
+			if f.Name == "" || f.Wants == "" || f.Leader == "" || f.Strength <= 0 || f.Strength > 1 {
+				t.Errorf("country %d: faction %+v", g.Country, f)
+			}
+			if f.Ruling {
+				ruling++
+			}
+		}
+		if len(g.Factions) < 2 || len(g.Factions) > 4 || ruling != 1 || g.Struggle == "" {
+			t.Errorf("country %d: %d factions, %d of them ruling, struggle %q", g.Country, len(g.Factions), ruling, g.Struggle)
+		}
+	}
+	if told*2 < len(in.Countries.Table) || len(kinds) < 3 || disputes == 0 || len(stab) < 2 {
+		t.Errorf("%d of %d governments told, kinds %v, %d disputed successions, stability %v", told, len(in.Countries.Table), kinds, disputes, stab)
+	}
+	t.Logf("kinds %v, stability %v, %d disputed successions", kinds, stab, disputes)
+	c, _ := l.Chapter("politics")
+	for _, e := range c.Entries[:2] {
+		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
 	}
 }

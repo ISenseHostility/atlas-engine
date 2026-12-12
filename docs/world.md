@@ -1000,6 +1000,46 @@ Zummar*, *The wars of Tel and Osk*, *How Flis won free*), its telling, and
 its legacy: whether the heirs of its states are rivals or allies today, or
 which country its lost court now lies in.
 
+### Politics
+
+The history names every ruler and house of every state. The lore reads
+that list, and what else the world knows of a country, for how it is ruled:
+
+| Kind | When |
+| --- | --- |
+| Empire | a state that rose by bringing others under it |
+| Tribal confederation | rulers who are chosen and titled Elder, or a thinly peopled country with hardly a town |
+| Merchant state | rulers who are chosen, in a country its trade has made rich |
+| Theocracy | a country that holds a holy place of the faith most of its people follow: its chosen ruler is picked by the keepers of the faith, its crowned one is the faith's head |
+| Republic | rulers who are chosen, otherwise |
+| Monarchy | the rest, called after the ruler's title: a kingdom, a principality, a duchy, a lordship |
+
+How the rule passes is read off the list too: where a third of the rulers
+were women the eldest child inherits, where some were sons go before
+daughters, where none were only sons do.
+
+The **dynasties** of a state are the runs of rulers of one house, each
+with its founder, its last ruler and how it ended. Every change of house
+was a **disputed succession**: an overthrow where the last ruler had
+reigned six years or less, and else a house that died out, with a cousin
+who fought the claim and lost. A reign of three years or less ends in a
+regency, a suspected poisoning or a forced abdication one time in three,
+and a chosen ruler who held office briefly leaves a fought election. Where
+a province broke away in the same years, the dispute says so.
+
+The **factions** of a country are the powers the world gives it, each as
+strong as what stands behind it: the court (stronger the longer its house
+has ruled), the legitimists of a house that fell within 150 years, the
+harbour guilds or the caravan masters (as strong as the country is rich),
+the temple (as strong as the faith's share of the people, more with a holy
+place), the lords of the marches (where it has rivals, wanting war where
+it claims land), a people of another language, the grain lords or the mine
+owners. The four strongest are kept, each with a leader and what it wants,
+and one holds the state. Who presses whom is the country's power
+struggle, and how firmly it stands (*settled*, *uneasy* or *on the edge*)
+comes of how lately its house changed, the disputes of the last century,
+how near its strongest rival faction is, and its wealth.
+
 ### Technology
 
 Six arts are followed through the eras, state by state: agriculture,
