@@ -432,3 +432,70 @@ func TestPeoplesLiveByTheirLand(t *testing.T) {
 	}
 	t.Error("no country has a word on how its people live")
 }
+
+// Every country has an economy that adds up, the countries do not all
+// live by the same thing, and what one depends on another for is what
+// the trade between them carries.
+func TestCountriesLiveByWhatTheyHave(t *testing.T) {
+	l, in := theLore(t)
+	if len(l.Economies) != len(in.Countries.Table) {
+		t.Fatalf("%d economies for %d countries", len(l.Economies), len(in.Countries.Table))
+	}
+	kinds, fare, trend := map[string]int{}, map[string]int{}, map[string]int{}
+	deps, risky, short := 0, 0, 0
+	for i, e := range l.Economies {
+		c := in.Countries.Table[i]
+		kinds[e.Kind]++
+		trend[e.Trend]++
+		fare[e.Prosperity]++
+		sum := 0
+		for _, s := range e.Sectors {
+			sum += s.Pct
+		}
+		if sum < 90 || sum > 104 || e.Labour == "" || len(e.Makes) == 0 || e.Prosperity == "" || e.Trend == "" || e.Text == "" {
+			t.Errorf("%s: its economy is not whole (sectors sum to %d): %+v", c.Name, sum, e)
+		}
+		if c.Landlocked {
+			for _, s := range e.Sectors {
+				if s.Key == "fishing" {
+					t.Errorf("%s has no coast and lives by the sea", c.Name)
+				}
+			}
+		}
+		short += len(e.Shortages)
+		for _, d := range e.Dependencies {
+			deps++
+			if d.Risk != "" {
+				risky++
+			}
+			found := false
+			for _, f := range in.Trade.Flows {
+				found = found || (f.Good == d.Good && f.From == d.On && f.To == c.ID)
+			}
+			if !found || d.Pct < 50 || d.Pct > 100 {
+				t.Errorf("%s depends on %d for %s (%d%%), and nothing says so", c.Name, d.On, d.Good, d.Pct)
+			}
+		}
+	}
+	if len(kinds) < 3 || len(fare) < 3 || deps == 0 || len(l.Markets) == 0 {
+		t.Errorf("kinds %v, prosperity %v, %d dependencies, %d markets", kinds, fare, deps, len(l.Markets))
+	}
+	for _, m := range l.Markets {
+		sum := 0
+		for _, s := range m.Sellers {
+			sum += s.Pct
+		}
+		if sum < 90 || sum > 110 || m.Text == "" {
+			t.Errorf("the %s market: sellers hold %d%%: %+v", m.Name, sum, m)
+		}
+	}
+	t.Logf("trend %v", trend)
+	t.Logf("kinds %v, prosperity %v, %d dependencies (%d on a rival), %d shortages, %d markets", kinds, fare, deps, risky, short, len(l.Markets))
+	c, _ := l.Chapter("economy")
+	for _, k := range []int{0, 3, len(l.Markets), len(l.Markets) + 5, len(c.Entries) - 1} {
+		if k < len(c.Entries) {
+			e := c.Entries[k]
+			t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+		}
+	}
+}

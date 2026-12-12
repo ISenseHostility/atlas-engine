@@ -1100,6 +1100,41 @@ the people.
 A people ruled for a fifth of its past or more by the states of another
 has borrowed something from it, and the chapter says what.
 
+### Economies
+
+The trade stage says what every country sells and buys and how rich it
+is. The lore turns that into what the country lives by.
+
+- **Sectors.** Its working people are shared out over the fields, the
+  herds, the sea, the mines, the forest, the workshops and trade: by its
+  share of the world's good soil and deposits for each head of its people,
+  the open and wooded ground it has, its coast, what it sells abroad, its
+  steps in metallurgy and engineering, the size of its capital, and the
+  trade that passes through it. Its **kind** is the sector it has more of
+  than other countries do, so a country can be a mining country with most
+  of its people still on the land.
+- **Labour** is by its government and its leading sector: tenants of great
+  houses, tribute of provinces, smallholders, guilds, temple estates or
+  kindreds; shared boats, ruler's forests, free miners or convicts.
+- **What it makes**, and of whose materials: ironwork (steel with coal and
+  the art for it) of its own ore or of ore bought from a named country,
+  ships of its own or bought timber, cloth of what its people keep, wine,
+  salt fish.
+- **Shortages.** A good its own land gives too little of for its people,
+  and trade does not make up: how many parts in ten of its need it has,
+  and what that means.
+- **Dependencies.** A good it buys half or more of from one country, and
+  the danger in it where that country is a rival or on poor terms.
+- **Prosperity** is its place in the order of wealth, with what helps a
+  rich country or holds a poor one back, and whether its people have grown
+  or shrunk over three centuries.
+
+The chapter opens with the **trade in each good**: who sells and who buys
+it, whether one or two countries hold half the market, which sellers
+undersell each other in the same country's markets (and whether they are
+rivals in more than trade), and the mines, coalfields and saltworks two
+countries claim. Ore, coal and salt are marked as strategic.
+
 ### Technology
 
 Six arts are followed through the eras, state by state: agriculture,
