@@ -1,7 +1,8 @@
-import type { Dispute } from '../api/client';
+import type { Dispute, LoreSection } from '../api/client';
 import { formatDensity, formatPeople, listNames, toHex, type CountryFacts, type Spot } from '../countries';
 import { RELATION_COLOR, RELATION_NAME, signed, type Stance } from '../diplomacy';
 import { stateLine, type StateFacts } from '../erastate';
+import { foldLine, sectionSize } from '../lore';
 import { meaningText } from '../peoples';
 import { sharesText } from '../resources';
 import { h } from './controls';
@@ -480,6 +481,42 @@ export class Card {
     const after = this.root.querySelector('.card-climate') ?? this.root.querySelector('.card-facts');
     if (after) after.after(block);
     else this.root.append(block);
+  }
+
+  /** What the lore says of the country: a block to a subject, its facts and its lines, the long ones folded away. */
+  setLore(sections: LoreSection[], more?: (key: string) => void): void {
+    this.root.querySelectorAll('.card-lore').forEach((n) => n.remove());
+    const blocks: HTMLElement[] = [];
+    for (const s of sections) {
+      if (!sectionSize(s)) continue;
+      const block = h('section', 'card-lore');
+      const title = h('h3', 'eyebrow', s.title);
+      if (more) {
+        const open = h('button', 'card-lore-more', 'Codex');
+        open.type = 'button';
+        open.title = `Open the Codex at ${s.title}`;
+        open.addEventListener('click', () => more(s.key));
+        title.append(' ', open);
+      }
+      block.append(title);
+      if (s.facts?.length) {
+        const facts = h('dl', 'card-lore-facts');
+        for (const [name, value] of s.facts) facts.append(h('dt', '', name), h('dd', '', value));
+        block.append(facts);
+      }
+      for (const line of s.lines ?? []) {
+        const { head, rest } = foldLine(line);
+        if (!rest) {
+          block.append(h('p', 'card-note', head));
+          continue;
+        }
+        const fold = h('details', 'card-lore-fold');
+        fold.append(h('summary', '', head), h('p', 'card-note', rest));
+        block.append(fold);
+      }
+      blocks.push(block);
+    }
+    this.root.append(...blocks);
   }
 
   setClimate(svg: string, caption: string, capital: string): void {

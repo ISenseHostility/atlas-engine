@@ -44,6 +44,8 @@ func TestGazetteerExport(t *testing.T) {
 			t.Errorf("the gazetteer of a world with a chronicle lacks %q", want)
 		}
 	}
+	// And its lore, chapter by chapter.
+	checkLore(t, ts, all, string(full))
 	// The trade the gazetteer tells of is the last pass, which read the diplomacy: it says what the quarrels cost.
 	for _, want := range []string{"<dt>Trade barred</dt>", "go a longer way round because of it", "closed by a quarrel over land"} {
 		if !strings.Contains(string(full), want) {

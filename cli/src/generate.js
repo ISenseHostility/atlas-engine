@@ -244,7 +244,7 @@ export async function generate(opts, extra, io) {
     const out = resolve(opts.out ?? stem);
     const notes = params.notes || undefined;
     // No stage reads the monsters or the kinds to a place, nor the fantasy races of a map drawn before its history, so every export that tells of them is asked with them.
-    const fantasy = { monsters: params.monsters === 0 ? 0 : 1, races: params.fantasyRaces === 0 ? 0 : 1, kinds: params.speciesRichness || undefined };
+    const fantasy = { monsters: params.monsters === 0 ? 0 : 1, races: params.fantasyRaces === 0 ? 0 : params.madeRaces ? 2 : 1, kinds: params.speciesRichness || undefined, strange: params.strangeLife || undefined };
 
     const manifests = new Map();
     const manifest = (stage) => {

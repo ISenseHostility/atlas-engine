@@ -204,10 +204,15 @@ Advanced settings are the ones the web app keeps behind its "advanced" switch.
 | `--sink-age` | Sea floor sinks after (Myr) | drift | 60 to 400 | 180 | Sea floor older than this starts down a trench of its own, also off a quiet coast: lower closes oceans sooner. Earth's oldest sea floor is about 180 Myr. |
 | `--hotspots` | Hotspots | drift | 0 to 24, whole | 6 | Mantle plumes that leave island chains. Advanced. |
 | `--island-height` | Island height | drift | 0 to 3 | 1.5 | How high hotspot and island-arc volcanoes build; 0 keeps them all under water. |
+| `--cycle-phase` | Supercontinent cycle | drift | 0 to 2, whole | 0 | Which moment of the drift the world is taken at: 0 its end, 1 when the continents lay most scattered, 2 when they had gathered again after that. The drift runs its whole length and the timeline stops at the moment taken; give it 400 Myr or more for the continents to gather again. |
 | `--surface-level` | Surface grid level | surface | 7 to 9, whole | 8 | 8 ≈ 28 km cells; 9 is 4× slower. Advanced. |
 | `--detail-amplitude` | Detail noise amplitude | surface | 0 to 3 | 1 |  |
 | `--detail-octaves` | Detail noise octaves | surface | 1 to 10, whole | 6 |  |
 | `--coast-detail` | Coastline detail | surface | 0 to 1 | 0.6 | 0 follows the tectonic cells; higher values break their edges into bays, capes and islands. |
+| `--continents` | Continents | surface | 0 to 12, whole | 0 | How many continents the world is to have: 0 leaves them as the drift made them. A great landmass is parted by a seaway through its lowlands, two that lie near are joined by an isthmus, and one too many far out at sea is drowned to its heights. A continent is a landmass of 5 million km² or more. |
+| `--fragmentation` | Fragmentation | surface | 0 to 1 | 0 | How far the lowlands of the continents are broken up by sounds and straits, leaving their heights as peninsulas and islands; 0 leaves the coasts as the drift made them. Land % still holds: the sea falls to make up for what is drowned. |
+| `--archipelagos` | Archipelagos | surface | 0 to 12, whole | 0 | Chains of islands raised in the open sea, well away from the continents. |
+| `--inland-seas` | Inland seas | surface | 0 to 6, whole | 0 | Deep basins sunk into the interiors of the largest continents, each a sea of its own with no way out to the ocean. |
 | `--sketch` | Sketch | surface | text | none | Written by the web app; `@file` reads it from a file. |
 | `--brushes` | Brushes | surface | text | none | Written by the web app; `@file` reads it from a file. |
 | `--erosion-iterations` | Iterations | erosion | 0 to 60, whole | 20 |  |
@@ -260,7 +265,9 @@ Advanced settings are the ones the web app keeps behind its "advanced" switch.
 | `--river-travel` | Travel along rivers | countries | 0 to 1 | 0.5 | How much more easily a country spreads up and down a river than over open ground. Advanced. |
 | `--heartland-advantage` | Heartland advantage | countries | 0 to 1 | 0.5 | The head start a capital gets from rich land around it; 0 treats every capital alike. Advanced. |
 | `--fantasy-races` | Fantasy races | countries | on or off | on | About half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. With History makes the map on, the races have a hand in the history, dwarves holding their mountains and orcs overrunning their neighbours, and the world is generated again from its countries; with it off the map itself does not change. |
+| `--made-races` | Peoples of its own | countries | on or off | off | The peoples that are not human are not the elves and dwarves of the tales but races made for this world alone, one for each kind of country: a stock, a size, limbs, senses, a diet, a way of breeding and a span of life, with what its country asked of its body. It needs Fantasy races on. With History makes the map on they have a hand in the history as the others do. |
 | `--species-richness` | Kinds per place | countries | 0.5 to 4 | 2 | How many beasts, plants and monsters each sort of country has in a realm: at 1 two to four beasts, a plant or two and one to three monsters, at 2 twice that, at 4 four times. It changes only what lives on the map, and generates nothing again. |
+| `--strange-life` | Strange life | countries | 0 to 1 | 0 | Adds beasts no list foresaw, each put together part by part for this world: a way of moving, a covering, a mark that sets it apart and a way of making a living. At 1 about two to each sort of country in each realm, at 0 none. The other beasts stay as they are, and nothing is generated again. |
 | `--monsters` | Monsters | countries | on or off | on | Puts dragons, trolls, krakens and the like among the beasts and plants, a few to each kind of country in each realm. Off leaves only the natural beasts, which stay as they are. |
 | `--edits` | Edits | countries | text | none | Written by the web app; `@file` reads it from a file. |
 | `--moons` | Moons | nature | 0 to 3, whole | 1 | Each raises tides; with none only the star does, and the year is counted in twelve parts. |

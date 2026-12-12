@@ -42,6 +42,10 @@ type Params struct {
 	SinkAge            float64 `json:"sinkAge"`
 	Hotspots           int     `json:"hotspots"`
 	IslandHeight       float64 `json:"islandHeight"`
+	// CyclePhase says which moment of the supercontinent cycle the world is
+	// taken at: 0 the end of the drift, 1 when the continents lay most
+	// scattered, 2 when they had gathered again after that.
+	CyclePhase int `json:"cyclePhase"`
 
 	// surface
 	SurfaceLevel    int     `json:"surfaceLevel"`
@@ -52,6 +56,14 @@ type Params struct {
 	// as the sculpt package writes them; "" for none.
 	Sketch  string `json:"sketch"`
 	Brushes string `json:"brushes"`
+	// The shaping of the continents, on the terrain the drift leaves: how
+	// many continents there are to be (0 leaves them as they drifted), how
+	// far their lowlands are broken into sounds and islands, and how many
+	// island chains and inland seas are added.
+	Continents    int     `json:"continents"`
+	Fragmentation float64 `json:"fragmentation"`
+	Archipelagos  int     `json:"archipelagos"`
+	InlandSeas    int     `json:"inlandSeas"`
 
 	// climate
 	AxialTilt    float64 `json:"axialTilt"`
@@ -144,10 +156,18 @@ type Params struct {
 	// and the peoples are read off the finished world when asked for.
 	Monsters     int `json:"monsters"`
 	FantasyRaces int `json:"fantasyRaces"`
+	// MadeRaces makes the peoples that are not human races of the world's
+	// own, each put together for the country it arose in, in place of the
+	// elves and dwarves of the tales. It does nothing without FantasyRaces.
+	MadeRaces int `json:"madeRaces"`
 	// SpeciesRichness is how many kinds of beast, plant and monster each
 	// sort of country has in a realm: 1 is two to four beasts, a plant or
 	// two and one to three monsters, 2 twice that. No stage reads it either.
 	SpeciesRichness float64 `json:"speciesRichness"`
+	// StrangeLife adds kinds no list foresaw, put together part by part
+	// for this world: 0 none, 1 about two to each sort of country in each
+	// realm. No stage reads it.
+	StrangeLife float64 `json:"strangeLife"`
 
 	// Notes holds the pins stuck on the planet by hand, as canonical JSON
 	// (see notes.go). No stage reads it.
@@ -209,12 +229,17 @@ var specs = []ParamSpec{
 	{Key: "sinkAge", Label: "Sea floor sinks after (Myr)", Stage: "drift", Kind: "number", Min: 60, Max: 400, Step: 10, Default: 180.0, Hint: "sea floor older than this starts down a trench of its own, also off a quiet coast: lower closes oceans sooner. Earth's oldest sea floor is about 180 Myr"},
 	{Key: "hotspots", Label: "Hotspots", Stage: "drift", Kind: "int", Min: 0, Max: 24, Step: 1, Default: 6, Advanced: true, Hint: "mantle plumes that leave island chains"},
 	{Key: "islandHeight", Label: "Island height", Stage: "drift", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.5, Hint: "how high hotspot and island-arc volcanoes build; 0 keeps them all under water"},
+	{Key: "cyclePhase", Label: "Supercontinent cycle", Stage: "drift", Kind: "int", Min: 0, Max: 2, Step: 1, Default: 0, Hint: "which moment of the drift the world is taken at: 0 its end, 1 when the continents lay most scattered, 2 when they had gathered again after that. The drift runs its whole length and the timeline stops at the moment taken; give it 400 Myr or more for the continents to gather again"},
 
 	{Key: "surfaceLevel", Label: "Surface grid level", Stage: "surface", Kind: "int", Min: 7, Max: 9, Step: 1, Default: 8, Advanced: true, Hint: "8 ≈ 28 km cells; 9 is 4× slower"},
 	{Key: "detailAmplitude", Label: "Detail noise amplitude", Stage: "surface", Kind: "number", Min: 0, Max: 3, Step: 0.05, Default: 1.0},
 	{Key: "detailOctaves", Label: "Detail noise octaves", Stage: "surface", Kind: "int", Min: 1, Max: 10, Step: 1, Default: 6},
 	{Key: "coastDetail", Label: "Coastline detail", Stage: "surface", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.6, Hint: "0 follows the tectonic cells; higher values break their edges into bays, capes and islands"},
 
+	{Key: "continents", Label: "Continents", Stage: "surface", Kind: "int", Min: 0, Max: 12, Step: 1, Default: 0, Hint: "how many continents the world is to have: 0 leaves them as the drift made them. A great landmass is parted by a seaway through its lowlands, two that lie near are joined by an isthmus, and one too many far out at sea is drowned to its heights. A continent is a landmass of 5 million km² or more"},
+	{Key: "fragmentation", Label: "Fragmentation", Stage: "surface", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0, Hint: "how far the lowlands of the continents are broken up by sounds and straits, leaving their heights as peninsulas and islands; 0 leaves the coasts as the drift made them. Land % still holds: the sea falls to make up for what is drowned"},
+	{Key: "archipelagos", Label: "Archipelagos", Stage: "surface", Kind: "int", Min: 0, Max: 12, Step: 1, Default: 0, Hint: "chains of islands raised in the open sea, well away from the continents"},
+	{Key: "inlandSeas", Label: "Inland seas", Stage: "surface", Kind: "int", Min: 0, Max: 6, Step: 1, Default: 0, Hint: "deep basins sunk into the interiors of the largest continents, each a sea of its own with no way out to the ocean"},
 	{Key: "sketch", Label: "Sketch", Stage: "surface", Kind: "text", Default: "", Hidden: true},
 	{Key: "brushes", Label: "Brushes", Stage: "surface", Kind: "text", Default: "", Hidden: true},
 
@@ -276,7 +301,9 @@ var specs = []ParamSpec{
 	{Key: "riverTravel", Label: "Travel along rivers", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "how much more easily a country spreads up and down a river than over open ground"},
 	{Key: "heartlandAdvantage", Label: "Heartland advantage", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.05, Default: 0.5, Advanced: true, Hint: "the head start a capital gets from rich land around it; 0 treats every capital alike"},
 	{Key: "fantasyRaces", Label: "Fantasy races", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "about half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. With History makes the map on, the races have a hand in the history, dwarves holding their mountains and orcs overrunning their neighbours, and the world is generated again from its countries; with it off the map itself does not change"},
+	{Key: "madeRaces", Label: "Peoples of its own", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 0, Hint: "the peoples that are not human are not the elves and dwarves of the tales but races made for this world alone, one for each kind of country: a stock, a size, limbs, senses, a diet, a way of breeding and a span of life, with what its country asked of its body. It needs Fantasy races on. With History makes the map on they have a hand in the history as the others do"},
 	{Key: "speciesRichness", Label: "Kinds per place", Stage: "countries", Kind: "number", Min: 0.5, Max: 4, Step: 0.5, Default: 2, Hint: "how many beasts, plants and monsters each sort of country has in a realm: at 1 two to four beasts, a plant or two and one to three monsters, at 2 twice that, at 4 four times. It changes only what lives on the map, and generates nothing again"},
+	{Key: "strangeLife", Label: "Strange life", Stage: "countries", Kind: "number", Min: 0, Max: 1, Step: 0.25, Default: 0, Hint: "adds beasts no list foresaw, each put together part by part for this world: a way of moving, a covering, a mark that sets it apart and a way of making a living. At 1 about two to each sort of country in each realm, at 0 none. The other beasts stay as they are, and nothing is generated again"},
 	{Key: "monsters", Label: "Monsters", Stage: "countries", Kind: "bool", Min: 0, Max: 1, Step: 1, Default: 1, Hint: "puts dragons, trolls, krakens and the like among the beasts and plants, a few to each kind of country in each realm. Off leaves only the natural beasts, which stay as they are"},
 	{Key: "edits", Label: "Edits", Stage: "countries", Kind: "text", Default: "", Hidden: true},
 	// The pins and notes stuck on the planet: saved with the recipe, read by no stage.
@@ -380,6 +407,18 @@ func (p Params) LandTarget() float64 {
 
 // MasterSeed hashes the seed text to the uint64 every stream derives from.
 func (p Params) MasterSeed() uint64 { return rng.SeedFromText(p.Seed) }
+
+// Races is what the peoples of the world are: 0 all human, 1 humans and the
+// peoples of the tales, 2 humans and peoples made for this world.
+func (p Params) Races() int {
+	switch {
+	case p.FantasyRaces == 0:
+		return 0
+	case p.MadeRaces != 0:
+		return 2
+	}
+	return 1
+}
 
 // HistoryMakesMap reports whether the countries of today are what the
 // history ends with, and not a map the history is fitted to.

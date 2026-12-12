@@ -46,7 +46,7 @@ func (Countries) KeyExtra(p pipeline.Params) string {
 		return ""
 	}
 	return fmt.Sprintf("free/%d/%g/%g/%d/%g/%d/%g/n%d/t%d/h%d", p.HistoryCenturies, p.HistoryTurmoil, p.Disasters,
-		p.Moons, p.MoonMonth, p.FantasyRaces, p.DayLength,
+		p.Moons, p.MoonMonth, p.Races(), p.DayLength,
 		nature.Stage{}.Version(), trade.Stage{First: true}.Version(), history.Stage{}.Version())
 }
 
@@ -100,7 +100,7 @@ func (c Countries) Run(ctx context.Context, in pipeline.Inputs, p pipeline.Param
 		er, _ := in.Get("erosion").(*world.Erosion)
 		cl, _ := in.Get("climate").(*world.Climate)
 		if hab := wildlife.HabitatMap(bi, er, cl); hab != nil {
-			for _, b := range folk.Bearings(folk.Assign(folk.Input{Seed: seed, Countries: draft, Habitat: hab})) {
+			for _, b := range folk.Bearings(folk.Assign(folk.Input{Seed: seed, Countries: draft, Habitat: hab, Made: p.MadeRaces != 0})) {
 				w.Tempers = append(w.Tempers, history.Temper{Race: b.Race, War: b.War, Hold: b.Hold, Raid: b.Raid})
 			}
 		}

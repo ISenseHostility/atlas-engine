@@ -233,6 +233,10 @@ export function createPlaces(app: App): Places {
         () => undefined,
       );
     }
+    // What the lore says of it, where the world has a history to read it from.
+    void app.codex?.of(id).then((lore) => {
+      if (lore && card.country === id) card.setLore(lore.sections, (chapter) => app.codex.open(chapter, id));
+    });
     // The climate of its capital, once the server has read it.
     if (row) {
       void app.probe.loadChart(row.lon, row.lat).then((chart) => {

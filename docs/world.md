@@ -8,8 +8,8 @@ The pipeline stage by stage: what each one works out, what its settings do, and 
 | --- | --- | --- |
 | 1 | supercontinent | seed, land % (unless the crust lock is set), cratons, roughness, tectonic level, planet radius |
 | 2 | plates | block and plate counts, rift wiggle, slab speeds, the age sea floor sinks at |
-| 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab speeds, the age sea floor sinks at, hotspots, island height |
-| 4 | surface | surface level, detail noise, coastline detail, the sketch and brush strokes |
+| 3 | drift | steps, Myr per step, subduction/collision strength, erosion, snapshots, slab speeds, the age sea floor sinks at, hotspots, island height, the moment of the supercontinent cycle |
+| 4 | surface | surface level, detail noise, coastline detail, the sketch and brush strokes, how many continents, their fragmentation, archipelagos and inland seas |
 | 5 | sealevel | land % (or the sketch's) |
 | 6 | climate1 | axial tilt, star strength, monsoon, day length, eccentricity, perihelion |
 | 7 | erosion | iterations, K, m, talus angle, sea level change |
@@ -18,7 +18,7 @@ The pipeline stage by stage: what each one works out, what its settings do, and 
 | 10 | biomes | the biome table |
 | 11 | habitability | weights, coast bonus, plate hazard, lake water, reaches, regional mix; the curves file |
 | 12 | resources | abundance |
-| 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits; with *History makes the map* on also the history's settings, the moons and the fantasy races |
+| 13 | countries | country count, capital spread, wilderness, the barriers, reach across water, city count, city pull, cultures, culture barrier, natural borders, world population, road network, pull of resources, sea routes, the hand edits; with *History makes the map* on also the history's settings, the moons and the fantasy races (and whether they are the world's own) |
 | 14 | nature | day length, moons, the first moon's month (hazards, ecosystems, tides and the calendar from the terrain, climate and rivers) |
 | 15 | trade1 | (nothing of its own: the countries' goods and the road and sea network) |
 | 16 | history | centuries, turmoil, disasters, history makes the map |
@@ -103,6 +103,34 @@ The drift's statistics (in a `.planet` file's manifest, and printed by
 `planetgen`) count them: `rifts`, `trenches`, `marginsFailed`, `backArcs`.
 `planetgen -through drift -timeline 9` draws nine frames of a run side by
 side, with the plate boundaries, as `drift_timeline.png`.
+
+### Asking for the continents you want
+
+The drift makes what its forces make. Five settings say what is wanted
+of it directly, so a world with five continents and an inland sea is not a
+matter of trying seeds. All are 0 by default, which leaves the world
+exactly as the drift made it.
+
+| Setting | What it does |
+| --- | --- |
+| Supercontinent cycle | Which moment of the drift the world is taken at: 0 its end, 1 when the continents lay **most scattered**, 2 when they had **gathered again** after that. The drift runs its whole length, the moment is picked from its snapshots, and the timeline ends there. How gathered the continents are is one number, `gathered` in the drift's statistics: 1 with all the land in one place, 0 with it spread evenly round the globe. A cycle wants time: *Steps* × *Myr per step* of 400 Myr or more |
+| Continents | How many continents the world is to have, 1 to 12. A landmass too many is **joined** to its nearest neighbour by an isthmus, or, far out at sea, **drowned** to its heights, which stay as islands; a landmass too few is made by **parting** a great one with a seaway through its lowlands, which widens into gulfs here and there. A continent is a landmass of 5 million km² or more: Australia is one, Greenland an island |
+| Fragmentation | 0 to 1: how far the lowlands are broken up by sounds and straits, leaving the heights between them as peninsulas and islands |
+| Archipelagos | Chains of six to eleven islands raised along an arc in the open sea, well away from the continents and from each other |
+| Inland seas | Deep basins sunk into the interiors of the largest continents, as far from any coast as the land allows: each a sea of its own, like the Caspian |
+
+The shaping is done on the tectonic grid, on the drift's terrain, before
+the surface adds its detail, so the coasts of a seaway are as ragged as any
+other and the climate, the rivers and the countries all see the world as
+shaped. *Land %* still holds: the sea is fitted again to what was sunk or
+raised. The count of continents is checked on the finished surface, at the
+sea level that fits it, and where a strait fell dry or a neck of land
+drowned in the detail the shaping is done again (up to four times) with a
+wider margin. The surface's statistics say what was done: `continents`,
+`parted`, `joined`, `drowned`, `inlandSeas`, `archipelagos` and `sunk`
+(cells of lowland the fragmentation sank). A seaway needs a landmass of
+12 million km² to part, so a small world or one of little land may hold
+fewer continents than asked for; the statistics say how many it has.
 
 ## Climate
 
@@ -840,6 +868,44 @@ With *History makes the map* off, the map, the history and the languages
 are worked out the same for every race, and the switch generates nothing
 again.
 
+**Peoples of its own.** The thirteen races are the same in every world: an
+elf is an elf. With **Peoples of its own** on (under Countries, off by
+default, and needing *Fantasy races*), the cultures that are not human are
+of races made for this world alone. Ten are made from the seed, one for
+each kind of country a people can have arisen in: the high mountains, the
+old forests, the open steppe, the hot deserts, the marshes and river
+mouths, the rainforest, the cold north, the dry hills, the savanna and the
+green lowlands. Each is put together part by part:
+
+- a **stock**: furred, scaled, feathered, damp-skinned, plated or
+  thick-hided. The damp-skinned arise only by water, and the cold seldom
+  makes a people that cannot keep itself warm;
+- a **size** from knee-high to half as tall again as a human, a build, a
+  colour its country gave it, what marks its head, and sometimes limbs a
+  human has not: four arms, a balancing tail, a second thumb;
+- the **sense** it leans on and what it **eats**;
+- two **adaptations** its country asked of the body: a deep chest for thin
+  air, webbed hands, ten days without water, a month's sleep in the dark
+  of winter;
+- a **span of life** that grows with its size and its stock, from 25 to
+  400 years, and a way of **breeding** that follows from both: spawn in
+  still water, a clutch brooded by the household, a single egg never left
+  alone, litters, or one child at long intervals for the long-lived;
+- what it **lives in**, what the others **know it for**, and a name of two
+  or three syllables that no people of the tales bears.
+
+The made races are shared out among the cultures exactly as the others
+are, by the land each culture lives on, so the people of the marshes of
+one world are not those of another and both live in marshes. Everything a
+race bears on holds for them: how readily they go to war follows from what
+they eat and how large they are, how hard their land is to take from the
+country that made them, their towns are laid out after the people of the
+tales whose country is most like theirs under names of their own (*The
+Deep Well*, *Still Pool*), and those of the forests leave their woods
+standing. Their key carries the world's seed (`kin…-3`), so a race is
+found by its key alone. Where the history makes the map the setting is
+part of the countries stage's key, as *Fantasy races* is.
+
 **What is in a town.** Every town has named houses and a few people worth
 knowing: inns and taverns, shops and workshops, temples and shrines, and
 its ruler, the captain of its watch, its priest, a guild master, a fence,
@@ -929,6 +995,420 @@ today and writes what the other stages leave out:
 | Ice lowers the sea | Off by default. Takes the water of the ice sheets out of the sea: a cold world has wider shores, and land % no longer holds exactly |
 | Rain month by month | Off by default. Runs the winds and the rain for each of the twelve months, so a monsoon breaks when its winds turn. The year's totals stay; the climate takes several times as long |
 
+## Lore
+
+The history says what happened and the chronicle what is left of it. The
+lore says what it meant. It is no stage: the `lore` package reads it off the
+history, the faiths, the chronicle and the trade when it is first asked
+for, and the same world always has the same. The web app shows it in the
+**Codex** (the book button beside the tools) and on each country's card,
+the gazetteer has a chapter for each of its subjects, and the API serves it
+at `/api/stages/{key}/lore`.
+
+### Cause and effect
+
+Every event of the past is asked what it came of. The events are those of
+the history (wars, conquests, partings, collapses, unions, colonies, mines,
+marches given up), its disasters and the founding and parting of the
+faiths: together the *moments*. A cause is an earlier moment, no more than
+eight eras back, or the way things stood:
+
+| A moment | May have come of |
+| --- | --- |
+| A war or a conquest | land the other took before; a breakaway the taker never accepted; a calamity that left the other weak; a campaign begun before; a mine opened in the other's land; famine at home; a faith the two no longer shared; a state only just come out of a collapse |
+| A state breaks away | land that was another's until its ruler took it; a calamity; a lost war; a ruler grown too fast; the death of a ruler; people of another language or another faith than the court |
+| An empire falls apart | a calamity; a defeat; having been put together by force; conquests it could not rule; a schism; the death of its ruler |
+| States unite | a neighbour that was taking land all round; a calamity; being one people |
+| A state rises | land another gave up, or the wreck of an empire, near by; a new mine |
+| Land is settled, a colony founded | a defeat at home; colonies that paid; a people outgrowing its land |
+| A march is given up | a calamity; a defeat |
+| A faith is founded | a calamity; a defeat; a young state wanting a teaching of its own |
+| A faith parts | a state that won its freedom; a war; a calamity read as a judgment |
+| A famine or a plague | the war before it |
+
+A moment keeps its two weightiest causes, and each cause says why in a
+sentence. What came of a moment is the same link read the other way, so the
+moments are a web: `causes` and `effects` on each, in
+`/api/stages/{key}/lore/data`.
+
+A **saga** is a line through that web, each moment come of the one before:
+the weightiest lines are told, at most 40, none shorter than three moments
+and no two sharing more than a third. A saga has a title (*The breaking of
+Zummar*, *The wars of Tel and Osk*, *How Flis won free*), its telling, and
+its legacy: whether the heirs of its states are rivals or allies today, or
+which country its lost court now lies in.
+
+### Figures
+
+The people the past is remembered by, each with a **nature** (two
+traits), something they **wanted**, their **ties**, what they **did** and
+what is **left** of it.
+
+| Kind | Who | Ties and legacy |
+|---|---|---|
+| **Rulers** | Every ruler with a byname or two deeds to the reign, and everyone who rules a country today (the 140 weightiest, and today's rulers besides). | The ruler before of the same house is a parent where that reign was fifteen years or longer and a brother or sister where it was shorter; a child is born at least seventeen years after the parent. A spouse comes from a house ruling elsewhere at the time. The legacy is the state founded, the land still held, the realm lost, or the house that began with the reign and how many rulers it gave. |
+| **Commanders** | One to a state and a generation of its wars, for the fifty hardest-fought. | Served the ruler the war's own telling names, and three in ten are that ruler's brother or sister. One whose state had lost to the same foe within 120 years fought to pay it back. |
+| **Explorers** | One to each colony planted over the sea. | The town nearest the landing is what came of it, with its size today and whose it is now. |
+| **Inventors** | The one the technology credits with each first step, for the forty arts most widely held. | The ruler who pensioned or ignored them; how many countries have the art today. |
+| **Religious leaders** | The founder and the reformers of every faith. | The ruler who heard or banished them; the followers of the faith today. |
+
+Ties to someone who is a figure too carry that figure's id, so the kin of
+a house can be followed from one to the next.
+
+### Politics
+
+The history names every ruler and house of every state. The lore reads
+that list, and what else the world knows of a country, for how it is ruled:
+
+| Kind | When |
+| --- | --- |
+| Empire | a state that rose by bringing others under it |
+| Tribal confederation | rulers who are chosen and titled Elder, or a thinly peopled country with hardly a town |
+| Merchant state | rulers who are chosen, in a country its trade has made rich |
+| Theocracy | a country that holds a holy place of the faith most of its people follow: its chosen ruler is picked by the keepers of the faith, its crowned one is the faith's head |
+| Republic | rulers who are chosen, otherwise |
+| Monarchy | the rest, called after the ruler's title: a kingdom, a principality, a duchy, a lordship |
+
+How the rule passes is read off the list too: where a third of the rulers
+were women the eldest child inherits, where some were sons go before
+daughters, where none were only sons do.
+
+The **dynasties** of a state are the runs of rulers of one house, each
+with its founder, its last ruler and how it ended. Every change of house
+was a **disputed succession**: an overthrow where the last ruler had
+reigned six years or less, and else a house that died out, with a cousin
+who fought the claim and lost. A reign of three years or less ends in a
+regency, a suspected poisoning or a forced abdication one time in three,
+and a chosen ruler who held office briefly leaves a fought election. Where
+a province broke away in the same years, the dispute says so.
+
+The **factions** of a country are the powers the world gives it, each as
+strong as what stands behind it: the court (stronger the longer its house
+has ruled), the legitimists of a house that fell within 150 years, the
+harbour guilds or the caravan masters (as strong as the country is rich),
+the temple (as strong as the faith's share of the people, more with a holy
+place), the lords of the marches (where it has rivals, wanting war where
+it claims land), a people of another language, the grain lords or the mine
+owners. The four strongest are kept, each with a leader and what it wants,
+and one holds the state. Who presses whom is the country's power
+struggle, and how firmly it stands (*settled*, *uneasy* or *on the edge*)
+comes of how lately its house changed, the disputes of the last century,
+how near its strongest rival faction is, and its wealth.
+
+### Diplomacy
+
+The chronicle scores every pair of neighbours, from sworn enemies to the
+closest of allies, and says why: shared speech and faith, trade, land one
+took from the other, claims, a common foe. The lore turns the scores into
+what states make of them.
+
+| Treaty | Between | Says |
+|---|---|---|
+| **Vassalage** | A friendly neighbour with under a third of the other's people, which came out of it, depends on it for a good, or is of one people with it and has a rival at its door. A state has one overlord at most. | The tribute, paid in what the vassal sells most of. |
+| **Alliance** | Allies. | Sealed by a marriage where both are ruled by houses; aimed at the largest rival the two share, unnamed. |
+| **Defensive pact** | Friends with a rival in common. | Whom it is against. |
+| **Trade agreement** | A country and its best customer, where it is among that country's three best too and they are not at odds. | Which good goes each way. |
+| **Truce** | Rivals who fought within 150 years. | Its term, and that both are rearming. |
+
+Every treaty has a name, is dated after both parties were founded and
+after the last war between them, and gives the chronicle's reasons. Most
+say **what may break it**: a claim the alliance is silent on, different
+faiths, the same strategic good sold in the same markets, a vassal
+unsteady at home, a dependence the seller uses at every renewal. Allies
+who once fought are said to have an alliance younger than the grudge.
+
+**Rivalries** list their causes: the land or mine one claims from the
+other, how often they have fought and when last, a schism or rival
+faiths, one having broken away from the other, and a strategic good both
+sell to the same buyers. **Leagues** are the chronicle's blocs with what
+holds each together: fear of a named country, one faith, kinship of
+speech, or trade. Each country has a **posture**: a great power with
+vassals, a vassal, aligned, at peace, wary, alone or surrounded.
+
+### Religion and myth
+
+The faiths stage says where each faith began and which province followed
+which in every era. The lore gives each what a faith has.
+
+- **Gods.** How many is read off the name the faith goes by: a *Way* is a
+  teaching without gods and honours two powers, a *Light* has two powers,
+  the light and the dark, a *Faith* or a *Rite* has four to six gods, and
+  the rest have one. Which powers they are is read off the land of the
+  people it began among: a sea goddess on a coast, a smith in the
+  mountains, a winter crone in the cold, a walker of the trackless places
+  in the desert. Each is named in that people's language, and the name
+  says something: *Thaglem*, "deep mother".
+- **How the world began.** A tale of that same land: the sea and a
+  sleeper under it, a first furrow, a first tree, a spring in the sand,
+  ice over a fire. A monster of the country may have been there first.
+- **A founder**, **books** (a *true word*, and for a faith older than five
+  centuries an *old law*), **rites** kept in named months of that people's
+  calendar, the pilgrimage along the chronicle's pilgrim road, and one or
+  two **prophecies** about what troubles it today: a holy city lost to
+  another faith, a mountain of fire, the sea.
+- **Holy places** are the chronicle's, each with what is told of it.
+
+A faith that **parted** from another keeps its gods, its tale and its
+books and changes what it makes of them, by its name: a *Reformed* faith
+threw out the images and the tithe, a *Free* one has no priests, one *of*
+a state makes the ruler its head, and one named for a direction raises
+another god above the rest. It has a reformer and a book of its own.
+
+**What happened to it** is read off the map of every era. A town that
+changed its faith in the years a state of that faith took it was won by
+the sword: a *conquest* for the one faith and a *persecution* for the
+other. Two or more towns that changed with no change of ruler were won by
+preaching, a *mission*. The first time a faith is held among another
+people is an *exchange*, and it takes something from them. A faith that
+held six provinces and lost a quarter of them within six eras has a
+*reformation*, with the reformer named. Each country's card says what its
+faith holds, and how those of other faiths fare: left alone, watched where
+the temple holds the state, taxed and barred in a theocracy.
+
+### Races
+
+In a world with other peoples than humans, a chapter tells each race where
+the world has put it. What a race is comes from the `folk` package: its
+body, its span of life, what it lives in and is known for, and for a race
+made for the world its senses, its food, how it breeds and what its
+country made of it. The lore adds its place:
+
+- **Its peoples** and the ground each lives on, and how much of that
+  ground is country of the kind the race is at home in: a race that has
+  *kept to its own ground*, one that has *spread beyond* it, and one that
+  lives *far from where its kind belongs*.
+- **Who carried the blood where.** A culture that branched from another of
+  its race is a branch that went a named way and distance; one whose
+  parent is of another race took its speech from its neighbours and kept
+  its own kind.
+- **Its countries**: those most of whose people are of the race, and those
+  where it is a tenth or more under another.
+- **Who ruled it**, where the states of another race held its towns for a
+  fifth of its past or more, and **the greatest state of its making**,
+  with when it stood at its height and whether it stands today.
+
+A country most of whose people are not human, or a tenth of them, is told
+so on its card.
+
+### Cultures
+
+A culture is a language and the land it is spoken on. The lore gives each
+a way of life, read off that land and off what the world already knows of
+the people.
+
+| | Read off |
+|---|---|
+| **Dress** | The cloth is what their herds and fields give (wool, linen, cotton, hemp, felt, hides), the cut what the weather asks: hooded and layered in the cold, loose robes in the desert, a single wrap in the heat. |
+| **Houses** | What is to hand: timber halls in the woods, mud brick in the dry lands, turf and stone in the cold, dry stone on terraces in the mountains, stilts in the wetlands; grander with each step of engineering. A people of another race keeps to its own kind of home. |
+| **Table** | The staple is the grain or root they grow, under the name they give it; milk and meat come from their herds, fish from the sea, game from the hunt. The drink is one of those they have the makings of: wine, beer, mead, rice wine, fermented milk, cider, spirit. |
+| **Feasts** | The turn of the year; a feast of their past (the day their country broke away, a night of lamps for their worst disaster, the day their empire fell); and one of what they live by (the drive to the summer grass, harvest home, the first catch). Each has a name in their language and a month of their calendar. |
+| **Customs** | Hospitality on hard ground, blood-price among peoples whose states fought most, boat lore on the coast, the binding of bargains where trade is rich, and how a house is inherited. |
+| **Rank** | How their largest country is ruled: kindreds, guilds, keepers of the faith, citizens, conquerors, or nobles and freeholders. |
+| **The dead** | What the ground allows: pyres in the woods, rock tombs in the desert, cairns where it cannot be dug, the birds in the mountains, the sea on the coast. |
+| **Arts** | Carving, weaving, pottery or metalwork by what they have to make it of; their instruments; and the long song of a saga they were part of. |
+
+A people ruled for a fifth of its past or more by the states of another
+has borrowed something from it, and the chapter says what.
+
+### Economies
+
+The trade stage says what every country sells and buys and how rich it
+is. The lore turns that into what the country lives by.
+
+- **Sectors.** Its working people are shared out over the fields, the
+  herds, the sea, the mines, the forest, the workshops and trade: by its
+  share of the world's good soil and deposits for each head of its people,
+  the open and wooded ground it has, its coast, what it sells abroad, its
+  steps in metallurgy and engineering, the size of its capital, and the
+  trade that passes through it. Its **kind** is the sector it has more of
+  than other countries do, so a country can be a mining country with most
+  of its people still on the land.
+- **Labour** is by its government and its leading sector: tenants of great
+  houses, tribute of provinces, smallholders, guilds, temple estates or
+  kindreds; shared boats, ruler's forests, free miners or convicts.
+- **What it makes**, and of whose materials: ironwork (steel with coal and
+  the art for it) of its own ore or of ore bought from a named country,
+  ships of its own or bought timber, cloth of what its people keep, wine,
+  salt fish.
+- **Shortages.** A good its own land gives too little of for its people,
+  and trade does not make up: how many parts in ten of its need it has,
+  and what that means.
+- **Dependencies.** A good it buys half or more of from one country, and
+  the danger in it where that country is a rival or on poor terms.
+- **Prosperity** is its place in the order of wealth, with what helps a
+  rich country or holds a poor one back, and whether its people have grown
+  or shrunk over three centuries.
+
+The chapter opens with the **trade in each good**: who sells and who buys
+it, whether one or two countries hold half the market, which sellers
+undersell each other in the same country's markets (and whether they are
+rivals in more than trade), and the mines, coalfields and saltworks two
+countries claim. Ore, coal and salt are marked as strategic.
+
+### Towns
+
+The history says when every town was founded and how many lived in it in
+each era, the chronicle who held it and what befell it, and trade what
+passes through. The lore makes a place of each.
+
+- **Role**: capital, holy city, trading port (a port the trade passes
+  through), mining town (on a rich deposit), fortress town (on a border
+  with a rival or a neighbour on poor terms), crossroads, fishing port,
+  market town or farming town. **Size** is the town's place among the
+  towns of its own world, from small town to great city.
+- **Style** is the ground it stands on: timber in the woods, mud brick in
+  the dry lands, turf and stone in the cold, stone stepped up a slope in
+  the mountains, piles and boardwalks in the wetlands; dressed stone and
+  paved streets in a city whose country has the engineering. A people of
+  another speech that held it two centuries or more left the old quarter
+  in its own manner.
+- **Quarters**, each named in the town's language: the old market, the
+  court quarter of a capital with its ruler, the precinct of a holy city,
+  the harbour, the smelters' quarter with its deposit, the strangers'
+  quarter of its country's best customer, the quarter of a minority that
+  lives near, the sprawl outside the walls, or the emptied quarter of a
+  town that has shrunk.
+- **Landmarks**: the empty hall of a state now gone that had its seat
+  there, the temple of a god of the faith the town follows, the mark its
+  disaster left (a flood stone, plague pits, a leaning tower), a harbour
+  light, an aqueduct, the hall of the good it trades in.
+- **Defences**: by its country's engineering and its ground, with a
+  harbour chain for a port, a garrison where the border is watched, and
+  how often it has changed hands.
+- **Founding and growth**: when, under which state, and why there (a
+  landing place, diggings, a well, a mountain road, a crossing); what its
+  name means; how many it held half way through its life, at its largest
+  and today; and what it grew on.
+
+The chapter tells the 120 towns with most to say for themselves, and each
+country's card its three chief towns.
+
+### Technology
+
+Six arts are followed through the eras, state by state: agriculture,
+metallurgy, navigation, medicine, engineering and warfare, each a ladder
+of six or seven steps (from *the hoe and the seed plot* to *the seed
+drill*, from *worked stone and native copper* to *crucible steel*).
+
+A step is **made** somewhere first, by a state with the reason and the
+means. A large state makes more; beyond that:
+
+| Art | Made sooner | Held back |
+| --- | --- | --- |
+| Agriculture | after a famine; by a people that is growing | |
+| Metallurgy | with ore in the ground; at a new mine | without ore (to a seventh); past steel without coal |
+| Navigation | with much of the land on the coast; with colonies to reach | not at all without a coast |
+| Medicine | after a plague | |
+| Engineering | in the rebuilding after an earthquake, a flood, a storm or an eruption | more than a step ahead of its farming |
+| Warfare | in years of war | more than a step ahead of its smiths |
+
+A step no one in the world has made also waits for its time: at least
+three centuries after the one before, so the ladder is spread over the
+history. A history too short for the whole ladder begins part of the way
+up it: the earlier steps were made before the histories begin. Whoever
+makes a step first is named, with the state, its seat and the reason.
+
+From there a step **travels**, one state at a time: over a border, by sea
+between two states with a coast no more than 3,500 km apart (once one of
+them can sail), among kin who speak one language, with a conquest (the
+conqueror takes what the conquered knew), and in defeat (the beaten learn
+war from the winner). A state that breaks away keeps what its parent knew,
+an empire has what its members brought, and the heirs of an empire that
+fell apart may lose a step of navigation, medicine or engineering. So no
+two countries know the same: each has its six steps and how it came by
+each, and is said to be ahead in one art or behind in another when it
+stands most of a step from the mean.
+
+### Living things
+
+The bestiary says which kinds live where and what people call them. Its
+study, `wildlife.Study`, reads them as living things, and the lore tells
+it in two chapters.
+
+**Biology.** Every kind has a body and a weight (a table for the forms
+whose weight is far from the common one for a beast, a bird or a fish; a
+*great* kind is heavier and a *little* one lighter), a colour (its look,
+or the colour of its ground), a **guild** (grazer, browser, fruit-eater,
+seed-eater, nectar-feeder, insect-eater, fish-eater, predator, omnivore,
+scavenger, filter-feeder, parasite, decomposer or plant), a way of living
+(herds, packs with a range, solitary hunters with a range that grows with
+their weight, flocks, shoals, colonies), a way of breeding (months of
+gestation and size of litter from its weight, clutches, spawn), a
+lifespan that grows with its weight, senses, and one or two
+**adaptations** to its habitat and to how warm its country is.
+
+**Strange life.** The beasts of the bestiary are shapes a reader knows.
+*Strange life* (Countries, off by default) adds kinds no list foresaw:
+sixty forms are put together for each world from a way of making a living
+(grazer, stalker, digger, glider, wader, drifter and eight more), a way of
+moving, a covering and a mark that sets the form apart (a sail of skin on
+the back, forward tusks, a glowing patch), with a weight, a way of
+breeding and a use to people of their own. At 1 about two are settled in
+each sort of country of each realm. They are drawn last and from their
+own stream, so every other kind is the same with them and without, and
+each is named in the local language like any other beast.
+
+**Descent.** The kinds of one form are one **clade**: where they live in
+one realm they came of one stock a few million years ago and parted as
+each took to its own ground; across realms the ancestor is older the more
+realms it spans, and its descendants walked, flew, swam, rafted or came
+as seed by what they are. A kind that lives in several realms has a
+**regional race** in each: larger and paler toward the poles, smaller and
+darker toward the equator, a dwarf or a giant on an island. A kind of
+four countries or more has a marginal race at the edge of its range.
+
+**Journeys.** Fish that run up the rivers to spawn; whales, turtles and
+sea birds between a feeding realm and a warmer one, with the distance;
+birds of the high latitudes that winter in the warmest realm of their
+own; and the herds of the tundra, savanna, mountains and steppe.
+
+**Dyings.** One or two great dyings in deep time, with how many of
+today's lines are older; a lost giant for each land realm, killed by the
+first ships' animals on an island, by hunting and burning where the
+history has towns (dated before the first of them), by the end of the ice
+in the high latitudes or by a drying climate elsewhere; and every living
+kind hunted out of countries it lived in.
+
+**Food webs.** In each sort of country of each realm a hunter takes up to
+three animals it can master (heavier ones for a pack), insect-eaters take
+insects and fish-eaters fish, grazers and browsers eat the plants there,
+a scavenger follows the heaviest hunter, a parasite lives on the largest
+beast, kinds of one guild near in weight **compete**, and there are
+**symbioses**: nectar-feeders with the plants they pollinate, fruit-eaters
+with the trees they plant, a small bird on a great grazer's back. A
+hunter nothing hunts is at the top of its web. The ecology chapter gives
+each realm's web as chains ("the sage feeds the hare, which feeds the
+…"), and each kind's entry says what it eats and what eats it.
+
+### Monsters and folklore
+
+With monsters on, each kind of monster is told as the people who live
+beside it know it.
+
+- **Ground and numbers.** How much country each holds, what marks its
+  bounds, how it keeps them, and how many the range can hold: one, a
+  handful known by name, rare, or uncommon.
+- **Among the beasts.** A dangerous monster is a hunter in the food web of
+  its country and takes named beasts; nothing takes most of them. A
+  harmless one hunts no one.
+- **Weakness.** The smoke of a plant of its own realm, the call of a bird
+  of its realm, or what suits its ground: fire and salt in the cold,
+  running water and noon in the dry lands, oil on the water and shallows
+  at sea, cold iron and its own reflection elsewhere.
+- **Taming.** A harmless one is kept, a nuisance reared to one keeper, a
+  dangerous one was mastered once by a named ruler or commander of its
+  country, and a deadly one never: a named figure lost a company trying.
+- **The hunt.** By the people who named it, in a month of their calendar,
+  by a company sworn for the one hunt and named in their language, with
+  what the first blood takes.
+- **In the faith.** What the faith leading in its first country makes of
+  it: a creature of what unmakes, the hound of a named god, under a god's
+  hand, or, where that faith's tale of the beginning names it, older than
+  the gods.
+- **Legends.** The tale of each of its lairs, with the worst disaster the
+  chronicle has within 350 km laid to it, and what a named ruler or
+  commander of the lair's country did about it.
+
 ## Not built yet
 
 From the plan's "extras" milestone: rifts that open mid-simulation. Ice
@@ -938,15 +1418,22 @@ climate of bare ground and do not feed back into it: an ice sheet's own
 height and brightness are stood in for by a fixed margin, not computed.
 
 Smaller gaps: the beasts and plants are drawn from a fixed list of forms
-and live wherever their habitat is in their realm, less where people have
-hunted them out: what is hunted out is read off the people of today, not
-followed through the eras, the herds and crops follow the branching of the
+unless *Strange life* is on, and live wherever their habitat is in their
+realm, less where people have hunted them out: what is hunted out is read
+off the people of today, not followed through the eras; the descent of the
+kinds, their ages and the great dyings are told to fit the realms as they
+are now and are not followed through the drift of the plates, and the food
+web counts no numbers: nothing starves when its prey is hunted out; the
+herds and crops follow the branching of the
 languages and not the trade or the conquests, and nothing a people keeps
-changes how many it feeds; a lair has a tale and a place but no part in the
-events of the history, and no monster is slain or driven off; a race bears
+changes how many it feeds; a lair's legend is tied to the disasters and the
+rulers of its country after the fact, and no monster is slain or driven off
+in the history itself; a race bears
 on the wars of the history, on town plans and on who clears the woods, but
-not on trade, on faith or on how many people the land feeds, and the mix of
-a country is read off the ground of each culture, not from who moved where;
+not on trade, on faith or on how many people the land feeds, the mix of
+a country is read off the ground of each culture, not from who moved where,
+and a race made for the world is one of ten, each for one kind of country:
+no race arises from another, and none dies out;
 what is in a town is drawn from the town as it is today and does not change
 with the era shown, and a village has none; a script is a sign for each
 letter of a name as the Latin alphabet spells it, with no words, numerals or

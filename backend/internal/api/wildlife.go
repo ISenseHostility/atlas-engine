@@ -67,7 +67,7 @@ func wildlifeFrom(p pipeline.Params, need func(stage string) pipeline.Output) *w
 	}
 	// The lairs of the monsters are told with the history, where it is written.
 	hi, _ := need("history").(*world.History)
-	return wildlife.Build(wildlife.Input{Seed: p.MasterSeed(), Biomes: bi, Erosion: er, Climate: cl, Countries: co, History: hi, Monsters: p.Monsters != 0, Richness: p.SpeciesRichness})
+	return wildlife.Build(wildlife.Input{Seed: p.MasterSeed(), Biomes: bi, Erosion: er, Climate: cl, Countries: co, History: hi, Monsters: p.Monsters != 0, Richness: p.SpeciesRichness, Strange: p.StrangeLife})
 }
 
 // peoplesFrom says what race each culture of a world is, given its
@@ -76,7 +76,7 @@ func peoplesFrom(p pipeline.Params, co *world.Countries, b *wildlife.Bestiary) [
 	if p.FantasyRaces == 0 || b == nil {
 		return folk.Humans(co)
 	}
-	return folk.Assign(folk.Input{Seed: p.MasterSeed(), Countries: co, Habitat: b.Habitat})
+	return folk.Assign(folk.Input{Seed: p.MasterSeed(), Countries: co, Habitat: b.Habitat, Made: p.MadeRaces != 0})
 }
 
 // wildlifeOf is the bestiary of a world, from what the cache holds of it;
@@ -89,6 +89,9 @@ func (s *Server) wildlifeOf(p pipeline.Params) (*wildlife.Bestiary, string, bool
 		kept += "/monsters"
 	}
 	kept += "/x" + strconv.FormatFloat(p.SpeciesRichness, 'g', -1, 64)
+	if p.StrangeLife > 0 {
+		kept += "/s" + strconv.FormatFloat(p.StrangeLife, 'g', -1, 64)
+	}
 	// A world whose history is written since has lairs in its lost towns.
 	if _, written := s.runner.Cache().Get(keys["history"]); written {
 		kept += "/h" + keys["history"]
@@ -303,14 +306,7 @@ func peoplesOf(kin []folk.Folk) Peoples {
 	if out.Peoples == nil {
 		out.Peoples = []folk.Folk{}
 	}
-	for _, race := range folk.Races() {
-		for _, f := range kin {
-			if f.Race == race.Key {
-				out.Races = append(out.Races, race)
-				break
-			}
-		}
-	}
+	out.Races = append(out.Races, folk.Among(kin)...)
 	return out
 }
 

@@ -91,7 +91,7 @@ export function createControls(app: App): Controls {
       if (terrainKeys.has(key)) state.importId = null;
       // Monsters and the kinds to a place change no stage: only what is said of the beasts. Nor do the fantasy races
       // of a map drawn first; where the history makes the map they have a hand in it, and the plan below says so.
-      if (final && (key === 'monsters' || key === 'fantasyRaces' || key === 'speciesRichness')) {
+      if (final && (key === 'monsters' || key === 'fantasyRaces' || key === 'madeRaces' || key === 'speciesRichness' || key === 'strangeLife')) {
         app.display.queueDisplay();
         app.probe.queueProbe();
         if (app.places.card.country !== null) app.places.openCountry(app.places.card.country);

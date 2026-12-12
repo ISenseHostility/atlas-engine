@@ -46,7 +46,7 @@ func Assemble(p pipeline.Params, get func(stage string) pipeline.Output) (World,
 		}
 		if p.FantasyRaces != 0 {
 			if hab := wildlife.HabitatMap(w.Biomes, w.Erosion, w.Climate); hab != nil {
-				for _, f := range folk.Assign(folk.Input{Seed: p.MasterSeed(), Countries: w.Countries, Habitat: hab}) {
+				for _, f := range folk.Assign(folk.Input{Seed: p.MasterSeed(), Countries: w.Countries, Habitat: hab, Made: p.MadeRaces != 0}) {
 					w.Races = append(w.Races, f.Race)
 				}
 			}

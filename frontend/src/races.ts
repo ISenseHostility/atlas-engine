@@ -20,7 +20,9 @@ export function raceOf(peoples: Peoples | null | undefined, culture: number): Ra
 export const raceTitle = (race: Race): string => upper(race.plural);
 
 /** All there is to say of a race in a line, for a tooltip. */
-export const raceLine = (race: Race): string => `${upper(race.stature)} · a long life is ${race.years} years · they live in ${race.homes} · ${race.known}`;
+export const raceLine = (race: Race): string =>
+  `${upper(race.stature)} · a long life is ${race.years} years · they live in ${race.homes} · ${race.known}` +
+  (race.made && race.cradle ? ` · a people of this world alone, who arose in ${race.cradle}. ${[...(race.adaptations ?? []), race.senses, race.diet, race.breeding].filter(Boolean).join(' ')}` : '');
 
 /** A culture's name with its race: "Veshari (dwarves)"; the bare name where the race is not known or all are human. */
 export const withRace = (name: string, race: Race | undefined): string => (race ? `${name} (${race.plural})` : name);

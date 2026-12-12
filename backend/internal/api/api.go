@@ -67,8 +67,9 @@ type Server struct {
 	exploring chan struct{}
 	// The regional zoom's last few regions.
 	regions *regions
-	// The beasts and plants of the last few worlds.
+	// The beasts and plants of the last few worlds, and their lore.
 	beasts bestiaries
+	told   lores
 
 	// MaxUpload caps the size of an imported file in bytes.
 	MaxUpload int64
@@ -118,6 +119,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stages/{key}/peoples", s.peoples)
 	mux.HandleFunc("GET /api/stages/{key}/scripts", s.scripts)
 	mux.HandleFunc("GET /api/stages/{key}/sky", s.sky)
+	mux.HandleFunc("GET /api/stages/{key}/lore", s.loreIndex)
+	mux.HandleFunc("GET /api/stages/{key}/lore/{chapter}", s.loreChapter)
 	mux.HandleFunc("GET /api/stages/{key}/journey", s.journey)
 	mux.HandleFunc("GET /api/stages/{key}/flags/{id}", s.flag)
 	mux.HandleFunc("GET /api/stages/{key}/reigns", s.reigns)
@@ -321,6 +324,9 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 		m["frames"] = frames(o.Level, o.Frames)
 	case *world.Surface:
 		m["level"] = o.Level
+		if o.Shape != nil {
+			m["stats"] = o.Shape
+		}
 	case *world.SeaLevel:
 		m["level"], m["seaLevel"], m["stats"] = o.Level, o.SeaLevel, map[string]any{"landPct": 100 * o.LandFrac}
 	case *world.Climate:
@@ -808,7 +814,7 @@ func withNotes(p pipeline.Params, r *http.Request) pipeline.Params {
 
 // withFantasy gives a world the monsters, the fantasy races and the number
 // of kinds to a place a request was asked with: ?monsters= and ?races=, 1
-// or 0, and ?kinds=, 0.5 to 4. No stage reads any of them, so the cache
+// or 0 (races also 2, for peoples of the world's own), and ?kinds=, 0.5 to 4. No stage reads any of them, so the cache
 // holds the world as it was first drawn; the app sends them as they stand.
 func withFantasy(p pipeline.Params, r *http.Request) pipeline.Params {
 	q := r.URL.Query()
@@ -822,12 +828,23 @@ func withFantasy(p pipeline.Params, r *http.Request) pipeline.Params {
 	}
 	set("monsters", &p.Monsters)
 	// Where the history made the map the races had a hand in it: the world
-	// keeps those it was made with.
+	// keeps those it was made with. 2 asks for peoples made for the world in
+	// place of those of the tales.
 	if !p.HistoryMakesMap() {
-		set("races", &p.FantasyRaces)
+		switch q.Get("races") {
+		case "0", "false":
+			p.FantasyRaces = 0
+		case "1", "true":
+			p.FantasyRaces, p.MadeRaces = 1, 0
+		case "2":
+			p.FantasyRaces, p.MadeRaces = 1, 1
+		}
 	}
 	if v, err := strconv.ParseFloat(q.Get("kinds"), 64); err == nil && v == v {
 		p.SpeciesRichness = min(max(v, 0.5), 4)
+	}
+	if v, err := strconv.ParseFloat(q.Get("strange"), 64); err == nil && v == v {
+		p.StrangeLife = min(max(v, 0), 1)
 	}
 	return p
 }

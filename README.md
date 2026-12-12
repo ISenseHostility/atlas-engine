@@ -18,7 +18,9 @@ globe to explore, maps to print, and data to build on.
 - **Terrain from tectonics.** Plates carry the continents for 200 million
   years: rifts open, sea floor sinks at trenches, ranges rise where plates
   meet, hotspots leave island chains. Erosion then cuts valleys and lays
-  plains.
+  plains. Or say what you want: how many continents, how broken up, with
+  how many archipelagos and inland seas, at which moment of the
+  supercontinent cycle.
 - **A climate that follows the land.** Winds, ocean currents, rain shadows,
   monsoons and ice, month by month, from the planet's tilt, day and star.
   Rivers and lakes follow the rain, and biomes follow both.
@@ -32,11 +34,16 @@ globe to explore, maps to print, and data to build on.
 - **Peoples who differ.** Elves, dwarves, orcs and ten more races beside the
   humans, each where the land suits it. Dwarves hold their mountains through
   centuries of war, elves leave their woods standing, every race builds its
-  towns its own way, and a country may hold several.
+  towns its own way, and a country may hold several. Or give the world
+  peoples of its own: races put together for the country each arose in,
+  with a body, senses, a way of breeding and a span of life no other world
+  has.
 - **Beasts, herds and monsters.** A bestiary for every realm, named in the
   local languages: what people hunted out around their cities, the herds and
   crops each people carried with it, and the lairs of the monsters, each
-  with its tale.
+  with its tale. Every kind has a biology, a line of descent and a place in
+  its realm's food web, and a world can be given strange life of its own:
+  beasts put together part by part that no list foresaw.
 - **Writing and stars.** A script for every language family, to letter flags
   and maps in, and a night sky whose figures each people names in its own
   words, charted over any town at any hour.
