@@ -768,3 +768,50 @@ func TestTheLivingWorldIsTold(t *testing.T) {
 		}
 	}
 }
+
+// Every monster has its place: ground, numbers, prey, a weakness, a word
+// on taming and on the hunt, and a legend; the legends of those with lairs
+// touch what happened near them.
+func TestMonstersBelongToTheWorld(t *testing.T) {
+	l, in := theLore(t)
+	monsters := 0
+	for _, sp := range in.Bestiary.Species {
+		if sp.Monster {
+			monsters++
+		}
+	}
+	if monsters == 0 || len(l.Monsters) != monsters {
+		t.Fatalf("%d monsters told of %d", len(l.Monsters), monsters)
+	}
+	rarity, weak := map[string]int{}, map[string]bool{}
+	tied, believed, hunters := 0, 0, 0
+	for k, m := range l.Monsters {
+		if m.Territory == "" || m.Rarity == "" || m.Count < 1 || m.Prey == "" || m.Weakness == "" || m.Taming == "" || m.Hunt == "" || len(m.Legends) == 0 {
+			t.Errorf("the %s is not whole: %+v", m.Common, m)
+		}
+		if k > 0 && l.Monsters[k-1].Danger < m.Danger {
+			t.Errorf("the %s is told after a lesser monster", m.Common)
+		}
+		rarity[m.Rarity]++
+		weak[m.Weakness] = true
+		if m.Belief != "" {
+			believed++
+		}
+		if strings.HasPrefix(m.Prey, "It takes the") {
+			hunters++
+		}
+		for _, tale := range m.Legends {
+			if strings.Contains(tale, "is laid to it") {
+				tied++
+			}
+		}
+	}
+	if len(rarity) < 2 || len(weak) < 5 || believed == 0 || hunters == 0 || tied == 0 {
+		t.Errorf("rarity %v, %d weaknesses, %d in the faith, %d that hunt a named beast, %d legends tied to a disaster", rarity, len(weak), believed, hunters, tied)
+	}
+	t.Logf("%d monsters: rarity %v, %d weaknesses, %d in the faith, %d hunt a named beast, %d legends tied to a disaster", monsters, rarity, len(weak), believed, hunters, tied)
+	c, _ := l.Chapter("monsters")
+	for _, e := range c.Entries[:2] {
+		t.Logf("%s (%s)\n%v\n%s", e.Title, e.Sub, e.Facts, strings.Join(e.Lines, "\n"))
+	}
+}

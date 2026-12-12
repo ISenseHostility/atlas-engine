@@ -1317,6 +1317,35 @@ hunter nothing hunts is at the top of its web. The ecology chapter gives
 each realm's web as chains ("the sage feeds the hare, which feeds the
 …"), and each kind's entry says what it eats and what eats it.
 
+### Monsters and folklore
+
+With monsters on, each kind of monster is told as the people who live
+beside it know it.
+
+- **Ground and numbers.** How much country each holds, what marks its
+  bounds, how it keeps them, and how many the range can hold: one, a
+  handful known by name, rare, or uncommon.
+- **Among the beasts.** A dangerous monster is a hunter in the food web of
+  its country and takes named beasts; nothing takes most of them. A
+  harmless one hunts no one.
+- **Weakness.** The smoke of a plant of its own realm, the call of a bird
+  of its realm, or what suits its ground: fire and salt in the cold,
+  running water and noon in the dry lands, oil on the water and shallows
+  at sea, cold iron and its own reflection elsewhere.
+- **Taming.** A harmless one is kept, a nuisance reared to one keeper, a
+  dangerous one was mastered once by a named ruler or commander of its
+  country, and a deadly one never: a named figure lost a company trying.
+- **The hunt.** By the people who named it, in a month of their calendar,
+  by a company sworn for the one hunt and named in their language, with
+  what the first blood takes.
+- **In the faith.** What the faith leading in its first country makes of
+  it: a creature of what unmakes, the hound of a named god, under a god's
+  hand, or, where that faith's tale of the beginning names it, older than
+  the gods.
+- **Legends.** The tale of each of its lairs, with the worst disaster the
+  chronicle has within 350 km laid to it, and what a named ruler or
+  commander of the lair's country did about it.
+
 ## Not built yet
 
 From the plan's "extras" milestone: rifts that open mid-simulation. Ice
