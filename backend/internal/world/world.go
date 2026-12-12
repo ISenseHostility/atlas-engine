@@ -675,7 +675,22 @@ const (
 	LostWar      = "war"      // sacked when the land changed hands
 	LostDisaster = "disaster" // destroyed by a calamity
 	LostMine     = "mine"     // its mine gave out
+	LostMarch    = "march"    // an outpost in the wild, left when its state gave the land up
 )
+
+// March is a stretch of land no country holds today that a state of the
+// past held for a while: the edge of the wild, with an outpost in it.
+type March struct {
+	Name    string  `json:"name"`
+	Cell    int32   `json:"-"`   // where its outpost stood
+	Lon     float64 `json:"lon"` // the outpost, degrees
+	Lat     float64 `json:"lat"`
+	Culture int     `json:"culture"` // of its ground, 0 for none
+	AreaKm2 float64 `json:"areaKm2"`
+	// From and To are the first and the last era a state held it.
+	From int `json:"from"`
+	To   int `json:"to"`
+}
 
 // LostTown is a town that stood for a while in the past and is gone today.
 type LostTown struct {
@@ -763,9 +778,10 @@ const (
 	EventSplit    = "split"    // a state breaks away from another
 	EventCollapse = "collapse" // an empire falls apart into several states
 	EventUnite    = "unite"    // several states come under one empire
-	EventWar      = "war"      // a state takes a province from another, and both live on
+	EventWar      = "war"      // a state takes land from another, and both live on
 	EventColony   = "colony"   // a state founds a colony over the sea
 	EventMine     = "mine"     // a mine opens, or gives out
+	EventLeave    = "leave"    // a state gives up land in the wild, and no one holds it after
 )
 
 // Event is something that happened between the era before and this one.
@@ -782,9 +798,11 @@ type Event struct {
 type Era struct {
 	YearsAgo int `json:"yearsAgo"`
 	// Owner is the polity id holding each province, 0 for none.
-	Owner  []int      `json:"owner"`
-	States []EraState `json:"states"`
-	Events []Event    `json:"events"`
+	Owner []int `json:"owner"`
+	// Marches is the polity id holding each march, 0 for none.
+	Marches []int      `json:"marches"`
+	States  []EraState `json:"states"`
+	Events  []Event    `json:"events"`
 	// Towns is the people living in each province's town, 0 for a town not
 	// yet founded, and People those on each province's land, its town among
 	// them. Total is everyone living under a state.
@@ -815,6 +833,10 @@ type HistoryStats struct {
 	Colonies int `json:"colonies"`
 	Mines    int `json:"mines"`
 	Felled   int `json:"felled"`
+	// Marches are the stretches of the wild a state once held, and Risen
+	// the countries of today that did not stand among the first states.
+	Marches int `json:"marches"`
+	Risen   int `json:"risen"`
 }
 
 // History is how the present countries came to be: a run of eras, oldest
@@ -826,8 +848,12 @@ type History struct {
 	// province (land no country holds today).
 	Province  []int32
 	Provinces []Province
-	Polities  []Polity
-	Eras      []Era
+	// March is the march of each cell, -1 for none; nil when the history
+	// has no marches. Marches are those some state held at some time.
+	March    []int32
+	Marches  []March
+	Polities []Polity
+	Eras     []Era
 	// Lost are the towns that stood for a while and are gone today.
 	Lost []LostTown
 	// Reigns are the rulers of each polity, by polity id - 1, the first
@@ -860,10 +886,8 @@ func (h *History) EraIDs(e int) []uint8 {
 		switch {
 		case p == ProvinceWater:
 			ids[i] = CountryWater
-		case p < 0:
-			ids[i] = CountryUnclaimed
 		default:
-			if id, ok := local[era.Owner[p]]; ok && era.Owner[p] > 0 {
+			if id, ok := local[h.Holder(e, i)]; ok {
 				ids[i] = id
 			} else {
 				ids[i] = CountryUnclaimed
@@ -873,8 +897,23 @@ func (h *History) EraIDs(e int) []uint8 {
 	return ids
 }
 
+// Holder is the polity that held a cell in an era, 0 for none: the holder
+// of its province, or of the march it lies in.
+func (h *History) Holder(e, cell int) int {
+	era := h.Eras[e]
+	if p := h.Province[cell]; p >= 0 {
+		return era.Owner[p]
+	}
+	if cell < len(h.March) {
+		if m := h.March[cell]; m >= 0 && int(m) < len(era.Marches) {
+			return era.Marches[m]
+		}
+	}
+	return 0
+}
+
 func (o *History) SizeBytes() int64 {
-	n := int64(len(o.Province))*4 + 96*int64(len(o.Provinces)) + 96*int64(len(o.Polities))
+	n := int64(len(o.Province)+len(o.March))*4 + 96*int64(len(o.Provinces)+len(o.Marches)) + 96*int64(len(o.Polities))
 	for _, e := range o.Eras {
 		n += 8*int64(len(e.Owner)) + 96*int64(len(e.States)) + 160*int64(len(e.Events)) + 8*int64(len(e.Towns)+len(e.People))
 	}
@@ -886,6 +925,11 @@ func (o *History) SizeBytes() int64 {
 
 func (o *History) HashTo(w io.Writer) {
 	w.Write(I32Bytes(o.Province))
+	w.Write(I32Bytes(o.March))
+	for _, m := range o.Marches {
+		binary.Write(w, binary.LittleEndian, []int32{m.Cell, int32(m.Culture), int32(m.From), int32(m.To)})
+		io.WriteString(w, m.Name)
+	}
 	for _, p := range o.Provinces {
 		binary.Write(w, binary.LittleEndian, []int32{p.Town, int32(p.Country), int32(p.Culture), int32(p.Settled), int32(p.Founded)})
 		io.WriteString(w, p.Name+"\n")
@@ -913,6 +957,9 @@ func (o *History) HashTo(w io.Writer) {
 	for _, e := range o.Eras {
 		binary.Write(w, binary.LittleEndian, int32(e.YearsAgo))
 		for _, v := range e.Owner {
+			binary.Write(w, binary.LittleEndian, int32(v))
+		}
+		for _, v := range e.Marches {
 			binary.Write(w, binary.LittleEndian, int32(v))
 		}
 		binary.Write(w, binary.LittleEndian, e.Towns)

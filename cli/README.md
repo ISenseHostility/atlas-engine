@@ -106,7 +106,7 @@ written. Lists are separated by commas.
 | `--size <px>` | Width of the pictures, textures and `map.png`: 256 to 8192, default 2048. |
 | `--heightmap` | `heightmap.png`, 16-bit greyscale with the sea level at mid-grey. `--heightmap-size` 2048, 4096 or 8192. |
 | `--atlas <styles>` | Pages for print as `atlas-<style>.svg`, sized in mm: `parchment`, `ink`, `hex`, `diplomacy`, `languages`, `swing`. With `--paper a3`, `--orient portrait`, `--bbox w,s,e,n`, `--hexes 40`, `--title "…"`, `--no-atlas-flags`. `--atlas-era 4` draws the world as it stood in an era of its history (the oldest is 0) as `atlas-<style>-era4.svg`, and `--atlas-era all` a page of every era and one of today in `atlas-<style>-eras.zip`; for `parchment`, `ink` and `hex`. |
-| `--hexkey csv,json,md` | The table to the hex page: a row for every numbered hex, with a d6 of encounters and the rumours told of it, made from its hazards, ruins, quarrels and trade. `md` writes those tables as a booklet, `hex-tables.md`. |
+| `--hexkey csv,json,md` | The table to the hex page: a row for every numbered hex, with a d6 of encounters, the rumours told of it, a weather die for each season and the beasts and plants that live there, made from its hazards, ruins, quarrels, trade, climate and wildlife. `md` writes those tables as a booklet, `hex-tables.md`. |
 | `--gazetteer html,md` | The world as a book of its countries. |
 | `--data` | Every stage's tables as JSON under `data/`: countries, towns, names, the history, the chronicle, rivers, roads. |
 | `--flags` | Every country's flag as an SVG, under `flags/`. |
@@ -254,6 +254,9 @@ Advanced settings are the ones the web app keeps behind its "advanced" switch.
 | `--wasteland-barrier` | Poor land barrier | countries | 0 to 5 | 1 | How strongly land with a low habitability score stops a country growing. Advanced. |
 | `--river-travel` | Travel along rivers | countries | 0 to 1 | 0.5 | How much more easily a country spreads up and down a river than over open ground. Advanced. |
 | `--heartland-advantage` | Heartland advantage | countries | 0 to 1 | 0.5 | The head start a capital gets from rich land around it; 0 treats every capital alike. Advanced. |
+| `--fantasy-races` | Fantasy races | countries | on or off | on | About half the peoples are something other than human: elves in the old woods, dwarves under the mountains, orcs on the steppe, each where the land suits them. Off leaves a world of humans. The map itself does not change. |
+| `--species-richness` | Kinds per place | countries | 0.5 to 4 | 2 | How many beasts, plants and monsters each sort of country has in a realm: at 1 two to four beasts, a plant or two and one to three monsters, at 2 twice that, at 4 four times. It changes only what lives on the map, and generates nothing again. |
+| `--monsters` | Monsters | countries | on or off | on | Puts dragons, trolls, krakens and the like among the beasts and plants, a few to each kind of country in each realm. Off leaves only the natural beasts, which stay as they are. |
 | `--edits` | Edits | countries | text | none | Written by the web app; `@file` reads it from a file. |
 | `--moons` | Moons | nature | 0 to 3, whole | 1 | Each raises tides; with none only the star does, and the year is counted in twelve parts. |
 | `--moon-month` | Month (days) | nature | 5 to 120 | 29.5 | How long the first moon takes to go round, in the planet's own days. A short month means a near moon and high tides; the calendar counts its months by it. |

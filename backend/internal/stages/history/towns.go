@@ -62,26 +62,22 @@ func rounded(v float64) float64 {
 	return math.Round(v/unit) * unit
 }
 
-// seats notes where every polity sat in every era, and for each province
-// how many provinces the state seated there held (0 for none) and whether
-// it was an empire.
+// seats notes, for each province in each era, how many provinces the state
+// seated there held (0 for none), negative for an empire. Where each state
+// sat was noted as the eras were played.
 func (w *writer) seats() {
 	h := w.h
 	n := len(h.Provinces)
-	w.seatOf = make([]map[int]int, len(h.Eras))
 	w.court = make([][]int, len(h.Eras))
 	for e := range h.Eras {
-		w.seatOf[e] = map[int]int{}
 		w.court[e] = make([]int, n)
 		held := w.holdingsOf(h.Eras[e].Owner)
 		for _, id := range alive(held) {
-			seat := w.seatIn(e, id, held[id])
-			w.seatOf[e][id] = seat
 			size := len(held[id])
 			if h.Polities[id-1].Empire {
 				size = -size
 			}
-			w.court[e][seat] = size
+			w.court[e][w.seatOf[e][id]] = size
 		}
 	}
 }
@@ -189,7 +185,41 @@ func (w *writer) towns(rt *rand.Rand) {
 	}
 	h.Stats.FirstPeople = h.Eras[0].Total
 	w.lost(rt, today)
+	w.outposts(rt)
 	h.Stats.LostTowns = len(h.Lost)
+}
+
+// outposts leaves a lost town in every march a state held for a century or
+// more: the outpost it kept there, empty since the land was given up.
+func (w *writer) outposts(rt *rand.Rand) {
+	h := w.h
+	last := len(h.Eras) - 1
+	for j, m := range h.Marches {
+		size := rt.Float64()
+		node := w.marchNode[j]
+		if m.To <= m.From || m.To >= last {
+			continue
+		}
+		// It is told with the nearest province of the state that held it.
+		holder := w.hist[m.To][node]
+		near, best := -1, math.Inf(1)
+		for pass := 0; pass < 2 && near < 0; pass++ {
+			for _, b := range w.adj[node] {
+				k := int(b)
+				if k >= w.n || (pass == 0 && w.hist[m.To][k] != holder) {
+					continue
+				}
+				if d := w.km(m.Cell, w.cell[k]); d < best {
+					near, best = k, d
+				}
+			}
+		}
+		if near < 0 {
+			continue
+		}
+		h.Lost = append(h.Lost, world.LostTown{Name: m.Name, Cell: m.Cell, Lon: m.Lon, Lat: m.Lat, Province: near, From: m.From, To: m.To,
+			Cause: world.LostMarch, Of: holder, Peak: rounded(150 + 450*size)})
+	}
 }
 
 // spot is a cell of a province some way from its town on which no town

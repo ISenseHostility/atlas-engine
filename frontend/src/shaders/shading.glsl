@@ -31,6 +31,8 @@ uniform float uSelected;    // country id in uBorder to outline, -1 for none
 uniform vec3 uSun;          // unit vector toward the star, world space
 uniform float uSunAmount;   // globe: 0 = evenly lit, 1 = full day and night
 uniform float uNight;       // 1 = a dark night side with a sharp edge and the lights of the towns
+uniform vec3 uEclipse;      // where a moon's shadow crosses the plane through the planet's centre that faces the star: world space, in radii
+uniform vec2 uEclipseSize;  // the radius of that shadow's half shadow and of its full one, in radii; 0 with no eclipse
 uniform float uCvd;         // 1 = the colour-blind safe ramps
 uniform sampler2D uPatternAtlas; // 4 × 4 glyph tiles, white on clear (alpha)
 uniform sampler2D uPatternMap;   // 256×1: glyph index + 1 per category id in R, 0 for none
@@ -501,10 +503,20 @@ vec4 shade(vec2 ll, vec3 dir) {
   return vec4(color, (water || lake) ? (1.0 - frozen) * (1.0 - gCloud) : 0.0);
 }
 
+// How much of the star a moon leaves a point during an eclipse: 1 outside
+// its shadow, near 0 in the middle of it. The half shadow darkens little
+// until most of the star is covered.
+float uncovered(vec3 dir) {
+  if (uEclipseSize.x <= 0.0) return 1.0;
+  float d = distance(dir - dot(dir, uSun) * uSun, uEclipse);
+  float cover = 1.0 - smoothstep(uEclipseSize.y, uEclipseSize.x, d);
+  return 1.0 - 0.94 * cover * cover;
+}
+
 // How much of the star's light a point gets, 0 on the night side to 1 by day.
 float daylight(vec3 dir) {
   float facing = dot(dir, uSun);
-  return uNight > 0.5 ? smoothstep(-0.10, 0.14, facing) : smoothstep(-0.15, 0.35, facing);
+  return (uNight > 0.5 ? smoothstep(-0.10, 0.14, facing) : smoothstep(-0.15, 0.35, facing)) * uncovered(dir);
 }
 
 // Day and night. Without uNight the far side is only dimmed, by uSunAmount.

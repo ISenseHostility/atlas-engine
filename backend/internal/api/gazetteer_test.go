@@ -84,10 +84,21 @@ func TestGazetteerExport(t *testing.T) {
 		t.Errorf("%d countries have a reign list", n)
 	}
 	_, fullMD := get(t, ts.URL+"/api/export/gazetteer?format=md&key="+all["chronicle"])
-	for _, want := range []string{"**Its rulers** (", "**Tides at its harbours**", " years ago"} {
+	for _, want := range []string{"**Its rulers** (", "**Tides at its harbours**", " years ago", "## Beasts and plants", "- **Beasts:** the ", "- **Plants:** the ",
+		"## Monsters", "- **Monsters:** the ", "## Peoples", "- **Race:** ", "**Humans**: "} {
 		if !strings.Contains(string(fullMD), want) {
 			t.Errorf("the Markdown gazetteer lacks %q", want)
 		}
+	}
+	// Asked for without monsters and fantasy races, the book has neither.
+	_, plainMD := get(t, ts.URL+"/api/export/gazetteer?format=md&monsters=0&races=0&key="+all["chronicle"])
+	for _, not := range []string{"## Monsters", "- **Monsters:** ", "## Peoples", "- **Race:** "} {
+		if strings.Contains(string(plainMD), not) {
+			t.Errorf("the plain Markdown gazetteer has %q", not)
+		}
+	}
+	if !strings.Contains(string(plainMD), "## Beasts and plants") {
+		t.Error("the plain Markdown gazetteer has no beasts and plants")
 	}
 	// The same chronicle colours the thematic pages of the atlas, and the climate the daily swing.
 	for style, want := range map[string]string{"diplomacy": "In no bloc", "languages": "Languages: who speaks what", "swing": "The daily swing"} {
@@ -104,9 +115,18 @@ func TestGazetteerExport(t *testing.T) {
 	}
 	ruinCol, minorityCol := slices.Index(hexes[0], "ruin"), slices.Index(hexes[0], "minority")
 	// With the whole world in the cache the tables know its hazards, quarrels and trade.
-	var threatened, quarrelled, traded, told int
+	var threatened, quarrelled, traded, told, alive, met int
 	for _, row := range hexes[1:] {
-		for col, n := range map[string]*int{"hazards": &threatened, "dispute": &quarrelled, "trade": &traded, "rumours": &told} {
+		// The beasts of a hex are in its key, and now and then among its encounters.
+		if k, e := slices.Index(hexes[0], "wildlife"), slices.Index(hexes[0], "encounters"); k >= 0 && e >= 0 && row[k] != "" {
+			for _, kind := range strings.Split(row[k], "; ") {
+				if strings.Contains(row[e], kind) {
+					met++
+					break
+				}
+			}
+		}
+		for col, n := range map[string]*int{"hazards": &threatened, "dispute": &quarrelled, "trade": &traded, "rumours": &told, "wildlife": &alive} {
 			if k := slices.Index(hexes[0], col); k >= 0 && row[k] != "" {
 				*n++
 			}
@@ -114,6 +134,9 @@ func TestGazetteerExport(t *testing.T) {
 	}
 	if threatened == 0 || traded == 0 || told == 0 {
 		t.Errorf("of %d hexes %d are threatened, %d quarrelled over, %d on a trade route, %d have rumours", len(hexes)-1, threatened, quarrelled, traded, told)
+	}
+	if alive < (len(hexes)-1)*8/10 || met < alive/2 {
+		t.Errorf("of %d hexes %d have beasts or plants, and in %d one of them is met", len(hexes)-1, alive, met)
 	}
 	var ruined, mixed int
 	for _, row := range hexes[1:] {

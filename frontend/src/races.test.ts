@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import type { Peoples, Race } from './api/client';
+import { manyRaces, raceFact, raceLine, raceOf, racesText, raceTitle, withRace } from './races';
+
+const human: Race = { key: 'human', name: 'human', plural: 'humans', adjective: 'human', years: 70, stature: 'of middling height', homes: 'towns and farms', known: 'the most numerous of the peoples' };
+const dwarf: Race = { key: 'dwarf', name: 'dwarf', plural: 'dwarves', adjective: 'dwarven', years: 250, stature: 'short and broad', homes: 'holds cut into the rock', known: 'miners and smiths' };
+const elf: Race = { key: 'elf', name: 'elf', plural: 'elves', adjective: 'elven', years: 700, stature: 'tall and slight', homes: 'halls in old woods', known: 'singers and archers' };
+const world: Peoples = {
+  races: [human, elf, dwarf],
+  peoples: [
+    { culture: 1, name: 'Kelmari', race: 'human' },
+    { culture: 2, name: 'Veshari', race: 'dwarf' },
+    { culture: 3, name: 'Osoadar', race: 'dwarf' },
+    { culture: 4, name: 'Ilune', race: 'elf' },
+  ],
+};
+const humansOnly: Peoples = { races: [human], peoples: [{ culture: 1, name: 'Kelmari', race: 'human' }] };
+
+describe('the races of the peoples', () => {
+  it('are told of a culture where the world has more than humans', () => {
+    expect(manyRaces(world)).toBe(true);
+    expect(raceOf(world, 2)).toBe(dwarf);
+    expect(raceOf(world, 1)).toBe(human);
+    expect(raceOf(world, 9)).toBeUndefined();
+    expect(withRace('Veshari', raceOf(world, 2))).toBe('Veshari (dwarves)');
+  });
+  it('are left unsaid in a world of humans, and before the server has answered', () => {
+    expect(manyRaces(humansOnly)).toBe(false);
+    expect(raceOf(humansOnly, 1)).toBeUndefined();
+    expect(raceOf(null, 1)).toBeUndefined();
+    expect(withRace('Kelmari', raceOf(humansOnly, 1))).toBe('Kelmari');
+    expect(raceFact(humansOnly, 1)).toBeNull();
+    expect(raceFact(undefined, 1)).toBeNull();
+    expect(racesText(null)).toBe('');
+  });
+  it('are said in a line and on a card', () => {
+    expect(raceTitle(dwarf)).toBe('Dwarves');
+    expect(raceLine(dwarf)).toBe('Short and broad · a long life is 250 years · they live in holds cut into the rock · miners and smiths');
+    expect(raceFact(world, 4)).toEqual(['Race', 'Elves', raceLine(elf)]);
+    expect(racesText(world)).toBe('dwarves (2), humans (1), elves (1)');
+  });
+});

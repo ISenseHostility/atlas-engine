@@ -9,6 +9,7 @@ import { ArrowOverlay, PathOverlay, RingOverlay, type Ring } from '../overlays/a
 import { chronicleLabels } from '../chronicle';
 import { advance, clockOfSun, sunLongitude } from '../daytime';
 import { clockTime, moonsNow, moonText, phaseIconSVG, type MoonNow } from '../moons';
+import { moonShade, moonShadeText, shadowNow } from '../eclipses';
 import { NOTE_COLOR, noteLabels } from '../notes';
 import { faithColor } from '../faiths';
 import { FlowOverlay } from '../overlays/flow';
@@ -291,7 +292,27 @@ export function createScene(app: App): Scene {
   }
 
   const timeNow = () => clockTime(view.clockDay, view.clock ?? clockOfSun(sunLonNow()));
-  const skyMoons = () => moonsNow(app.manifest('nature')?.calendar, timeNow());
+  const skyMoons = () => moonsNow(app.manifest('nature')?.calendar, timeNow(), globe.declination);
+
+  /** A moon's shadow on the planet, for the shading: where it falls against the star, and how wide it is. */
+  function castShadow(on: boolean): void {
+    const size = uniforms.uEclipseSize.value as THREE.Vector2;
+    const shadow = on ? shadowNow(app.manifest('nature')?.calendar, timeNow()) : null;
+    if (!shadow) {
+      if (size.x !== 0) size.set(0, 0);
+      return;
+    }
+    // East and north of the place the star stands over.
+    const lon = sunLonNow();
+    const sd = Math.sin(globe.declination);
+    const cd = Math.cos(globe.declination);
+    (uniforms.uEclipse.value as THREE.Vector3).set(
+      shadow.x * Math.cos(lon) - shadow.y * sd * Math.sin(lon),
+      shadow.y * cd,
+      -shadow.x * Math.sin(lon) - shadow.y * sd * Math.cos(lon),
+    );
+    size.set(shadow.penumbra, Math.abs(shadow.umbra));
+  }
 
   // The running clock: moved on with every frame, and the readout with it a few times a second.
   let clockAt = 0;
@@ -306,7 +327,11 @@ export function createScene(app: App): Scene {
       const before = view.clock ?? clockOfSun(sunLonNow());
       view.clock = advance(before, Math.min(now - clockAt, 250));
       // Past midnight at longitude 0 a new day begins, and the moons move on.
-      if (view.clock < before) view.clockDay += 1;
+      if (view.clock < before) {
+        view.clockDay += 1;
+        // The Weather layer shows the day's weather: a new day, a new picture.
+        if (view.layer === 'weather') app.display.queueDisplay();
+      }
       applySun();
       app.controls.toolbar.refreshClock();
       if (now - clockSaid > 250) {
@@ -364,7 +389,11 @@ export function createScene(app: App): Scene {
   const moonMarks: { node: HTMLElement; face: string }[] = [];
   function placeMoons(): void {
     const moons = view.night && state.frameIndex === null ? skyMoons() : [];
-    globe.setMoons(view.view === 'globe' ? moons : []);
+    castShadow(moons.length > 0);
+    const calendar = app.manifest('nature')?.calendar;
+    const time = timeNow();
+    const shades = moons.map((m) => moonShade(calendar, m.k, time));
+    globe.setMoons(view.view === 'globe' ? moons.map((m, k) => (shades[k] > 0 ? { ...m, shade: shades[k] } : m)) : []);
     const flat = view.view === 'map' ? moons : [];
     while (moonMarks.length < flat.length) {
       const node = document.createElement('div');
@@ -378,11 +407,13 @@ export function createScene(app: App): Scene {
       mark.node.hidden = !at;
       if (!m || !at) return;
       // The face changes slowly: it is drawn anew only when the phase has moved on.
-      const face = `${k}/${Math.round(m.phase * 200)}/${moons.length}`;
+      const dark = Math.round(shades[k] * 10);
+      const face = `${k}/${Math.round(m.phase * 200)}/${moons.length}/${dark}`;
       if (mark.face !== face) {
         mark.face = face;
         mark.node.innerHTML = `${phaseIconSVG(m.phase, 18)}<span>${moons.length === 1 ? 'Moon' : m.name}</span>`;
-        mark.node.title = moonText(m);
+        mark.node.title = dark > 0 ? `${moonText(m)} · ${moonShadeText(shades[k], moons.length, m.k)}` : moonText(m);
+        mark.node.classList.toggle('moon-mark-dark', dark >= 5);
       }
       mark.node.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
     });

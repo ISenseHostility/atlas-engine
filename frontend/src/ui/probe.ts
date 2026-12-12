@@ -21,11 +21,29 @@ export class Probe {
   private list = h('dl');
   private chart = h('figure', 'probe-chart');
   private chartFor = '';
+  private forecast = h('figure', 'probe-chart probe-forecast');
+  private forecastFor = '';
 
   constructor(private root: HTMLElement) {
     this.chart.hidden = true;
-    root.replaceChildren(this.heading, this.where, this.list, this.chart);
+    this.forecast.hidden = true;
+    root.replaceChildren(this.heading, this.where, this.list, this.forecast, this.chart);
     root.hidden = true;
+  }
+
+  /** The weather of the days to come, over the climate chart: SVG text and a caption, or null to take it away. */
+  setForecast(key: string, svg: string | null, caption = ''): void {
+    if (key === this.forecastFor && !!svg === !this.forecast.hidden) return;
+    this.forecastFor = key;
+    if (!svg) {
+      this.forecast.hidden = true;
+      this.forecast.replaceChildren();
+      return;
+    }
+    const pic = h('div', 'probe-chart-svg');
+    pic.innerHTML = svg;
+    this.forecast.replaceChildren(pic, h('figcaption', '', caption));
+    this.forecast.hidden = false;
   }
 
   /** The climate chart under the rows: SVG text and a caption, or null to take it away. key names what it shows, so the same chart is not drawn twice. */

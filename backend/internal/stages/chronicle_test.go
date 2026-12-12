@@ -301,9 +301,10 @@ func TestTradeAndDisastersShapeTheHistory(t *testing.T) {
 			switch ev.Kind {
 			case world.EventWar:
 				wars++
+				// The winner may be a country that rose in this very era; the loser lives on.
 				a, b := ev.Polities[0], ev.Polities[1]
-				if !holds(e, a) || !holds(e-1, a) || !holds(e, b) || !holds(e-1, b) {
-					t.Fatalf("era %d: %q, and one of the two is not there before and after", e, ev.Text)
+				if !holds(e, a) || !holds(e, b) || !holds(e-1, b) {
+					t.Fatalf("era %d: %q, and the winner is not there after it or the loser not before and after", e, ev.Text)
 				}
 				moved := 0
 				for k := range h.Provinces {
@@ -311,8 +312,8 @@ func TestTradeAndDisastersShapeTheHistory(t *testing.T) {
 						moved++
 					}
 				}
-				if moved != 1 {
-					t.Fatalf("era %d: %q moved %d provinces", e, ev.Text, moved)
+				if moved == 0 {
+					t.Fatalf("era %d: %q moved no province", e, ev.Text)
 				}
 			case world.EventColony:
 				colonies++

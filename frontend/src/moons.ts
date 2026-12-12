@@ -15,8 +15,13 @@ const RAD = Math.PI / 180;
 export const STAR_TIDE = 0.46;
 /** Where each moon is in its round on day 0, as a share of the round. */
 const START = [0.12, 0.47, 0.81];
-/** How far each moon strays north and south of the equator, in radians. */
+/**
+ * How far each moon strays north and south of the plane the planet goes
+ * round its star in, in radians; and how many years the two places where
+ * its round crosses that plane take to drift once round the sky.
+ */
 const STRAY = [5 * RAD, 9 * RAD, 3 * RAD];
+const NODE_YEARS = [18.6, 11.3, 6.7];
 /** How far out each moon is drawn, in radii of the planet, and how large its heaviest is. */
 const DRAWN_AT = [2.15, 2.9, 1.7];
 const DRAWN_SIZE = 0.075;
@@ -28,6 +33,26 @@ const wrapLon = (lon: number): number => ((((lon + Math.PI) % TAU) + TAU) % TAU)
 
 /** The clock's time in days: the day and the hour at longitude 0. */
 export const clockTime = (day: number, clock: number): number => Math.round(day) + wrapDay(clock);
+
+/** Where moon k is in its round on day 0, as a share of the round. */
+export const phaseStart = (k: number): number => START[k % START.length];
+
+/** The moons and, where it is known, the length of the year in days. */
+type Sky = Pick<Calendar, 'moons'> & { yearDays?: number };
+
+/**
+ * How far moon k stands north of the plane the planet goes round its star
+ * in, in radians. It crosses that plane twice a round, and the crossings
+ * drift slowly backward round the sky, so a new or a full moon falls on one
+ * only now and then: that is when there is an eclipse (eclipses.ts).
+ */
+export function moonOff(calendar: Sky | undefined, k: number, time: number): number {
+  const m = calendar?.moons[k];
+  if (!m) return 0;
+  const year = calendar.yearDays && calendar.yearDays > 0 ? calendar.yearDays : 360;
+  const n = k % STRAY.length;
+  return STRAY[n] * Math.sin(TAU * (moonPhase(m.days, k, time) + time / year + time / (NODE_YEARS[n] * year) + n / 3));
+}
 
 /** A moon's phase: 0 new, 0.25 the first quarter, 0.5 full, 0.75 the last quarter. */
 export function moonPhase(roundDays: number, k: number, time: number): number {
@@ -62,6 +87,8 @@ export interface MoonNow {
   /** The place it stands straight over, in radians. */
   lon: number;
   lat: number;
+  /** How far it stands north of the plane the planet goes round its star in, in radians. */
+  off: number;
   /** How far out it is drawn and how large, in radii of the planet. */
   distance: number;
   radius: number;
@@ -70,12 +97,15 @@ export interface MoonNow {
 /**
  * The moons at a time. A new moon stands with the star and a full one
  * opposite it; between them the moon stands east of the star while it waxes,
- * which is why a waxing moon is up in the evening.
+ * which is why a waxing moon is up in the evening. declination is how far
+ * north of the equator the star stands, in radians: a new moon stands there
+ * with it and a full one as far to the other side.
  */
-export function moonsNow(calendar: Pick<Calendar, 'moons'> | undefined, time: number): MoonNow[] {
+export function moonsNow(calendar: Sky | undefined, time: number, declination = 0): MoonNow[] {
   const sunLon = sunLongitude(frac(time));
   return (calendar?.moons ?? []).slice(0, MOON_NAMES.length).map((m, k) => {
     const phase = moonPhase(m.days, k, time);
+    const off = moonOff(calendar, k, time);
     return {
       k,
       name: MOON_NAMES[k],
@@ -83,7 +113,8 @@ export function moonsNow(calendar: Pick<Calendar, 'moons'> | undefined, time: nu
       phase,
       lit: litShare(phase),
       lon: wrapLon(sunLon + phase * TAU),
-      lat: STRAY[k] * Math.sin(TAU * (phase + k / 3)),
+      lat: off + declination * Math.cos(TAU * phase),
+      off,
       distance: DRAWN_AT[k],
       radius: DRAWN_SIZE * Math.cbrt(Math.max(0.02, m.size)),
     };

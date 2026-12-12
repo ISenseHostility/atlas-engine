@@ -136,7 +136,13 @@ number on the page is the same hex in the table.
 Every row also carries **tables for play**: the hazards that threaten the
 hex (volcano, earthquake, cyclone, flood), the quarrel over it if two
 countries claim it, the goods of the trade route through it, a d6 of
-**encounters** and up to four **rumours**. The first encounters are what
+**encounters**, up to four **rumours** and a **weather** die for each
+season (a d6 whose faces are shared out by how often each kind of day comes
+there, with the usual afternoon and night). The **wildlife** column lists
+the beasts and plants of the hex by the names its people give them, and one
+or two of them are met among the encounters. With **Monsters** on, the
+monsters of the hex are in the column too, one of them is met among the
+encounters, and one time in two a rumour is told of it. The first encounters are what
 the ground brings anywhere like it (forest, marsh, open sea…); the last are
 the hex's own, made from its town, river, road, ruin, minority people,
 hazards, the border quarrel, a road closed between two rivals and the goods
@@ -203,7 +209,7 @@ straight from a disk and can be put on any web server as it is.
 | `faiths/` | A page a faith: when and where it began and what it broke away from, a map of where it is held today, the countries that hold it, the faiths that broke away from it, and what the history tells of it |
 | `languages/` | A page a language: its family and what it branched from, a map of where it is spoken, its words, the names of its months, and how it is spoken from country to country |
 | `history/` | A page for every era before the present: a map of the states of then, each in its colour with the names of the largest, what happened, and every state with its flag, seat, ruler, land and people. A state that is a country today leads to its page |
-| `more/` | The other chapters of the gazetteer: market towns, the calendar, disasters, holy places, ruins, diplomacy, ruling houses, your notes |
+| `more/` | The other chapters of the gazetteer: market towns, the calendar, disasters, holy places, ruins, diplomacy, beasts and plants, ruling houses, your notes |
 | `maps/`, `flags/` | The pictures the pages show: the atlas pages as SVG, the plain maps as PNG, the flag of every state there ever was |
 
 A world that stopped before its faiths or its history has a site without
@@ -242,7 +248,8 @@ flag, capital and people, land, language, neighbours, highest point and
 longest river, the climate of its capital (Köppen zone, a chart of the twelve
 months), what it exports and imports and with whom it trades most, its faith,
 the natural hazards over a twentieth or more of its land, its share of
-the world's resources and its history in a line. With a chronicle each
+the world's resources, the **beasts and plants** that range widest in it and
+its history in a line. With a chronicle each
 country also has a **tide line for every harbour** (how far the water moves
 from low to high at springs and at neaps, the capital's harbour first) and,
 folded away until it is opened or printed, its **reign list**: everyone who
@@ -250,8 +257,14 @@ ruled it, with their house, their years and what happened in their reign.
 The calendar chapter says how often high water comes. At the end are the faiths
 with when they began, the culture families and a glossary of each language,
 the market towns, the calendar with each culture's months, the disasters, the
-holy places and pilgrim routes, the ruins, the towns with a past, and your
-own notes. The
+holy places and pilgrim routes, the ruins, the towns with a past, the
+**beasts and plants** of the world realm by realm (each kind with the name
+its people give it, what the name says, where it lives and what people have
+of it), and your own notes. With **Monsters** on, each country also lists
+the monsters that range widest in it and the book has a **Monsters**
+chapter, each with what is said of it; with **Fantasy races** on, each
+country says what race its people are and a **Peoples** chapter tells of
+every race the world has and which cultures are of it. The
 HTML page is self-contained (flags and charts are drawn inline) and prints on
 plain paper; **Gazetteer as text** is the same in Markdown, without the
 flags.

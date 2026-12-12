@@ -1,5 +1,6 @@
 import { CLOCK_STEPS, clockText } from '../daytime';
 import { moonText, phaseIconSVG, type MoonNow } from '../moons';
+import { eclipseText, type Eclipse } from '../eclipses';
 import { monthCaption, MONTHS, monthSeason, monthStop, stopMonth } from '../months';
 import { ICONS } from './icons';
 import { h, segmented, select, toggle, type Control } from './controls';
@@ -19,7 +20,15 @@ export class Toolbar {
     onChange: (key: keyof ViewState) => void,
     layers: [string, string][] = LAYERS,
     /** The clock: the length of the planet's day in hours, and the hour the picture shows at longitude 0 while the star follows the view. */
-    day: { hours: () => number; shown: () => number; moons?: () => MoonNow[] } = { hours: () => 24, shown: () => 0.5 },
+    day: {
+      hours: () => number;
+      shown: () => number;
+      moons?: () => MoonNow[];
+      /** The eclipse under way at the clock's time and the next to come, with how many moons there are. */
+      eclipse?: () => { now: Eclipse | null; next: Eclipse | null; moons: number };
+      /** Turns the view to where an eclipse is seen, once the clock is set to it. */
+      showEclipse?: (e: Eclipse) => void;
+    } = { hours: () => 24, shown: () => 0.5 },
   ) {
     const bind = <K extends keyof ViewState>(key: K) => ({
       get: () => view[key],
@@ -128,9 +137,26 @@ export class Toolbar {
     const dayBack = dayButton('−', 'A day back', -1);
     const dayOn = dayButton('+', 'A day on', 1);
     const dayCaption = h('span', 'clock-day');
-    dayCaption.title = 'The day the clock is on. The moons go through their phases day by day, and the tides follow them.';
+    dayCaption.title = 'The day the clock is on. The moons go through their phases day by day, the tides follow them, and each day has its own weather.';
     const moonFaces = h('span', 'clock-moons');
-    clockBox.append(clockPlay, clockRange, clockCaption, dayBack, dayCaption, dayOn, moonFaces, clockFree);
+    // The next eclipse: a press sets the clock to its middle and turns the view to where it is seen.
+    const eclipseButton = h('button', 'clock-eclipse');
+    eclipseButton.type = 'button';
+    eclipseButton.innerHTML = ICONS.eclipse;
+    eclipseButton.hidden = true;
+    let eclipseAhead: Eclipse | null = null;
+    let eclipseShown = '';
+    eclipseButton.addEventListener('click', () => {
+      const e = eclipseAhead;
+      if (!e) return;
+      view.clockDay = Math.max(0, Math.floor(e.time));
+      view.clock = e.time - Math.floor(e.time);
+      view.clockPlaying = false;
+      onChange('clockDay');
+      onChange('clock');
+      day.showEclipse?.(e);
+    });
+    clockBox.append(clockPlay, clockRange, clockCaption, dayBack, dayCaption, dayOn, moonFaces, eclipseButton, clockFree);
     let moonsShown = '';
     clockPlay.addEventListener('click', () => {
       // Started with no hour set, the clock takes up the hour the picture shows.
@@ -151,8 +177,11 @@ export class Toolbar {
     this.clockControl = {
       element: clockBox,
       refresh: () => {
-        if (clockBox.hidden === view.night) clockBox.hidden = !view.night;
-        if (!view.night) return;
+        // The clock is out with the night side, and its day alone with the Weather layer, which shows that day.
+        const out = view.night || view.layer === 'weather';
+        if (clockBox.hidden === out) clockBox.hidden = !out;
+        if (!out) return;
+        for (const part of [clockPlay, clockRange, clockCaption]) if (part.hidden === view.night) part.hidden = !view.night;
         const icon = view.clockPlaying ? 'pause' : 'play';
         if (clockIcon !== icon) {
           clockIcon = icon;
@@ -179,7 +208,24 @@ export class Toolbar {
           moonFaces.title = moons.map(moonText).join(' · ');
           moonFaces.hidden = moons.length === 0;
         }
-        if (clockFree.hidden !== (view.clock === null)) clockFree.hidden = view.clock === null;
+        // The eclipse under way, and the next: told anew only when either changes.
+        const sky = view.night ? day.eclipse?.() : undefined;
+        eclipseAhead = sky?.next ?? null;
+        const said = sky ? `${sky.now?.time ?? ''}/${sky.next?.time ?? ''}/${sky.next?.k ?? ''}` : '';
+        if (eclipseShown !== said) {
+          eclipseShown = said;
+          const next = sky?.next ?? null;
+          eclipseButton.hidden = !next;
+          eclipseButton.classList.toggle('on', !!sky?.now);
+          if (sky && next) {
+            const when = `day ${Math.floor(next.time) + 1} at ${clockText(next.time - Math.floor(next.time), day.hours())} at 0°`;
+            const about = `${sky.now ? `Under way: ${eclipseText(sky.now, sky.moons).toLowerCase()}. ` : ''}Next: ${eclipseText(next, sky.moons).toLowerCase()} on ${when}. Press to set the clock to it.`;
+            eclipseButton.title = about;
+            eclipseButton.setAttribute('aria-label', about);
+          }
+        }
+        const free = view.clock === null || !view.night;
+        if (clockFree.hidden !== free) clockFree.hidden = free;
       },
     };
 

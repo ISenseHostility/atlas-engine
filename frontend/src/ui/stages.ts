@@ -67,6 +67,7 @@ export interface ViewState {
 export const LAYERS: [string, string][] = [
   ['terrain', 'Terrain'],
   ['biomes', 'Biomes'],
+  ['realms', 'Beasts and plants'],
   ['habitability', 'Habitability'],
   ['limit', 'Limiting factor'],
   ['countries', 'Countries'],
@@ -80,6 +81,7 @@ export const LAYERS: [string, string][] = [
   ['hazards', 'Natural hazards'],
   ['ecosystems', 'Reefs, kelp and permafrost'],
   ['tides', 'Tides'],
+  ['weather', 'Weather of the day'],
   ['temperature', 'Temperature'],
   ['swing', 'Daily swing'],
   ['precipitation', 'Precipitation'],
@@ -153,7 +155,7 @@ export const GROUPS: Group[] = [
     title: 'History',
     stages: ['history'],
     about:
-      'Writes how the countries of today came to be: the first states rise in the cradles of the cultures, spread over the land, conquer each other, break apart and gather into empires that fall again, until the map is the one of today. The land has its say: rich states conquer more, neighbours go to war over ore, coal and salt, trading towns found colonies over the sea that later go their own way, mining towns stand until the seams give out, and an eruption, a plague or a famine can weaken a state enough to fall or lose land. Every state has its rulers, and every era its own towns. The timeline replays it.',
+      'Plays out how the countries of today came to be, forward from the first states: they rise in the cradles of the cultures, spread over the land, conquer each other, break apart and gather into empires that fall again. Only the ending is fixed: each piece of land has its era to pass to the country that holds it today, and until then anyone may hold it, so countries rise late out of older states, hold land that is another’s now, and states of the past push into what is wilderness today. The land has its say: rich states conquer more, neighbours go to war over ore, coal and salt, trading towns found colonies over the sea that later go their own way, mining towns stand until the seams give out, and an eruption, a plague or a famine can weaken a state enough to fall or lose land. Every state has its rulers, and every era its own towns. The timeline replays it.',
   },
   {
     id: 'faiths',
@@ -177,7 +179,7 @@ export const groupOf = (stage: string): Group | undefined => GROUPS.find((g) => 
 export const groupsFor = (stages: string[], all: Group[] = GROUPS): Group[] => all.filter((g) => g.stages.some((s) => stages.includes(s)));
 
 /** The layers a server with these stages can fill: the Resources layer needs the resources stage. */
-const LAYER_STAGE: Record<string, string> = { resources: 'resources', hazards: 'nature', ecosystems: 'nature', tides: 'nature', religion: 'faiths', wealth: 'trade', diplomacy: 'chronicle', languages: 'chronicle' };
+const LAYER_STAGE: Record<string, string> = { realms: 'countries', resources: 'resources', hazards: 'nature', ecosystems: 'nature', tides: 'nature', religion: 'faiths', wealth: 'trade', diplomacy: 'chronicle', languages: 'chronicle' };
 export const layersFor = (stages: string[]): [string, string][] => LAYERS.filter(([id]) => !LAYER_STAGE[id] || stages.includes(LAYER_STAGE[id]));
 
 const n = (v: string | number | undefined, digits = 0): string => (typeof v === 'number' ? v.toFixed(digits) : '–');

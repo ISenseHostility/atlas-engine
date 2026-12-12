@@ -25,6 +25,7 @@ export function createMeasuring(app: App): Measuring {
       measure.ends = [];
       measure.road = null;
       measure.journey = null;
+      measure.log = null;
       measure.avoid = [];
       paintRuler();
     },
@@ -34,6 +35,7 @@ export function createMeasuring(app: App): Measuring {
       if (measure.ends.length !== 2) return;
       measure.avoid = countries;
       measure.journey = null;
+      measure.log = null;
       findWay(measure.ends);
       paintRuler();
     },
@@ -74,16 +76,51 @@ export function createMeasuring(app: App): Measuring {
     );
   }
 
+  // The journey day by day: asked of the server for the clock's moment, and again once the clock has moved on and come to rest.
+  let logFor = '';
+  let logTimer: number | undefined;
+  function wantLog(): void {
+    const pair = measure.ends;
+    if (!measure.on || pair.length !== 2 || !measure.journey) {
+      logFor = '';
+      window.clearTimeout(logTimer);
+      return;
+    }
+    const avoid = measure.avoid;
+    const start = Math.max(0, Math.round(app.scene.timeNow() * 50) / 50);
+    const key = `${world.keys.countries}/${pair[0].site}/${pair[1].site}/${avoid.join(',')}/${start}`;
+    if (key === logFor) return;
+    logFor = key;
+    window.clearTimeout(logTimer);
+    logTimer = window.setTimeout(
+      () => {
+        api.journey(world.keys.countries, pair[0].site, pair[1].site, start, avoid).then(
+          (log) => {
+            if (logFor !== key || measure.ends !== pair) return;
+            measure.log = log;
+            paintRuler();
+          },
+          // An older server, or a world without months: the month's means stay.
+          () => undefined,
+        );
+      },
+      measure.log ? 400 : 0,
+    );
+  }
+
   function paintRuler(): void {
     if (!measure.on) {
       ruler.hide();
+      wantLog();
     } else {
+      wantLog();
       const list = app.places.towns();
       const road = measure.road;
       const via = road && typeof road === 'object' && road.found ? road.via.map((site) => list[site]?.name ?? '').filter((name) => name !== '') : [];
       const table = manifest('countries')?.countries ?? [];
       ruler.show(measure.ends, road, via, radiusKm(), measure.journey, {
         journey: journeyNow(),
+        log: measure.log,
         avoid: measure.avoid,
         countryName: (id) => table.find((c) => c.id === id)?.name ?? '',
       });
@@ -111,6 +148,7 @@ export function createMeasuring(app: App): Measuring {
     measure.ends = [];
     measure.road = null;
     measure.journey = null;
+    measure.log = null;
     measure.avoid = [];
     measureButton.setAttribute('aria-pressed', String(on));
     stageEl.toggleAttribute('data-measure', on);
@@ -135,6 +173,7 @@ export function createMeasuring(app: App): Measuring {
       measure.ends = [];
       measure.road = null;
       measure.journey = null;
+      measure.log = null;
       measure.avoid = [];
     }
     if (measure.ends[0]?.site === town.site) return;

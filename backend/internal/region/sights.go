@@ -336,6 +336,17 @@ func (r *Region) placeWorld(w World) {
 			}
 		}
 	}
+	// The ground under a town is the world's, so its plan is the same in every region.
+	var gr *grounds
+	if w.Erosion != nil && w.Hydrology != nil {
+		gr = newGrounds(w)
+	}
+	ground := func(t *Town, cell int32) {
+		if gr != nil {
+			t.ground = gr.of(cell, t.Site, t.Port)
+			t.strangers, t.strangerShare = gr.strangers(cell, t.culture)
+		}
+	}
 	nameOf := map[int]string{}
 	for k, row := range c.Table {
 		nameOf[row.ID] = row.Name
@@ -343,6 +354,7 @@ func (r *Region) placeWorld(w World) {
 			t := Town{Name: row.CapitalName, Country: row.Name, Capital: true, Port: row.CapitalPort,
 				Population: row.CapitalPopulation, X: x, Y: y, Wealth: wealth(k), Site: k, country: row.ID}
 			past(&t, row.Capital)
+			ground(&t, row.Capital)
 			r.Towns = append(r.Towns, t)
 		}
 	}
@@ -351,6 +363,7 @@ func (r *Region) placeWorld(w World) {
 			t := Town{Name: city.Name, Country: nameOf[city.Country], Port: city.Port,
 				Population: city.Population, X: x, Y: y, Wealth: wealth(len(c.Table) + k), Site: len(c.Table) + k, country: city.Country}
 			past(&t, city.Cell)
+			ground(&t, city.Cell)
 			r.Towns = append(r.Towns, t)
 		}
 	}

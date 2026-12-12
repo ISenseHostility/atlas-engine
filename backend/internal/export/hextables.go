@@ -43,7 +43,30 @@ type HexFacts struct {
 	Market string
 	// Rivals are the countries its country trades little with.
 	Rivals []string
+	// Weather is the hex's weather as a die to roll for each season, a line
+	// a season; nil for a world without months.
+	Weather []string
+	// Wildlife is the beasts and plants that live in the hex.
+	Wildlife []HexSpecies
 }
+
+// HexSpecies is one kind of beast or plant of a hex.
+type HexSpecies struct {
+	// Name is what the people of the land call it and Common what it is:
+	// "veshkar", "grey antelope".
+	Name, Common string
+	Plant        bool
+	// Monster marks a thing out of a tale.
+	Monster bool
+	// Danger runs from 0, harmless, to 3, deadly.
+	Danger int
+	// Meet is how travellers come on it and Told what is said of it, each a
+	// whole line; Told may be "".
+	Meet, Told string
+}
+
+// Called is a kind as a list names it: "veshkar (grey antelope)".
+func (s HexSpecies) Called() string { return s.Name + " (" + s.Common + ")" }
 
 // HexDispute is land two countries quarrel over.
 type HexDispute struct {
@@ -358,10 +381,53 @@ func HexTables(seed uint64, f HexFacts) (encounters, rumours []string) {
 		add("Outlaws who answer to no country: this land has no lord, and they know it")
 	}
 
-	// Four of the hex's own at most, and the rest of the six from its ground.
-	own = d.some(own, 4)
-	common := d.some(commonplace[kind], 6-len(own))
-	encounters = append(common, own...)
+	// The beasts and plants of the place: a beast and a plant where both
+	// live there, met one hex in two each so that a whole plain does not
+	// read alike, and the dangerous ones talked of.
+	var wild []string
+	var beasts, plants, monsters []HexSpecies
+	for _, s := range f.Wildlife {
+		switch {
+		case s.Monster:
+			monsters = append(monsters, s)
+		case s.Plant:
+			plants = append(plants, s)
+		default:
+			beasts = append(beasts, s)
+		}
+	}
+	if len(beasts) > 0 {
+		s := beasts[d.n(len(beasts))]
+		wild = append(wild, s.Meet)
+		if s.Told != "" && d.n(3) == 0 {
+			tell(s.Told)
+		}
+	}
+	if len(plants) > 0 && d.n(2) == 0 {
+		s := plants[d.n(len(plants))]
+		wild = append(wild, s.Meet)
+		if s.Told != "" && d.n(3) == 0 {
+			tell(s.Told)
+		}
+	}
+
+	// A monster of the place is met as well, and talked of more than not.
+	met := 0
+	if len(monsters) > 0 {
+		s := monsters[d.n(len(monsters))]
+		wild = append(wild, s.Meet)
+		met = 1
+		if s.Told != "" && d.n(2) == 0 {
+			tell(s.Told)
+		}
+	}
+
+	// Four of the hex's own at most, three where its beasts are known and
+	// one fewer where a monster is met, and the rest of the six from its
+	// ground.
+	own = d.some(own, 4-min(1, len(wild))-met)
+	common := d.some(commonplace[kind], 6-len(own)-len(wild))
+	encounters = append(append(common, wild...), own...)
 	if len(rumours) > 4 {
 		rumours = d.some(rumours, 4)
 	}
@@ -388,7 +454,7 @@ func (e HexEntry) notable() bool {
 // about says so, and what map the numbers are of.
 func HexTablesMarkdown(title, about string, entries []HexEntry) []byte {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n%s\n\nRoll a d6 for an encounter when the travellers enter a hex or make camp in it. The first entries are what the ground brings anywhere like it; the last are the hex's own. Rumours are what is told of the hex in the nearest inn: true as far as the world knows.\n", title, about)
+	fmt.Fprintf(&b, "# %s\n\n%s\n\nRoll a d6 for an encounter when the travellers enter a hex or make camp in it. The first entries are what the ground brings anywhere like it, then come the beasts and plants of the place by the names its people give them, and the last are the hex's own. Rumours are what is told of the hex in the nearest inn: true as far as the world knows. Weather is a die to roll for the day's weather in each season, its faces shared out by how often each kind of day comes there.\n", title, about)
 	left := 0
 	for _, e := range entries {
 		if !e.notable() {
@@ -430,6 +496,19 @@ func HexTablesMarkdown(title, about string, entries []HexEntry) []byte {
 		if len(e.Rumours) > 0 {
 			b.WriteString("\nRumours:\n\n")
 			for _, line := range e.Rumours {
+				fmt.Fprintf(&b, "- %s\n", line)
+			}
+		}
+		if len(e.Wildlife) > 0 {
+			names := make([]string, len(e.Wildlife))
+			for i, s := range e.Wildlife {
+				names[i] = s.Called()
+			}
+			fmt.Fprintf(&b, "\nBeasts and plants: %s.\n", strings.Join(names, ", "))
+		}
+		if len(e.Weather) > 0 {
+			b.WriteString("\nWeather:\n\n")
+			for _, line := range e.Weather {
 				fmt.Fprintf(&b, "- %s\n", line)
 			}
 		}

@@ -58,6 +58,8 @@ export function createUniforms(): Uniforms {
     uLights: { value: blank },
     uNight: { value: 0 },
     uSun: { value: new THREE.Vector3(1, 0, 0) },
+    uEclipse: { value: new THREE.Vector3() },
+    uEclipseSize: { value: new THREE.Vector2() },
     uCvd: { value: 0 },
     uPatternAtlas: { value: blank },
     uPatternMap: { value: blank },

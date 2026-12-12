@@ -1,4 +1,4 @@
-import { api, type JourneyProfile, type Manifest, type Params, type Plan, type River, type Road, type Schema } from '../api/client';
+import { api, readFantasyFrom, type Bestiary, type JourneyLog, type JourneyProfile, type Manifest, type Params, type Plan, type River, type Road, type Schema } from '../api/client';
 import type { EditLine } from '../edits';
 import { eraAt } from '../history';
 import { RADIUS_KM, worldRadiusKm, type Town } from '../measure';
@@ -83,7 +83,8 @@ export function createCore(schema: Schema) {
   };
   // The measure tool: whether it is out, the towns picked, and the way by road and by sea between them.
   // avoid: the countries the way is told to keep out of, by id.
-  const measure = { on: false, ends: [] as Town[], road: null as RoadAnswer | null, journey: null as JourneyProfile | null, avoid: [] as number[] };
+  // log: the same journey followed day by day through the weather from the clock's moment.
+  const measure = { on: false, ends: [] as Town[], road: null as RoadAnswer | null, journey: null as JourneyProfile | null, avoid: [] as number[], log: null as JourneyLog | null };
   // Hand edits need a server that takes them: it lists the setting they travel in.
   const canEdit = schema.params.some((s) => s.key === 'edits' && s.kind === 'text');
   // The edit tool: whether it is out, what was picked, the names things had before they were renamed here, and the list of edits in words.
@@ -118,6 +119,8 @@ export function createCore(schema: Schema) {
     // What the timeline replays, and the stop it stands on in the history: an era, or null for the present.
     timelineMode: 'drift' as TimelineMode,
     eraIndex: null as number | null,
+    // The beasts and plants of the world on screen, once asked for: data is null where the server has none.
+    bestiary: null as { key: string; data: Bestiary | null; failed?: boolean } | null,
     rivers: null as { key: string; data: River[] } | null,
     // The roads between the towns, and the sea lanes between the ports where the server lays them.
     roads: null as { key: string; data: Road[]; lanes: Road[] } | null,
@@ -143,6 +146,7 @@ export function createCore(schema: Schema) {
       wealth: null,
       tide: null,
       swing: null,
+      sky: null,
       culture: null,
       score: null,
       limit: null,
@@ -186,6 +190,9 @@ export function createCore(schema: Schema) {
     ...(state.biomeTable ? { biomeTable: JSON.parse(state.biomeTable) } : {}),
     ...(state.importId ? { importId: state.importId } : {}),
   });
+
+  // The requests that turn on monsters and fantasy races read the switches off the recipe as it stands.
+  readFantasyFrom(() => params);
 
   const manifest = (stage: string) => world.manifests.get(stage);
   /**

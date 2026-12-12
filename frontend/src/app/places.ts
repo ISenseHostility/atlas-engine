@@ -1,5 +1,8 @@
 import { api } from '../api/client';
 import { chartCaption, climateChartSVG } from '../climatechart';
+import { cardKinds } from '../wildlife';
+import { raceFact } from '../races';
+import { loadPeoples } from './folk';
 import { chronicleFound, lineageLines, lineageOf, monthsOf, monthsRow, originText, townPastOf, agoText } from '../chronicle';
 import { cardExtras, countryFacts } from '../countries';
 import { diplomacyOf } from '../diplomacy';
@@ -193,6 +196,24 @@ export function createPlaces(app: App): Places {
     if (view.layer === 'diplomacy') app.display.queueDisplay();
     refreshTides();
     app.link.note();
+    // What manner of people live in it, where the world has more than humans.
+    if (row) {
+      const key = world.keys.countries;
+      void loadPeoples(app).then((peoples) => {
+        const fact = raceFact(peoples, row.culture ?? 0);
+        if (fact && card.country === id && world.keys.countries === key) card.addFacts([fact]);
+      });
+    }
+    // Its beasts and plants, once the server has read them; an older server has none.
+    {
+      const key = world.keys.countries;
+      void api.wildlifeOf(key, id).then(
+        (at) => {
+          if (card.country === id && world.keys.countries === key) card.setWildlife(cardKinds(at.species));
+        },
+        () => undefined,
+      );
+    }
     // The climate of its capital, once the server has read it.
     if (row) {
       void app.probe.loadChart(row.lon, row.lat).then((chart) => {

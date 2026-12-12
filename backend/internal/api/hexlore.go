@@ -7,7 +7,10 @@ import (
 	"planet/internal/export"
 	"planet/internal/geo"
 	"planet/internal/grid"
+	"planet/internal/par"
 	"planet/internal/pipeline"
+	"planet/internal/weather"
+	"planet/internal/wildlife"
 	"planet/internal/world"
 )
 
@@ -35,6 +38,10 @@ type hexLore struct {
 	routes []loreRoute
 	market map[string]string
 	rivals map[string][]string
+	// sky is the world's weather, nil for a world without months.
+	sky *weather.Source
+	// beasts is the world's beasts and plants, nil where they are not known.
+	beasts *wildlife.Bestiary
 }
 
 func vecs(points [][2]float32) []geo.Vec3 {
@@ -60,6 +67,12 @@ func (s *Server) loreOf(p pipeline.Params, co *world.Countries) *hexLore {
 	}
 	if ch, _ := cached("chronicle").(*world.Chronicle); ch != nil && len(ch.Province) == len(co.Country) {
 		l.ch = ch
+	}
+	if src, _, ok := s.weatherOf(p); ok && src.Climate.Level == co.Level {
+		l.sky = &src
+	}
+	if b, _, ok := s.wildlifeOf(p); ok && b.Level == co.Level {
+		l.beasts = b
 	}
 	name := func(id int) string {
 		if id < 1 || id > len(co.Table) {
@@ -142,6 +155,9 @@ func (l *hexLore) fill(f *export.HexFacts, lon, lat, hexKm float64) {
 			}
 		}
 	}
+	for _, sp := range l.beasts.At(cell) {
+		f.Wildlife = append(f.Wildlife, export.HexSpecies{Name: sp.Name, Common: sp.Common, Plant: sp.Plant, Monster: sp.Monster, Danger: sp.Danger, Meet: sp.Meet(), Told: sp.Told()})
+	}
 	reach := l.chord(0.55 * hexKm)
 	most := -1.0
 	for _, r := range l.routes {
@@ -161,6 +177,27 @@ func (l *hexLore) fill(f *export.HexFacts, lon, lat, hexKm float64) {
 	}
 }
 
+// weatherFaces is the die a hex's weather is rolled on.
+const weatherFaces = 6
+
+// skies works out the weather table of every hex of a key, given where each
+// has its middle in degrees; nil for a world without weather. A table is a
+// year of days at the place, so the hexes are done side by side.
+func (l *hexLore) skies(n int, at func(i int) (lon, lat float64)) [][]string {
+	if l == nil || l.sky == nil {
+		return nil
+	}
+	g := grid.Get(l.co.Level)
+	out := make([][]string, n)
+	par.For(n, func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			lon, lat := at(i)
+			out[i] = l.sky.Table(g.Nearest(geo.FromLonLat(lon*math.Pi/180, lat*math.Pi/180)), weatherFaces)
+		}
+	})
+	return out
+}
+
 // hexTables is what the tables add to a row of a hex key.
 type hexTables struct {
 	Hazards    []string `json:"hazards"`
@@ -168,14 +205,23 @@ type hexTables struct {
 	Trade      string   `json:"trade"`
 	Encounters []string `json:"encounters"`
 	Rumours    []string `json:"rumours"`
+	Weather    []string `json:"weather"`
+	Wildlife   []string `json:"wildlife"`
 }
 
 // tablesOf makes the tables of a hex whose facts are gathered.
 func (l *hexLore) tablesOf(f export.HexFacts) (hexTables, export.HexEntry) {
 	enc, rum := export.HexTables(l.seed, f)
-	t := hexTables{Hazards: f.Hazards, Trade: f.Trade, Encounters: enc, Rumours: rum}
+	t := hexTables{Hazards: f.Hazards, Trade: f.Trade, Encounters: enc, Rumours: rum, Weather: f.Weather}
 	if t.Hazards == nil {
 		t.Hazards = []string{}
+	}
+	if t.Weather == nil {
+		t.Weather = []string{}
+	}
+	t.Wildlife = make([]string, len(f.Wildlife))
+	for i, sp := range f.Wildlife {
+		t.Wildlife[i] = sp.Called()
 	}
 	if q := f.Dispute; q != nil {
 		t.Dispute = q.Holder + " and " + q.Claimant
@@ -185,10 +231,10 @@ func (l *hexLore) tablesOf(f export.HexFacts) (hexTables, export.HexEntry) {
 
 // cells are the columns the tables add to a key as text.
 func (t hexTables) cells() []string {
-	return []string{strings.Join(t.Hazards, "; "), t.Dispute, t.Trade, strings.Join(t.Encounters, " | "), strings.Join(t.Rumours, " | ")}
+	return []string{strings.Join(t.Hazards, "; "), t.Dispute, t.Trade, strings.Join(t.Encounters, " | "), strings.Join(t.Rumours, " | "), strings.Join(t.Weather, " | "), strings.Join(t.Wildlife, "; ")}
 }
 
-var tableColumns = []string{"hazards", "dispute", "trade", "encounters", "rumours"}
+var tableColumns = []string{"hazards", "dispute", "trade", "encounters", "rumours", "weather", "wildlife"}
 
 var tableAbout = map[string]string{
 	"hazards":    "the hazards that threaten the hex: volcano, earthquake, cyclone, flood; empty for a world generated short of its nature",
@@ -196,4 +242,6 @@ var tableAbout = map[string]string{
 	"trade":      "the good most carried along the trade route through the hex: a road on land, a sea lane on water",
 	"encounters": "a d6 of encounters, the commonplace first and the hex's own last; in the CSV they are parted by |",
 	"rumours":    "what is told of the hex",
+	"wildlife":   "the beasts and plants that live in the hex, each by the name its people give it and, in brackets, what it is; empty where the world's climate is not at hand",
+	"weather":    "the day's weather as a d6 for each season, its faces shared out by how often each kind of day comes; empty for a world without a climate month by month",
 }

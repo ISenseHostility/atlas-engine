@@ -20,7 +20,7 @@ describe('the calendar', () => {
     expect(trimNumber(365.25, 0)).toBe('365');
   });
   it('writes Earth’s sky as Earth’s calendar', () => {
-    expect(calendarLines(earth)).toEqual(['Day of 24 hours · year of 365 days', 'One moon, 29.5 days round', '12 months of 29.5 days and 11 days over', 'Tides like Earth’s: 1× Earth’s']);
+    expect(calendarLines(earth)).toEqual(['Day of 24 hours · year of 365 days', 'One moon, 29.5 days round', '12 months of 29.5 days and 11 days over', 'Tides like Earth’s: 1× Earth’s', 'Eclipses: about 2.4 of the star and 1.4 of the moon a year']);
   });
   it('counts a moonless year in twelve parts', () => {
     const bare: Calendar = { ...earth, moons: [], monthDays: 30.44, oddDays: 0, tide: 0.46 };
@@ -39,7 +39,13 @@ describe('the calendar', () => {
       oddDays: 5.25,
       tide: 9.73,
     };
-    expect(calendarLines(three).slice(1)).toEqual(['3 moons, 12, 31.2 and 4.8 days round', '30 months of 12 days and 5 days over', 'Tides fierce: 6.7× Earth’s']);
+    // The third moon goes round so near that it covers the star and goes dark at every round.
+    expect(calendarLines(three).slice(1)).toEqual([
+      '3 moons, 12, 31.2 and 4.8 days round',
+      '30 months of 12 days and 5 days over',
+      'Tides fierce: 6.7× Earth’s',
+      'Eclipses: about 87 of the star and 85 of the moons a year',
+    ]);
   });
   it('puts the tides in a word', () => {
     expect([0.46, 1, 1.46, 2.5, 6].map(tideWord)).toEqual(['slight', 'gentle', 'like Earth’s', 'strong', 'fierce']);

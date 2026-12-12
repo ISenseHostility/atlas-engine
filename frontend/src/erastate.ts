@@ -7,7 +7,7 @@
 import type { CultureRow, HistoryData, HistoryEvent, RelationKind } from './api/client';
 import { countryColor, cultureColor, formatPeople, toHex, type RGB } from './countries';
 import { RELATION_COLOR, RELATION_NAME, type KeyItem } from './diplomacy';
-import { lifespan } from './history';
+import { lifespan, lostHolder } from './history';
 
 /** How far back a quarrel is remembered, in eras. */
 const LOOK_BACK = 2;
@@ -291,7 +291,7 @@ export function stateFacts(history: HistoryData, era: number, polity: number, cu
       if (row.owner![k] === polity && people > 0 && k !== s.capital) towns.push({ name: prov.name, lon: prov.lon, lat: prov.lat, people });
     });
     for (const t of history.lost ?? []) {
-      if (t.from <= era && era <= t.to && row.owner[t.province] === polity) towns.push({ name: t.name, lon: t.lon, lat: t.lat, people: t.peak, lost: true });
+      if (t.from <= era && era <= t.to && lostHolder(history, era, t) === polity) towns.push({ name: t.name, lon: t.lon, lat: t.lat, people: t.peak, lost: true });
     }
     towns.sort((x, y) => y.people - x.people);
   }

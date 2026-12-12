@@ -58,6 +58,10 @@ func SkyOf(p pipeline.Params) Sky {
 	return s
 }
 
+// CalendarOf is the calendar a recipe's sky gives: the nature stage's, for
+// whoever needs the day and the year before that stage has run.
+func CalendarOf(p pipeline.Params) world.Calendar { return calendar(SkyOf(p)) }
+
 // calendar works out the moons and the year from the sky.
 func calendar(s Sky) world.Calendar {
 	c := world.Calendar{DayHours: s.DayHours, YearHours: yearHours, Moons: []world.Moon{}}
